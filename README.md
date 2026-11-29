@@ -227,8 +227,12 @@ phy phy-fe8c0000.phy.7: bifurcation enabled      ← 我们这边没有这一行
    与仓库根目录的 `last-upstream-sha` 比对；
 2. `roceos` —— 查官方 `stable_arm/arm64` 最新版，有新版本就重建本仓载荷、发本仓 release、
    改两处 pin（`official-roceos.txt` + 扩展常量） 并推送（下游 `build` 会 checkout 到刚推的提交）；
-3. `dtb` —— 只编板级 DTS 的 4 分钟快验（同一份 `tools/board-parity-check.py`，52 条断言）；
-4. `build` —— 上游有变化 / roceos 跟到新版 / push / 手动时编译镜像。
+3. `dtb` —— 只编板级 DTS 的分钟级快验（同一份 `tools/board-parity-check.py`，52 条断言）；
+4. `build` —— 上游有变化 / roceos 跟到新版 / push / 手动时编译镜像；构建 + 镜像自证全绿后
+   **自动发布正式 Release**（非 prerelease），tag `t68m-<UTC日期>-r<run_number>`，
+   资产为 `.img.xz` + 两个 sha256。发布前四重预检（三件套存在且非空 / ≤2GiB 单资产上限 /
+   `.sha` 与实际镜像 `sha256sum -c` 一致 / 同目录），发布后用 basename 回读三件资产，缺一即红
+   （不再需要手工下载 Artifacts；Artifacts 仍保留 14 天）。
 
 | 事件 | 行为 |
 |---|---|
