@@ -15,7 +15,7 @@
 # ══════════════════════════════════════════════════════════════════════════
 
 # 载荷 sha256（与 release roceos-payload-v2 一致；内容一变就报错）
-ROCEOS_PAYLOAD_SHA256="360ea935efdf1c22deb1e11240c62486243e8fe2c97cc8561517de8e0bd7ac72"
+ROCEOS_PAYLOAD_SHA256="a0debe777e6f4d1ac486325f04847b21e934046f957128abb70701f53ba61b5a"
 
 function post_post_debootstrap_tweaks__t68m_roceos() {
 	display_alert "Installing roceos web UI + AIC8800 firmware (T68M)" "$EXTENSION" "info"
