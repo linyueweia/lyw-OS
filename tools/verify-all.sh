@@ -78,6 +78,15 @@ run "contract-gate --selftest" python3 tools/contract-gate.py --selftest
 run "contract-gate"            python3 tools/contract-gate.py
 
 echo
+echo "==== 2b) 板级 DTS 语法门（与 CI 的 dts job 同一条命令）===="
+# 之前这里只跑 dts-lint --selftest，没有逐板跑真实文件 —— 结果 CI 上 H88K/DC-A588
+# 因为「合法 cells 表达式被判非法」直接红，本地却全绿（假绿比红更贵）。
+for b in "${boards[@]}"; do
+	f="$(ls boards/"$b"/dts/*.dts 2>/dev/null | head -1)"
+	[[ -n "$f" ]] && run "$b dts-lint" python3 tools/dts-lint.py "$f"
+done
+
+echo
 echo "==== 3) 门禁自测（负例不响 = 判据没在干活）===="
 for t in dts-lint console-rootfs-gate hardware-truth-gate gpt-fix \
          packages-parity-check factory-parity-audit pin-map-audit \

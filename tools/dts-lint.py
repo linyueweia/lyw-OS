@@ -30,14 +30,14 @@ ALLOWED_VALUE = re.compile(
     r'\s*'
     r'(?:'
     r'"(?:[^"\\]|\\.)*"'                # 字符串
-    r'|<[A-Za-z0-9_<>&,\s\-\.\[\]]*>'   # cells（含 &label、宏、数字）
+    r'|<[A-Za-z0-9_<>&,()\s\-\.\[\]*+|/]*>'  # cells（含 &label、宏、数字、以及 (256 * 0x100000) / 1 << N | M 这类表达式）
     r'|&[A-Za-z_][A-Za-z0-9_]*'         # 单独的 phandle
     r'|\[[0-9A-Fa-f\s]*\]'              # hex 字节
     r'|-?\d+'                           # 纯数字
     r'|\*'                              # 少数 binding 用 *
     r'|[A-Za-z_][A-Za-z0-9_]*'          # 裸宏（cpp 会展开成字符串/数字，如 LED_FUNCTION_LAN）
     r')'
-    r'(?:\s*,\s*(?:"(?:[^"\\]|\\.)*"|<[A-Za-z0-9_<>&,\s\-\.\[\]]*>|&[A-Za-z_][A-Za-z0-9_]*|\[[0-9A-Fa-f\s]*\]|-?\d+|[A-Za-z_][A-Za-z0-9_]*))*'
+    r'(?:\s*,\s*(?:"(?:[^"\\]|\\.)*"|<[A-Za-z0-9_<>&,()\s\-\.\[\]*+|/]*>|&[A-Za-z_][A-Za-z0-9_]*|\[[0-9A-Fa-f\s]*\]|-?\d+|[A-Za-z_][A-Za-z0-9_]*))*'
     r'\s*)$')
 
 # 属性赋值语句的开头：`name = ` / `#address-cells = ` / `label: name = `（label 前缀少见但允许）
@@ -151,6 +151,13 @@ def lint(path):
                 ln, col = line(i)
                 errs.append((ln, col, '多余的 }'))
                 brace = 0
+        elif c == '<' and text[i:i + 2] == '<<':
+            # 位移运算符不是 cells 的尖括号。`reg = <(1 << 12)>` / vop2 的
+            # `1 << ROCKCHIP_VOP2_CLUSTER0 | ...` 里每个 `<<` 会骗出两格 angle，
+            # 结果在文件末尾报"< 未闭合，还差 16 个 >"（2026-12 CI 实际踩到：
+            # H88K/DC-A588 都是合法表达式，被误判成语法错）。
+            i += 2
+            continue
         elif c == '<':
             angle += 1
         elif c == '>':
@@ -199,6 +206,12 @@ def selftest():
         ('bad_unbalanced_angle', '&x {\n\ta = <1;\n};\n', 1),
         ('good_delete_after_subnode',
          '&x {\n\tchild {\n\t\treg = <0>;\n\t};\n\t/delete-node/ obsolete;\n};\n', 0),
+        # 合法表达式：reserved-memory 的 (256 * 0x100000) 与 vop2 的
+        # `1 << ROCKCHIP_VOP2_CLUSTER0 | 1 << ...`。2026-12 CI 上 H88K/DC-A588
+        # 就是因为不支持这两类把合法 DTS 判成语法错（假红，比漏判更伤信任）。
+        ('good_cells_expr',
+         '&x {\n\treg = <0x0 (256 * 0x100000) 0x0 (256 * 0x100000)>;\n'
+         '\tports = <(1 << ROCKCHIP_VOP2_CLUSTER0 | 1 << ROCKCHIP_VOP2_CLUSTER1)>;\n};\n', 0),
     ]
     bad = 0
     for name, body, want_bad in cases:
