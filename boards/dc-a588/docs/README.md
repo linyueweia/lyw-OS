@@ -1,9 +1,9 @@
-# docs-ref —— 资料与参考件
+# docs —— 资料与参考件
 
 | 文件 | 是什么 | 用途 |
 |---|---|---|
 | `extracted.dts` | **EVB7 公版 DTB 的反编译**（8448 行，来源 AndroidOL/Archive-DC-A588 @ `dtb-on-board/`）。根节点 `model = "Firefly roc-rk3399-pc PLUS"` —— **不是定昌 DC_A588 的出厂件** | 仅用于查节点路径 / 属性名（RK3588 通用部分）；**不可作引脚、LED、电源轨、status 的依据** |
-| `build-t68m.yml` | T68M 线（linyueweia/lyw-OS）CI 工作流母本 | 仅参考；本仓正式工作流是 `../.github/workflows/build.yml` |
+| `build-t68m.yml` | T68M 线（linyueweia/lyw-OS）CI 工作流母本 | 仅参考；本仓正式工作流是仓库根 `.github/workflows/build.yml` |
 
 ## ⚠️ 使用前必读
 

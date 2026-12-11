@@ -154,7 +154,7 @@ python3 tools/boot-silence-triage.py --dtb <dtb> \
 - 本站：`README.md` §二、`tools/boot-silence-triage.py`、`tools/verify-all.sh`、
   `tools/console-rootfs-gate.py`、`tools/hardware-truth-gate.py`
 - 驱动证据：`drivers/devfreq/rockchip_dmc.c` 末行 `module_platform_driver(rockchip_dmcfreq_driver)`
-- 真值：`ai-ff`（实机完美启动）、`factory/` 下的 fnOS 硬件真值件
+- 真值：`ai-ff`（实机完美启动）、`truth/` 下的 fnOS 硬件真值件
 
 ---
 

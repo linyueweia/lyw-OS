@@ -72,6 +72,9 @@ for f in tools/*.py tools/boards/*.py tools/lib/*.py; do
 done
 # 语法过 ≠ 能加载：脚本搬了目录、import 断了，py_compile 全绿、真跑才炸。
 run "import-smoke（全部脚本可加载）" python3 tools/import-smoke.py
+# 合仓后每个板目录多了一层（boards/<id>/），文档里 ../tools/ ../.github 这类
+# 相对引用会静默指向不存在的路径 —— 机械扫一遍，不靠人看。
+run "文档相对链接（无断链）" python3 tools/link-audit.py
 
 echo
 echo "==== 2) 契约（生成物一致 + 分区表统一 + 网口身份 + 取证件）===="

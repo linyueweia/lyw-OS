@@ -1,4 +1,4 @@
-# factory/ —— 只读基线件
+# truth/ —— 只读基线件
 
 三件基线件 + SHA256SUMS，任何判据升格前先 `sha256sum -c SHA256SUMS`。
 来源与证据边界见 `SOURCE.md`。CI 有指纹校验步，防止误替换基线。

@@ -1,6 +1,6 @@
 # 真值件来源档案（SOURCE）
 
-本文件记录 `factory/` 真值件的确切来处。**换件必须改这里**，否则下一轮审计就没有可比对的锚点。
+本文件记录 `truth/` 真值件的确切来处。**换件必须改这里**，否则下一轮审计就没有可比对的锚点。
 
 ## 一、采用决策（2026-12-11 重建后口径）
 
@@ -14,7 +14,7 @@
    导致的 Oops），内核属性按 vendor 6.1 裁定（GPU=mali-bifrost、NPU=rknpu、console=ttyS2、
    WiFi 供电口径）。**不照抄 ai-ff 的文件形态**。
 2. **fnOS 硬件真值树**：`ai-ff/refs/rk3588-ai-733-fnos-hardware-truth.dtb`（来自实机启动的
-   fnOS 6.18.18 固件，880 节点）。本仓 `factory/rk3588-ai-733-fnos-hardware-truth.dtb`
+   fnOS 6.18.18 固件，880 节点）。本仓 `truth/rk3588-ai-733-fnos-hardware-truth.dtb`
    与之字节同源（sha256 `a22bbf2bb99fa8be6e5ca2e90d601cc6e36376d36948595ea64ff0b505959c7d`）。
 
 **不再引用 `linyueweia/ai` 仓库的任何取证件**——该仓库 EVB7 反编译树资料有问题，是实机

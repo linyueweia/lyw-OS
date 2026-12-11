@@ -46,12 +46,12 @@
 
 ## 四、使用规则
 
-1. 审计一律用本目录 `.dtb` 作对照件，不用 `../docs-ref/extracted.dts`
+1. 审计一律用本目录 `.dtb` 作对照件，不用 `../docs/extracted.dts`
    （那是 EVB7 公版，`model = "Firefly roc-rk3399-pc PLUS"`，节点路径可参考，配置不可参考）。
-2. **本目录只读**。任何"与基线不一致"的改动都发生在 `../patch/.../dt/`，不在这里改。
+2. **本目录只读**。任何"与基线不一致"的改动都发生在 `../dts/`，不在这里改。
 3. 换件 = 换基线，必须同时：改 `SOURCE.md` 坐标 → 重算 `SHA256SUMS` → 更新本文件第二节翻案表
    → 重跑 `factory-parity-audit.py` / `pin-map-audit.py` / `board-parity-check.py`。
-4. 基线错时的修法：**先改 `factory/`，再改 `patch/`**，禁止拿 `patch/` 去迁就错基线。
+4. 基线错时的修法：**先改 `truth/`，再改 `dts/`**，禁止拿 `dts/` 去迁就错基线。
 
 ## 五、拿到原厂固件后怎么复核
 

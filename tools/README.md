@@ -21,12 +21,13 @@
 
 | 脚本 | 作用 | 自测 |
 |---|---|---|
-| `contract-gate.py` | 全仓契约门禁：`board.toml`→csc 生成物一致、分区表必须 msdos、公共字段全仓同值、网口四文件同源、扩展存在、truth 指纹 | `--selftest`（4 负例） |
+| `contract-gate.py` | 全仓契约门禁：`board.toml`→csc 生成物一致、分区表必须 msdos、公共字段全仓同值、网口四文件同源、扩展存在、truth 指纹 | `--selftest`（6 负例） |
 | `genboard.py` | 从 `boards/<id>/board.toml` 生成 `config/boards/<id>.conf`；`--check` 只校验 | — |
 | `plan-boards.py` | CI matrix 输入：dispatch 指定 / push 按改动目录 / schedule 全量 | — |
 | `hooks-sim.py` | **不构建、不刷机**：读 board.toml 造变量 → source `common/board-standard.inc` → 钩子跑在假 SDCARD 上 → 断言产物（网口四文件、管理地址守护、驱动黑名单、smartmontools）。6 板 × 8 项，秒级 | 每板执行 |
 | `stage.py` | **铺构建树**：`--board X --dest D` 把 `config/boards/`、`config/common/`、`extensions/`、`patch/kernel/<dir>/{dt,*.patch}`、`overlay/` 铺成框架认的 userpatches 布局；`--check` 静态验证闭合（csc 的 source 可解析、`boot_fdt_file` 有对应 dts、dts 的 `#include` 全在树内、扩展引用的 `${SRC}/patch/...` 与 `${USERPATCHES_PATH}/overlay/...` 都在、每个 `bash -n`）。不铺 = 整机构建用默认 DTB，板级适配静默失效 | `--selftest`（6 负例） |
-| `roceos-sim.py` | **roceos 扩展实跑**：造最小假载荷 → stage 铺树 → 把扩展装到假 rootfs → 断言应用/服务/wants 链接/nginx/apt pin/固件空壳/软链/ttyFIQ0 mask。扩展里的 `[[ -L ]]` 断言需要真 Linux（Windows 无 SeCreateSymbolicLinkPrivilege），本机自动降级为 install-only 并把链接项标 SKIP | 6 板 × 17~22 项 |
+| `roceos-sim.py` | **roceos 扩展实跑**：造最小假载荷 → stage 铺树 → 把扩展装到假 rootfs → 断言应用/服务/wants 链接/nginx/apt pin/固件空壳/软链/ttyFIQ0 mask。扩展里的 `[[ -L ]]` 断言需要真 Linux（Windows 无 SeCreateSymbolicLinkPrivilege），本机自动降级为 install-only 并把链接项标 SKIP | 6 板 × 19~23 项 |
+| `link-audit.py` | **文档断链扫描**：合仓后每个板目录多一层（`boards/<id>/`），`../tools/`、`../.github/` 这类相对引用会静默失效。只跟 `./`、`../` 开头的本地引用（含 markdown 链接与反引号路径），跳过 http/# 与 `legacy/` 历史件 | 每轮 verify-all 执行 |
 
 ### 2.2 语义判据（板级 DTB）
 

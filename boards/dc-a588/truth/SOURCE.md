@@ -1,6 +1,6 @@
 # 基线件来源档案（SOURCE）
 
-本文件记录 `factory/` 三个文件的确切来处。**换件必须改这里**，否则下一轮审计就没有可比对的锚点。
+本文件记录 `truth/` 三个文件的确切来处。**换件必须改这里**，否则下一轮审计就没有可比对的锚点。
 
 ## 零、采用决策（2026-11-30 定案）
 
@@ -11,7 +11,7 @@
 这是**采用决策**，不是证据升级 —— 第四节的边界（本件系 BSP 源码件、非固件提取）
 依旧成立，只是「拿哪份当锚点」已经拍板。将来若真的从原厂固件里取到 DTB，
 用第六节的命令复核一次即可：无差异则边界自动消解；有差异则按第六节的顺序改
-（先 `factory/`，再 `patch/`），**不要反过来**。
+（先 `truth/`，再 `dts/`），**不要反过来**。
 
 ## 一、取件坐标
 
@@ -75,7 +75,7 @@
 # 依赖：kern-mini 骨架（含 rk3588.dtsi / rk3588s.dtsi / rk3588-rk806-single.dtsi /
 #       rk3588-linux.dtsi / rk3588s-pinctrl.dtsi / include/dt-bindings）
 cd kern-mini
-cp factory/rk3588-dc-a588.dts* arch/arm64/boot/dts/rockchip/
+cp truth/rk3588-dc-a588.dts* arch/arm64/boot/dts/rockchip/
 cpp -nostdinc -I include -I arch/arm64/boot/dts/rockchip \
     -undef -D__DTS__ -x assembler-with-cpp \
     -o /tmp/pre.dts arch/arm64/boot/dts/rockchip/rk3588-dc-a588.dts
@@ -93,12 +93,12 @@ sha256sum /tmp/factory.dtb     # 应得 ccbac72d...6004
 python3 tools/reverify-factory.py /path/to/原厂.dtb
 
 # 直接对比两棵 DTB 的全树语义差异（硬红必须为 0）
-python3 tools/factory-parity-audit.py --baseline factory/rk3588-dc-a588.dtb \
+python3 tools/factory-parity-audit.py --baseline truth/rk3588-dc-a588.dtb \
         --candidate build/rk3588-dc-a588.dtb
 ```
 
 真件与本件一致（差异 0）⇒ 本目录可升格为「已证实的出厂真值」，届时删掉第四节。
-不一致 ⇒ 按输出逐项判读，先改 `factory/`，再改 `patch/`，**不要反过来**。
+不一致 ⇒ 按输出逐项判读，先改 `truth/`，再改 `dts/`，**不要反过来**。
 
 ## 七、原理图为什么拿不到（2026-11-30 查证结论）
 
@@ -119,7 +119,7 @@ python3 tools/factory-parity-audit.py --baseline factory/rk3588-dc-a588.dtb \
 
 配套工具：`python3 tools/spec-pins-crosscheck.py build/board.dtb`
 
-它不依赖 `factory/` 基线，直接拿规格书引脚表对 DTB 求值，因此能独立发现
+它不依赖 `truth/` 基线，直接拿规格书引脚表对 DTB 求值，因此能独立发现
 「基线本身就错」这类问题 —— 例如 `GPIO3_A0` 被 `sdiom1_pins`（WiFi SDIO）占用，
 而规格书把它列为 GPIO 排针 IO1。这种冲突在「本仓 vs 基线」的比对里永远看不到。
 

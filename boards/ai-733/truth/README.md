@@ -1,4 +1,4 @@
-# factory/ — 硬件真值件与 fnOS 启动链
+# truth/ — 硬件真值件与 fnOS 启动链
 
 **唯一真值来源 = `linyueweia/ai-ff` 仓库**（已在实机完美启动系统，业主确认的可信真值；
 本目录归档其 fnOS 6.18.18 硬件真值树，与 ai-ff `refs/` 字节同源）。
@@ -11,7 +11,7 @@
 ## 清理记录（2026-12-11）
 
 原 `linyueweia/ai` 仓库的取证件（`rk3588-ai-733.dtb/.dts`、`rk3588-ai-733-vendor.dtb/.dts`、
-`official-fw/` 的 idbloader/u-boot、`ohos-crosscheck/`、`docs-ref/extracted.dts`）已从本仓**删除**：
+`official-fw/` 的 idbloader/u-boot、`ohos-crosscheck/`、`docs/extracted.dts`）已从本仓**删除**：
 
 - 那套 EVB7 反编译树资料有问题；
 - 它的 PCIe 节点只有 `pcie-apb`/`pcie-dbi` 两段 reg、缺第 3 段 `config`，是实机

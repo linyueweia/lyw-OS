@@ -1,4 +1,4 @@
-# docs-ref/ —— 参考件（非基线）
+# docs/ —— 参考件（非基线）
 
 - `9tripod-x3568-v4.csc.reference` —— 同 SoC（RK3568）官方 csc，U-Boot 钩子/udev 写法参考
 - `hinlink-h68k.csc.reference` —— 同 SoC 路由板，BOOTCONFIG=radxa-e25-rk3568_defconfig 来源
