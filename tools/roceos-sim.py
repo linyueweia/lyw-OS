@@ -117,9 +117,11 @@ chroot_sdcard() {{
 }}
 
 # dpkg-deb 产出一个假 .deb（扩展只关心"构建成功 + 后续安装"）
-# Windows 上非特权进程建不了原生符号链接（"Operation not permitted"），
-# 这里用「文件内容 = 链接目标」的替身；检查侧读同一个语义。
-# CI/Linux 上是真 ln -s，不受影响。
+# 只有 Windows 需要替身：非特权进程建不了原生符号链接（"Operation not permitted"），
+# 用「文件内容 = 链接目标」代替，检查侧读同一个语义。
+# **Linux/CI 必须走真 ln** —— 无条件覆盖会让扩展里的 [[ -L ]] 断言全红
+# （第一次上线 CI 就是这么红的：明明是真 Linux，却用了替身）。
+if [[ "${{ROCEOS_SIM_TEXT_LINKS:-0}}" == "1" ]]; then
 ln() {{
 	local force=0 tgt link
 	while [[ "$1" == -* ]]; do [[ "$1" == *f* ]] && force=1; shift; done
@@ -128,6 +130,7 @@ ln() {{
 	rm -f "$link"; mkdir -p "$(dirname "$link")"
 	printf '%s' "$tgt" >"$link"
 }}
+fi
 
 dpkg_deb_stub() {{
 	local args=("$@"); local out="${{args[-1]}}"
@@ -206,7 +209,8 @@ def run_board(bid, keep=False):
         # Linux/CI 上 auto 会走完整钩子（含 roceos__assert），本机走 install-only。
         native = os.name != "nt"
         env = {**os.environ, "LC_ALL": "C",
-               "ROCEOS_SIM_SKIP_ASSERT": "0" if native else "1"}
+               "ROCEOS_SIM_SKIP_ASSERT": "0" if native else "1",
+               "ROCEOS_SIM_TEXT_LINKS": "0" if native else "1"}
         r = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
                            cwd=base, env=env)
 
