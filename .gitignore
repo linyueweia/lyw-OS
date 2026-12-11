@@ -2,3 +2,14 @@
 __pycache__/
 roceos-payload.tar.gz
 .roceos-sync.env
+
+# 本地编译中间产物（verify-all --with-dtb / 手工编 DTB）
+tmp/
+kern/
+*.prev
+*.prev.dts
+
+# 构建注入目录（本地跑 armbian 时用，产物不入仓）
+userpatches/
+out/
+build/

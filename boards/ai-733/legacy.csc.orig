@@ -1,0 +1,197 @@
+# Rockchip RK3588 octa core, AI733 board（innohi 电源管理 MCU 的 RK3588 板卡）
+#   compatible: ai733,rk3588 / rockchip,rk3588（已去 EVB7 公版模板名）
+#   NET : 两个物理网口都在 PCIe 上（两颗 RTL8168h/8111h），**不是板载 GMAC**：
+#         0003:31:00.0 @pcie2x1l1(fe180000) = 插线侧 = eth0（实机 link up 1000M）
+#         0002:21:00.0 @pcie2x1l0(fe170000) = eth1（另一口）
+#         与 ai-ff fnOS 真值树一致（fnOS 下 0003:31:00.0=eth0 / 0002:21:00.0=eth1）。
+#         gmac0/gmac1(fe1b0000/fe1c0000) 在真值树 disabled 且无 PHY 走线 —— 不使能、不编造 tx_delay。
+#         接口名与首访地址的构建期钉法见 post_family_tweaks__ai_733_network_interfaces()。
+#   STO : eMMC (mmc@fe2e0000, 8bit) + TF (mmc@fe2c0000) + SATA×3
+#         (sata@fe210000/fe220000/fe230000)
+#   USB : USB2 host ×2 组 + USB3.0 OTG (dwc3_0@fc000000) + usbhost3_0@fcd00000
+#   WLAN: 板载 AP6398S = SDIO WiFi 模组（wifi_chip_type="ap6398s"，宿主 mmc@fe2d0000 okay）；
+#         驱动走内核标准 brcmfmac + CONFIG_BRCMFMAC_SDIO=y，固件由 armbian-firmware 提供
+#         （brcm/brcmfmac4398a0-sdio.*）；不是 A588 那种 PCIe bcmdhd 私有固件。
+#   MCU : 独立电源管理 MCU（i2c4@feac0000 地址 0x40，compatible innohi,mcu_s105），
+#         60 秒看门狗（wdt_timeout=0x3c/wdt_auto=0x01）+ gpio-innohi 15 路供电受控点，
+#         均为 ai-ff fnOS 真值树的硬件事实，保留不改。
+#   DISP: 双 DSI + LVDS 桥 + HDMI（fnOS 真值树私有节点，vendor 6.1 同树保留）
+#   PMIC: RK806 单体（SPI2 attach）
+#
+# ── 板级 DTS 的真值链（唯一真值 = linyueweia/ai-ff）──────────────────────
+# 硬件事实最高真值：ai-ff 的 fnOS 6.18.18 实机固件提取树
+#        （factory/rk3588-ai-733-fnos-hardware-truth.dtb/.dts，与 ai-ff 同源、SHA256SUMS 固化）；
+#        tools/hardware-truth-gate.py 以它裁定板型身份、关键节点/基址/status。
+# 源码蓝本：ai-ff/dts/rk3588-ai-733.dts（源码形态，#include rk3588.dtsi + label 覆盖）。
+# DTS 只 include 基类 rk3588.dtsi + rk3588-rk806-single.dtsi（PMIC），**刻意不含
+#   rk3588-linux.dtsi**。它带进两类问题，按启动时序分开算账：
+#   ① 能造成 `Starting kernel` 后零输出的（console 之前/console 阶段）：
+#      /chosen/bootargs 的 console=ttyFIQ0 + root=PARTUUID=614e0000-0000；
+#      fiq-debugger 节点(serial-id=2) 配内核 FIQ_DEBUGGER_CONSOLE_DEFAULT_ENABLE=y 抢 uart2。
+#   ② 只会在有日志后挂的稳定性隐患：&dmc/&dfi okay（DDR 调频，OPP 依赖参考板 OTP nvmem）
+#      —— rockchip_dmc.c 是 module_platform_driver=device_initcall，排在 console 之后。
+#   等价动作见兄弟仓 lyw-kk 收案（只 include 基类 dtsi，不含 -linux.dtsi）。
+# 内核相关属性按 vendor 6.1 树裁定，不照抄 fnOS 6.18 的字符串：
+#   ① model/compatible = "AI733 RK3588 Board" / ai733,rk3588 + rockchip,rk3588（无 EVB7）
+#   ② /chosen 删除 bootargs —— 避免 RK Android 占位 root=PARTUUID=614e0000-0000
+#      盖掉 boot.scr 的 root=UUID=<p2>（实机曾因此掉进 initramfs 急救 shell）
+#   ③ 控制台 = uart2（ttyS2@1500000）：uart2 okay + pinctrl uart2m0_xfer + /chosen stdout-path；
+#      fiq-debugger 必须 disabled。依据：引导器 boot-rk35xx.cmd 的 serialcon 默认 ttyS2、
+#      armbianEnv console=both ⇒ `console=ttyS2,1500000 console=tty1`，**从不注入 ttyFIQ0**
+#      （2026-12-11 实机串口：uart2 disabled 时内核起来后串口零输出）。
+#   ④ PCIe config 段从 vendor 6.1 基类继承 —— 旧反编译树缺该段导致
+#      "Missing *config* reg space → rk_pcie_remove 空指针 Oops → panic"（实机串口铁证）
+#   ⑤ GPU/NPU 走 vendor 6.1 的 mali-bifrost / rknpu-supply 口径，不套 fnOS 的 mali-csf
+#   ⑥ 风扇温控用 vendor 6.1 的 rockchip,temp-trips（16/22/28/34/42℃）
+#   ⑦ TF 供电 fixed regulator 补 3.3V 声明（fixed_uV=0 时 dw_mmc 请求 3.3V 越界 → TF 不初始化）
+# 判据见 tools/{verify-ai733-source-dts.py,console-rootfs-gate.py,hardware-truth-gate.py}；
+# 已废弃的旧反编译对齐门禁与 linyueweia/ai 取证件全部删除，不再作为真值。
+BOARD_NAME="AI733"
+BOARD_VENDOR="ai733"
+BOARDFAMILY="rockchip-rk3588"
+BOARD_MAINTAINER="linyueweia"
+# RK806 单体 + 通用 RK3588 布局：generic defconfig 即可（官方 easepi-r2 同款选择）。
+# 备选 rock-5b-rk3588_defconfig（H88K 用）——若 generic 在本板 U-Boot 阶段异常再换。
+BOOTCONFIG="rk3588-generic_defconfig"
+KERNEL_TARGET="vendor"
+
+# 根文件系统发行版，与 CI 的 RELEASE=trixie、README 的「Debian trixie」钉死成同一份事实。
+# 框架没有板级/家族默认 RELEASE（rockchip64_common.inc 与 rk3588 家族 conf 都不设），
+# 不传就会停在交互选择 —— 漏传一次，本地产物就和 CI 产物不是同一个发行版。
+declare -g RELEASE="trixie"
+
+# 桌面开关：与官方 easepi-r2.csc 同值（FULL_DESKTOP 是框架废弃变量，lib/ 全仓无读取者）。
+# 官方发布件同样是「csc 写 yes + CI 传 BUILD_DESKTOP=no」⇒ 产物是 CLI；本仓照抄。
+FULL_DESKTOP="yes"
+BOOT_LOGO="desktop"
+BOOT_FDT_FILE="rockchip/rk3588-ai-733.dtb"
+BOOT_SCENARIO="spl-blobs"
+BOOT_SOC="rk3588"
+
+# 分区表：**msdos（MBR）**，不是 gpt —— T68M 线 2026-10-28 定案的移植（见 README §分区表）。
+#   GPT 的备份头/last_usable_lba/保护 MBR count 全部按**镜像文件大小**算，dd 进更大的 TF 卡后
+#   三者都指向镜像末尾而不是卡末尾：U-Boot 宽容照样引导（"能引导"不能当判据），
+#   Linux 内核严格时直接拒表 → 卡上只出 mmcblkX、不出 p1 p2 → Waiting for root device。
+#   MBR 没有这三个字段，任何容量的卡写进去都不需要再跑任何修补脚本。
+#   本仓仍保留 tools/gpt-fix.py（含 --selftest）作兜底与回归判据，CI 发现 MBR 表时直接跳过。
+IMAGE_PARTITION_TABLE="msdos"
+BOOTFS_TYPE="fat"
+
+# 扩展：本板依赖 istorenext + ai733-roceos 两个扩展。CI 通过命令行
+#   ENABLE_EXTENSIONS="istorenext,ai733-roceos" 传入，本文件不再重复声明（避免与 CI 双写）。
+# 本地构建必须自己带上，否则出来的镜像没有 roceos 网页后台、也没有 istorenext，且过程不报错：
+#   ./compile.sh build BOARD=ai-733 BRANCH=vendor RELEASE=trixie \
+#     ENABLE_EXTENSIONS="istorenext,ai733-roceos" BUILD_DESKTOP=no BUILD_MINIMAL=yes EXPERT=yes
+#
+# BUILD_MINIMAL=yes 是**必须**的（T68M 线 2026-10-28 定案，与官方发布件同口径）：
+#   官方发布件文件名带 _minimal（框架 rootfs-to-image.sh:21 只有 yes 才加这个后缀）。
+#   传 no 时框架会装 config/cli/<rel>/main/packages.additional 整份（958 包 vs 官方 718 包），
+#   其中 avahi-autoipd（DHCP 失败塞 169.254 链路本地地址）与 unattended-upgrades
+#   （后台自动升级并重启 dnsmasq/网络服务）会表现成"网口灯亮、下级设备拿不到 IP / 用几小时就掉"。
+#   CI 已加硬断言：镜像文件名必须含 _minimal，且上述包不得出现在镜像的 dpkg 状态里。
+
+# 网络栈：对齐官方标准镜像（官方 EasePi 实测 dpkg 里根本没有 network-manager）。
+# 框架默认 BUILD_MINIMAL=no → NETWORKING_STACK=network-manager，会装并启用
+# network-manager/netplan.io/chrony，与本板的 ifupdown-ng(networking.service)
+# + roceos(建 br-lan1/挂口/写 dnsmasq 配置) + dnsmasq 抢管网口。
+# 显式置 none（框架 main-config 的正式取值，走 "Not adding networking extensions" 分支）。
+declare -g NETWORKING_STACK="none"
+
+function post_family_tweaks__ai_733_hold_dtb() {
+	display_alert "$BOARD" "Prevent armbian-upgrade from removing our dtb" "info"
+	chroot_sdcard apt-mark hold linux-dtb-vendor-rk35xx || true
+	return 0
+}
+
+function post_family_tweaks__ai_733_network_interfaces() {
+	display_alert "$BOARD" "Setting AI733 default network interface" "info"
+
+	# ── 板子实测（2026-12-11 串口 + 实机 ip 命令，非推测）──────────────────
+	# 本板的两个网口**都不是板载 GMAC，是 PCIe 上的两颗 RTL8168h/8111h**：
+	#   0003:31:00.0 = pcie2x1l1 @fe180000 → 插线侧（实机 link up 1000M），fnOS 里是 eth0
+	#   0002:21:00.0 = pcie2x1l0 @fe170000 → 另一口（无载波），fnOS 里是 eth1
+	#   gmac0/gmac1 (fe1b0000/fe1c0000) 在 ai-ff 真值树里 disabled，本板没有 PHY 走线。
+	#
+	# 旧版把 eth_order 写成 fe1b0000.ethernet（一个永不存在的口），实机后果链：
+	#   ① fix-ifaces-name 的 device_to_iface 取不到 netdev → 不改名，接口留在
+	#      enP3p49s0/enP2p33s0；
+	#   ② istorenext-init-network 用 `ls /sys/class/net | grep ^eth` 找口 → 空 →
+	#      直接 exit 0，而它开头第一句就是 systemctl disable 自己 → 一次性机会用尽；
+	#   ③ /etc/network/interfaces 只有 lo，192.168.100.1 从未落地；
+	#   ④ 两个接口还停在 admin DOWN → 下级设备连 DHCP 都拿不到。
+	# 实机表现：**网卡灯亮、后台 192.168.100.1 永远进不去**（2026-12-11 现场复现）。
+	#
+	# 修法 = 官方三件套的构建期静态写法（playbook 口径）：
+	#   eth_order 用 PCI 设备路径（fix-ifaces-name 走 /sys/bus/pci/devices/<dev>/net/）
+	#   + 直接静态写 interfaces（不把 istorenext-init-network 当唯一保障，它会自我 disable）
+	# 顺序按 fnOS 真值树：31:00.0 在前 = eth0 = 插线侧，管理地址落这一口。
+	mkdir -p "${SDCARD}/etc/network"
+	cat > "${SDCARD}/etc/eth_order" << 'EOF'
+0003:31:00.0,0002:21:00.0
+EOF
+
+	# 旧 udev 规则匹配 fe1b0000.ethernet（永不出现），留着只会误导排障，删掉。
+	rm -f "${SDCARD}/etc/udev/rules.d/70-persistent-net.rules"
+
+	# istorenext-init-network 优先读这个；构建期静态写定 eth0，避免它按「编号最大的 eth*」
+	# 把管理地址发给另一个没插线的口。
+	mkdir -p "${SDCARD}/root"
+	echo "DEFAULT_INTERFACE=eth0" > "${SDCARD}/root/.default-network"
+
+	cat > "${SDCARD}/etc/network/interfaces" << 'EOF'
+# Managed by iNextOS - 网卡配置由路由管理接管
+# 请勿手动编辑此文件，使用 Web 管理界面配置网络
+auto lo
+iface lo inet loopback
+
+# 首访管理地址（roceos 后台建桥接管前的兜底）：eth0 = 0003:31:00.0 = 插线侧
+auto eth0
+iface eth0 inet static
+    address 192.168.100.1
+    netmask 255.255.255.0
+EOF
+	return 0
+}
+
+function post_family_tweaks__ai_733_nic_driver() {
+	display_alert "$BOARD" "AI733 network driver: in-kernel r8169 (disable r8168)" "info"
+
+	# 2026-12-11 实机：镜像默认加载 Realtek 私有 r8168 时，两颗 RTL8168h/8111h 打印
+	#   r8168 0003:31:00.0 (unnamed net_device) (uninitialized): Invalid ether addr 00:00:00:00:00:00
+	#   r8168 0003:31:00.0 (unnamed net_device) (uninitialized): Random ether addr xx:xx:xx:xx:xx:xx
+	# —— 读不到 EEPROM MAC，每次 probe 都随机生成一个，重启即变。
+	# 后果不在"能不能联网"，而在 roceos 的角色真源是 MAC（network_interfaces/
+	# interface_bindings 都按 MAC 认口）：MAC 一变，同一根网线就成了"新网卡"，
+	# 口序/角色每重启错乱一次 —— 这正是"越来越乱"的来源之一。
+	# 切内核自带 r8169（与 ai-ff/fnOS 6.18 同一驱动口径）后：Link is Up - 1Gbps/Full，
+	# 两地址均 200，ethtool -P 有稳定 permanent address；驱动是内核内置，无外部包依赖。
+	# 注：仓库里 r8125.conf 写「严禁 blacklist r8169」—— 那是给 RTL8125 板用的；
+	# 本板是 8168h/8111h，r8169 本就是它唯一正确驱动，r8168 才是多余的那个。
+	mkdir -p "${SDCARD}/etc/modprobe.d"
+	cat > "${SDCARD}/etc/modprobe.d/ai733-nic.conf" << 'EOF'
+# AI733：两颗 RTL8168h/8111h 走内核自带 r8169，禁用 Realtek 私有 r8168
+# 依据（2026-12-11 实机）：r8168 读不到 EEPROM MAC（Invalid ether addr 00:00:00:00:00:00）
+# 并每次 probe 随机生成（Random ether addr），重启即变；roceos 按 MAC 认口 ⇒ 口序错乱。
+# r8169（内核内置，与 ai-ff/fnOS 6.18 同口径）实测 Link Up 1Gbps/Full、MAC 稳定。
+install r8168 /bin/false
+EOF
+	return 0
+}
+
+# ── 对齐官方 R1/R2：smartmontools「包在、但不启用」（T68M 线 2026-10-29 实机取证定案）──
+# 官方发布件实测该包存在但 multi-user.target.wants 里没有启用链接；Debian trixie 的
+# preset 会在构建期自动生成链接，eMMC 不支持 SMART → smartd 退出码 17，
+# systemctl --failed 长期挂一个红。修法＝只删启用链接、保留包（官方也发行该包）。
+function post_family_tweaks__ai_733_disable_smartmontools() {
+	display_alert "$BOARD" "Align smartmontools with official image (package present, NOT enabled)" "info"
+	rm -f "${SDCARD}/etc/systemd/system/multi-user.target.wants/smartmontools.service"
+	rm -f "${SDCARD}/etc/systemd/system/smartd.service"
+	if [ -e "${SDCARD}/etc/systemd/system/multi-user.target.wants/smartmontools.service" ] ||
+	   [ -L "${SDCARD}/etc/systemd/system/multi-user.target.wants/smartmontools.service" ]; then
+		exit_with_error "smartmontools enable link still present in image (official: package ships, NOT enabled)"
+	fi
+	if ! grep -q "^Package: smartmontools$" "${SDCARD}/var/lib/dpkg/status" 2>/dev/null; then
+		exit_with_error "smartmontools package missing; official image ships it — disable only, do NOT uninstall"
+	fi
+	return 0
+}

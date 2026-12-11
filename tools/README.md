@@ -1,0 +1,76 @@
+# tools/ —— 全仓唯一一套自检（6 块板共用，板间不复制）
+
+> 为什么有这张表：7 个兄弟仓时代，同一件事有三四种判法（`verify-image.sh` 3 版、
+> `console-rootfs-gate.py` 3 版、`dts-lint.py` 4 版、`official-roceos.txt` 6 版），
+> 每换一块板就重新发明一遍自检。现在只有**一份实现**，板级差异走 `board.toml` 参数
+> 或 `tools/boards/<id>-parity-check.py` 断言表。
+
+## 一、按"什么时候跑"分组
+
+| 阶段 | 命令 | 管什么 | 红了意味着 |
+|---|---|---|---|
+| 提交前 | `bash tools/verify-all.sh` | 语法 + 契约 + 全部判据自测 + pin 唯一性 + CI 骨架 | 不许 push |
+| 提交前（含编译） | `bash tools/verify-all.sh --with-dtb` | 再加：逐板抓内核 include 链 → cpp+dtc → 通用/专属判据 | DTS 编不出来或语义不对 |
+| CI gate | `python3 tools/contract-gate.py` | 生成物一致 / 分区表统一 / 公共字段同值 / 网口身份 / 取证件指纹 | 契约破了，构建必歪 |
+| CI dtb | 见 `.github/workflows/build.yml` | 板级 DTB 语义 + 控制台 + 取证全树审计 | 不开整机 |
+| 变更前 | `python3 tools/plan-boards.py` | 算出本次要构哪些板（push 只构改动板） | — |
+
+## 二、脚本清单
+
+### 2.1 契约与骨架（多板同仓专有）
+
+| 脚本 | 作用 | 自测 |
+|---|---|---|
+| `contract-gate.py` | 全仓契约门禁：`board.toml`→csc 生成物一致、分区表必须 msdos、公共字段全仓同值、网口四文件同源、扩展存在、truth 指纹 | `--selftest`（4 负例） |
+| `genboard.py` | 从 `boards/<id>/board.toml` 生成 `config/boards/<id>.conf`；`--check` 只校验 | — |
+| `plan-boards.py` | CI matrix 输入：dispatch 指定 / push 按改动目录 / schedule 全量 | — |
+
+### 2.2 语义判据（板级 DTB）
+
+| 脚本 | 作用 | 归属 |
+|---|---|---|
+| `boards/generic-parity-check.py` | **所有板的底线**：model/compatible 身份、/chosen 无 bootargs、stdout-path 在位、fiq 未独占、eth_order 各口 okay、节点数下限（防 dtc 漏 `-@`） | 公共 |
+| `boards/ai-733-parity-check.py` | AI733 专属 11 组：PCIe config 段、7 个 gpio-hog 上电、网卡 3.3V、**i2c4 必须 m3 且 MCU 节点不得夹带 wdt_\*/system-power-controller** | 板级 |
+| `boards/dc-a588-parity-check.py` | A588 106 条 + R2 反例 6 条（gmac0/SATA0/SDIO/GPU CSF） | 板级 |
+| `boards/lyt-t68m-parity-check.py` | T68M：GMAC 时序、LDO、HDMI、mpp | 板级 |
+| `boards/g68-plus-parity-check.py` | G68：gmac 时钟/复位、switch 端口 | 板级 |
+| `boards/kickpi-k1-image-gate.sh` | K1 镜像层（SATA/NVMe 模块在位） | 板级 |
+| `console-rootfs-gate.py` | `/chosen` 无 bootargs + `stdout-path`（认 `/serial@...` 与 `serial2:...` 两写法）+ `fiq-debugger` 必须 disabled | `--selftest`（3 例，含真实出厂负例） |
+| `dts-lint.py` | 板级 DTS 纯文本语法（秒级，先于编译） | `--selftest` |
+| `factory-parity-audit.py` | 取证基线 vs 产物的全树语义审计（硬红必须 0，白名单逐条登记） | 自带正/负例 |
+| `pin-map-audit.py` | 引脚级逐脚对照（A 类漏接 / B 类挪用 / C 类功能错位） | 合成 DTB |
+| `spec-pins-crosscheck.py` | 规格书引脚表 ↔ 实编译 DTB（不依赖基线，唯一能发现"基线本身错"的一道） | `--selftest` |
+| `reverify-factory.py` | 拿到原厂 DTB 后判断哪些结论要翻案（先比 SHA，输入=基线时判"自证无效"） | — |
+| `hardware-truth-gate.py` | 真值树 vs 产物 + 双 console 口径（ttyFIQ0/ttyS2）；同时是**自包含 FDT 解析器** | `--selftest` |
+| `boot-silence-triage.py` | `Starting kernel` 后零输出的五分钟分诊（区分"能零输出"与"只能有日志后挂"） | — |
+| `lib/fdtlib.py` | FDT 解析/序列化**唯一实现库**（不得往里加断言） | — |
+
+### 2.3 镜像与包
+
+| 脚本 | 作用 |
+|---|---|
+| `verify-image-gate.sh` | 镜像层闭环：分区表非 GPT、boot.scr↔armbianEnv↔p2 UUID、dtb/fstab/init/模块/固件齐备 |
+| `packages-parity-check.py` | 包集合 vs 官方 minimal 口径（918 包那个坑） |
+| `gpt-fix.py` | GPT 元数据校验/修复（MBR 时自动跳过；保留作历史卡兜底） |
+
+### 2.4 上游与载荷
+
+| 脚本 | 作用 |
+|---|---|
+| `fetch_dts_chain.py` | 递归抓 vendor 内核里板级 DTS 的 include 链（raw，21~28 个文件，替代 250MB 全仓；处理 symlink 头文件） |
+| `check-roceos.py` / `roceos-sync.py` | roceos 官方通道跟版；pin 唯一真源 = 仓库根 `official-roceos.txt` |
+| `patch-hunk-lint.py` | 内核 patch 的 hunk 行号/context 静态检查 |
+| `verify-assert-lint.py` | 断言脚本自身的静态检查（grep 断言写错时会静默失效） |
+| `net-pin-check.py` / `role-map-check.py` | 网口引脚与角色映射 |
+| `transcribe-k1-dts.py` | K1 DTS 反编译件转源码形态（历史工具，保留） |
+| `overlay-makefile-patch.py`（历史工具，保留） | 已由 `--with-dtb` 流程替代 |
+
+## 三、自测是硬要求
+
+每道门禁都必须有 `--selftest`，且**负例必须精确报红**——否则它就是"永远绿"的装饰品。
+`verify-all.sh` 会逐个跑；漏了自测的脚本在 review 时直接打回。
+
+反例的三种来源（按可信度）：
+1. 内存合成树 + 字节篡改（最快，覆盖全部分支）；
+2. 真实取证基线件（出厂/实机件天然是负例，最可信）；
+3. 历史事故原件（如 dc-a588 出厂 DTB 的 `bootargs PARTUUID` —— 判据拦不住它等于没在干活）。

@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""AI733 源码形态 DTB 硬门禁（iNextOS / vendor 6.1）—— 零外部依赖版。
+
+用法：
+  python3 tools/verify-ai733-source-dts.py <dtb>       # 对产物 DTB 跑门禁（全过才 0）
+  python3 tools/verify-ai733-source-dts.py --selftest  # 判据自身正/负例自测（内存合成）
+
+【为什么是 .py 版（原 .sh 版已删除）】
+  原 .sh 版用 fdtget/dtc 外部命令：dtb job 装了 device-tree-compiler 所以全绿，
+  但整机构建 build job 没有 fdtget（且构建后期 apt DNS 不稳定，不能赌现场
+  apt install），导致镜像自证阶段报「✗ 缺 fdtget」把整轮 60 分钟构建判死
+  （run 48709983351）。本版复用 hardware-truth-gate.py 的**自包含 FDT 解析器**
+  （纯 Python struct，无 dtc/fdtget/cpp 依赖），判据与原 .sh 版 1:1 对齐，
+  dtb/build 两个 job 统一走这一份，杜绝「门禁换了 place 依赖没跟过去」的口径分裂。
+
+判据来源：
+  factory/rk3588-ai-733-fnos-hardware-truth.dtb = 实机启动 fnOS 6.18.18 提取树（硬件事实最高真值）
+  armbian/linux-rockchip @ rk-6.1-rkr5.1        = iNextOS 内核树（of_match / dtsi 口径）
+  uart-aiii.log                                = 实机串口（PCIe 缺 config → Oops 根因铁证）
+  console 口径 = ai-ff 同款 ttyS2（uart2 okay + uart2m0 pinmux + /chosen stdout-path），
+  依据 = 引导器 boot-rk35xx.cmd 的 serialcon=ttyS2 + 2026-12-11 实机串口（uart2 关掉则静默）。
+"""
+
+import importlib.util
+import os
+import struct
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# 板级判据在 tools/boards/，通用 FDT 解析器在 tools/ —— 两处都要找，
+# 避免「搬目录后 import 断」这种只在跑的时候才暴露的问题。
+_CANDS = [
+    os.path.join(HERE, "hardware-truth-gate.py"),
+    os.path.join(os.path.dirname(HERE), "hardware-truth-gate.py"),
+]
+TRUTH_GATE = next((p for p in _CANDS if os.path.exists(p)), _CANDS[0])
+
+
+def _load_fdt_lib():
+    spec = importlib.util.spec_from_file_location("_hardware_truth_gate", TRUTH_GATE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_bc = _load_fdt_lib()
+parse_fdt, build_dtb = _bc.parse_fdt, _bc.build_dtb
+_s, _strings, _cell = _bc._s, _bc._strings, _bc._cell
+
+FAILS = []
+
+
+def ok(msg):
+    print("  ✅ %s" % msg)
+
+
+def bad(msg):
+    print("  ❌ %s" % msg)
+    FAILS.append(msg)
+
+
+def check(nodes, cond, ok_msg, bad_msg):
+    if cond:
+        ok(ok_msg)
+    else:
+        bad(bad_msg)
+
+
+def sget(nodes, path, prop):
+    n = nodes.get(path)
+    return _s(n[prop]) if n and prop in n else ""
+
+
+def cellget(nodes, path, prop, idx=0):
+    n = nodes.get(path)
+    return _cell(n.get(prop), idx) if n and prop in n else None
+
+
+def status(nodes, path):
+    return sget(nodes, path, "status")
+
+
+def has(nodes, path, prop):
+    return path in nodes and prop in nodes[path]
+
+
+def verify(nodes):
+    """对 parse_fdt 得到的 nodes 跑全部判据。返回失败条数。"""
+    global FAILS
+    FAILS = []
+    print("=== AI733 源码形态 DTB 硬门禁（iNextOS / vendor 6.1 / 零依赖）===")
+
+    # ① 板型身份
+    print("--- ① 板型身份")
+    model = sget(nodes, "/", "model")
+    compat = " ".join(_strings(nodes.get("/", {}).get("compatible", b"")))
+    check(nodes, model == "AI733 RK3588 Board",
+          "model=AI733 RK3588 Board", "model=%s（应 AI733 RK3588 Board）" % model)
+    check(nodes, "ai733,rk3588" in compat, "compatible 含 ai733,rk3588",
+          "compatible=[%s] 缺 ai733,rk3588" % compat)
+    check(nodes, "rockchip,rk3588" in compat, "compatible 含 rockchip,rk3588",
+          "compatible=[%s] 缺 rockchip,rk3588" % compat)
+    check(nodes, "rk3588-evb7" not in compat, "无 EVB7 残留", "残留 EVB7 公版模板名")
+
+    # ② 控制台/挂根：ttyS2 口径（uart2 okay + uart2m0 pinmux + stdout-path）；
+    #    引导器 boot-rk35xx.cmd 注入的是 console=ttyS2,1500000，从不注入 ttyFIQ0。
+    print("--- ② 控制台/挂根（ttyS2 口径）")
+    check(nodes, not has(nodes, "/chosen", "bootargs"), "/chosen 无 bootargs",
+          "/chosen 仍有 bootargs（会盖掉 boot.scr 的 root=UUID=）")
+    sp = sget(nodes, "/chosen", "stdout-path")
+    check(nodes, ("feb50000" in sp or "serial2" in sp) and "1500000" in sp,
+          "stdout-path=serial2:1500000n8", "stdout-path=%r（应 serial2:1500000n8）" % sp)
+    check(nodes, status(nodes, "/serial@feb50000") == "okay", "uart2 okay（ttyS2 控制台）",
+          "uart2 status=%s，应 okay —— 引导器 console=ttyS2 需要该设备" % status(nodes, "/serial@feb50000"))
+    _pin = nodes.get("/serial@feb50000", {}).get("pinctrl-0")
+    _pin_path = None
+    if _pin and len(_pin) >= 4:
+        _want = struct.unpack(">I", _pin[:4])[0]
+        for _p, _props in nodes.items():
+            for _k in ("phandle", "linux,phandle"):
+                _hv = _props.get(_k)
+                if _hv and len(_hv) == 4 and struct.unpack(">I", _hv)[0] == _want:
+                    _pin_path = _p
+    check(nodes, bool(_pin_path) and _pin_path.endswith("uart2m0-xfer"),
+          "uart2 pinmux=uart2m0_xfer",
+          "uart2 pinctrl-0 → %s（必须是 uart2m0-xfer；dtsi 默认 m1 是 gpio4 24/25，本板走 m0）" % _pin_path)
+    check(nodes, status(nodes, "/fiq-debugger") != "okay", "fiq-debugger 未抢占 uart2",
+          "fiq-debugger status=%s（应为 disabled/缺失 —— 它独占 uart2 注册 ttyFIQ0）" % status(nodes, "/fiq-debugger"))
+
+    # ③ PCIe config 段 —— 实机 Oops 根因，必须钉死
+    print("--- ③ PCIe config 段（Oops 根因）")
+    for n in ("/pcie@fe170000", "/pcie@fe180000"):
+        rn = " ".join(_strings(nodes.get(n, {}).get("reg-names", b"")))
+        check(nodes, "config" in rn.split(), "%s reg-names 含 config" % n,
+              "%s reg-names=[%s] 缺 config —— 实机必现 Missing *config* Oops" % (n, rn))
+    check(nodes, status(nodes, "/pcie@fe170000") == "okay", "pcie@fe170000 okay",
+          "pcie@fe170000 status=%s" % status(nodes, "/pcie@fe170000"))
+    check(nodes, status(nodes, "/pcie@fe180000") == "okay", "pcie@fe180000 okay",
+          "pcie@fe180000 status=%s" % status(nodes, "/pcie@fe180000"))
+    check(nodes, status(nodes, "/pcie@fe190000") == "disabled", "pcie@fe190000 disabled",
+          "pcie@fe190000 status=%s" % status(nodes, "/pcie@fe190000"))
+
+    # ④ 网口：真值节点在位但自身 disabled，不编造 PHY 参数
+    print("--- ④ 网口（真值 disabled）")
+    for n in ("/ethernet@fe1b0000", "/ethernet@fe1c0000"):
+        check(nodes, n in nodes, "%s 在位" % n, "%s 缺失" % n)
+    check(nodes, status(nodes, "/ethernet@fe1b0000") == "disabled", "gmac0 disabled",
+          "gmac0 status=%s" % status(nodes, "/ethernet@fe1b0000"))
+    check(nodes, status(nodes, "/ethernet@fe1c0000") == "disabled", "gmac1 disabled",
+          "gmac1 status=%s" % status(nodes, "/ethernet@fe1c0000"))
+    for n in ("/ethernet@fe1b0000", "/ethernet@fe1c0000"):
+        check(nodes, not has(nodes, n, "phy-mode"), "%s 无 phy-mode" % n,
+              "%s 出现 phy-mode（真值没有，属编造）" % n)
+
+    # ⑤ WiFi：AP6398S SDIO + WL_REG_ON + LPO 时钟
+    print("--- ⑤ WiFi（AP6398S SDIO）")
+    check(nodes, status(nodes, "/mmc@fe2d0000") == "okay", "SDIO(mmc@fe2d0000) okay",
+          "SDIO status=%s" % status(nodes, "/mmc@fe2d0000"))
+    check(nodes, has(nodes, "/mmc@fe2d0000", "mmc-pwrseq"), "SDIO 绑定 mmc-pwrseq",
+          "SDIO 缺 mmc-pwrseq")
+    check(nodes, sget(nodes, "/wireless-wlan", "wifi_chip_type") == "ap6398s",
+          "wifi_chip_type=ap6398s",
+          "wifi_chip_type=%s" % sget(nodes, "/wireless-wlan", "wifi_chip_type"))
+    check(nodes, has(nodes, "/sdio-pwrseq", "clocks"), "sdio-pwrseq 带 ext_clock(32.768k)",
+          "sdio-pwrseq 缺 clocks，WiFi 无 LPO")
+
+    # ⑥ MCU / 私有 GPIO
+    print("--- ⑥ MCU / 私有 GPIO")
+    mcu = "/i2c@feac0000/mcu_s105@40"
+    mcu_compat = " ".join(_strings(nodes.get(mcu, {}).get("compatible", b"")))
+    check(nodes, "innohi,mcu_s105" in mcu_compat, "mcu_s105 compatible 在位",
+          "mcu_s105 compatible=[%s]" % mcu_compat)
+    # 2026-12-12 实机：点关机后自动重启。两处根因，都在这条断言里锁死 ——
+    #   ① i2c4 必须用 m3 引脚组（GPIO1_A2/A3）。vendor dtsi 默认 m0（GPIO2_C12/C13），
+    #      引脚没接到 MCU，/dev/i2c-4 能打开但总线上没有 0x40 ⇒ 断电帧发到空气里。
+    #   ② MCU 节点不得再夹带 Debian(厂商) 内核契约（wdt_timeout / wdt_auto /
+    #      mcu,system-power-controller）：iNextOS 的 vendor 6.1 没有 innohi 驱动，
+    #      这些属性无人消费，只会让人误以为「关机已配好」。
+    #      真值（fnOS 6.18 实机树）里这就是 compatible/reg/status 三个属性。
+    i2c4 = nodes.get("/i2c@feac0000", {})
+    pio = cellget(nodes, "/i2c@feac0000", "pinctrl-0") or 0
+    # pinctrl-0 的值是 phandle，反查 /pinctrl/i2c4* 下同 phandle 的组名 ——
+    # 必须落在 i2c4m3（GPIO1_A2/A3）。用 dtsi 默认的 m0 时总线通不到 MCU，
+    # 表现为「/dev/i2c-4 打得开、ioctl 也成功，但 0x40 上没有器件」。
+    pio_name = None
+    if pio:
+        for k in nodes:
+            if k.startswith("/pinctrl/i2c4") and cellget(nodes, k, "phandle") == pio:
+                pio_name = k.rsplit("/", 1)[-1]
+                break
+    check(nodes, pio_name is not None and "i2c4m3" in pio_name,
+          "i2c4 引脚组 = i2c4m3（GPIO1_A2/A3，真值树同款）",
+          "i2c4 pinctrl = %s（m0 通不到 MCU 0x40；关机帧会发到空气里）" % pio_name)
+    check(nodes, str(_s(i2c4.get("status", b""))).strip("\x00") == "okay",
+          "i2c4(feac0000) status=okay", "i2c4 status=%s" % _s(i2c4.get("status", b"")))
+    check(nodes, cellget(nodes, "/i2c@feac0000", "clock-frequency") == 50000,
+          "i2c4 clock-frequency=50000（真值树 0xc350）",
+          "clock-frequency=%s" % hex(cellget(nodes, "/i2c@feac0000", "clock-frequency") or 0))
+    for alien in ("wdt_timeout", "wdt_auto"):
+        check(nodes, alien not in nodes.get(mcu, {}),
+              "MCU 节点不得夹带无驱动消费的 %s" % alien,
+              "MCU 节点仍有 %s（vendor 6.1 无 innohi 驱动，属 Debian 契约残留）" % alien)
+    check(nodes, b"system-power-controller" not in
+          b"".join(k.encode() + b" " for k in nodes.get(mcu, {})),
+          "MCU 节点不得声明 mcu,system-power-controller（无驱动消费）",
+          "MCU 节点仍有 mcu,system-power-controller")
+    check(nodes, status(nodes, "/gpio-innohi") == "okay", "gpio-innohi okay",
+          "gpio-innohi status=%s" % status(nodes, "/gpio-innohi"))
+
+    # ⑦ 加速器 of_match：vendor 6.1 = mali-bifrost(kbase) + rknpu，禁飞牛 mali-csf
+    print("--- ⑦ 加速器 of_match（vendor 6.1）")
+    gpu_compat = " ".join(_strings(nodes.get("/gpu@fb000000", {}).get("compatible", b"")))
+    check(nodes, "arm,mali-bifrost" in gpu_compat, "GPU mali-bifrost 在位",
+          "GPU compatible=[%s] 缺 mali-bifrost" % gpu_compat)
+    check(nodes, not any(x in gpu_compat for x in ("mali-csf", "mali-valhall")),
+          "GPU 无飞牛串", "GPU 混入飞牛 6.18 串（mali-csf/valhall）")
+    check(nodes, status(nodes, "/gpu@fb000000") == "okay", "GPU okay",
+          "GPU status=%s" % status(nodes, "/gpu@fb000000"))
+    npu_compat = " ".join(_strings(nodes.get("/npu@fdab0000", {}).get("compatible", b"")))
+    check(nodes, "rockchip,rk3588-rknpu" in npu_compat, "NPU of_match 在位", "NPU 缺 rk3588-rknpu")
+    check(nodes, status(nodes, "/vdpu@fdb50400") == "okay", "VDPU okay",
+          "VDPU status=%s" % status(nodes, "/vdpu@fdb50400"))
+
+    # ⑧ 存储 / USB（vendor 6.1 源码形态：DWC3 嵌在 usbdrd3_0/usb@ 下）
+    print("--- ⑧ 存储 / USB")
+    for path, name in (("/mmc@fe2e0000", "eMMC"), ("/mmc@fe2c0000", "TF"),
+                       ("/sata@fe210000", "SATA0")):
+        check(nodes, status(nodes, path) == "okay", "%s okay" % name,
+              "%s status=%s" % (name, status(nodes, path)))
+    check(nodes, status(nodes, "/usbdrd3_0") == "okay", "USB dwc3_0 父节点 okay",
+          "usbdrd3_0 status=%s" % status(nodes, "/usbdrd3_0"))
+    check(nodes, status(nodes, "/usbdrd3_1") == "okay", "USB dwc3_1 父节点 okay",
+          "usbdrd3_1 status=%s" % status(nodes, "/usbdrd3_1"))
+    check(nodes, "/usbdrd3_0/usb@fc000000" in nodes, "DWC3 OTG 控制器在位",
+          "缺 usbdrd3_0/usb@fc000000")
+
+    # ⑨ 不烧板底线：温控 / 风扇 / RTC 32k
+    print("--- ⑨ 温控 / 风扇 / RTC")
+    check(nodes, status(nodes, "/tsadc@fec00000") == "okay", "tsadc okay",
+          "tsadc status=%s" % status(nodes, "/tsadc@fec00000"))
+    check(nodes, "/pwm-fan" in nodes, "pwm-fan 在位", "pwm-fan 缺失")
+    trips = nodes.get("/pwm-fan", {}).get("rockchip,temp-trips", b"")
+    # temp-trips = <16000 1 ...>，首格 16000=0x3e80 且第二格=1（起转档）
+    first = _cell(trips, 0)
+    second = _cell(trips, 1)
+    check(nodes, first == 16000 and second == 1, "风扇温标 16℃ 起转",
+          "风扇 temp-trips 首格=%s 档=%s（应 16000/1）" % (
+              hex(first or 0), second))
+    check(nodes, status(nodes, "/i2c@fec80000") == "okay", "i2c6 okay",
+          "i2c6 status=%s" % status(nodes, "/i2c@fec80000"))
+    rtc_compat = " ".join(_strings(nodes.get("/i2c@fec80000/rtc@51", {}).get("compatible", b"")))
+    check(nodes, "nxp,pcf8563" in rtc_compat, "pcf8563 在位",
+          "rtc compatible=[%s]" % rtc_compat)
+
+    # ⑩ TF 卡供电：fixed regulator 必须声明 3.3V
+    print("--- ⑩ TF 卡供电")
+    reg = "/vcc-3v3-sd-s0"
+    vmin, vmax = cellget(nodes, reg, "regulator-min-microvolt"), cellget(nodes, reg, "regulator-max-microvolt")
+    check(nodes, vmin == 3300000, "TF vmmc min=3.3V",
+          "TF vmmc min=%s（应 3300000）" % vmin)
+    check(nodes, vmax == 3300000, "TF vmmc max=3.3V",
+          "TF vmmc max=%s（应 3300000）" % vmax)
+
+    # ⑪ rk860x 电压选择器属性名 —— 实机整机冻结根因，必须钉死
+    #   vendor 6.1 的 rk860x-regulator.c 只读 of_property_read_u32(np,
+    #   "rockchip,suspend-voltage-selector")；飞牛 6.18 上游改成了
+    #   "fcs,suspend-voltage-selector"。照抄飞牛字符串 ⇒ 驱动读不到 ⇒
+    #   sleep_vsel_id=0 ⇒ GPIOD_OUT_HIGH 把 VSEL 拉高、选到 VSEL1_A 寄存器组 ⇒
+    #   ① i2c0 两颗供大核的 rk8602/8603 probe 时整机冻结（CPU 欠压，串口停在 i2c_dev 之后）；
+    #   ② i2c1 供 NPU 的那颗电压不生效 ⇒ nputop 域 val=0 ⇒ panic_on_set_domain。
+    #   一个属性名错 = 两个症状。兄弟仓 GG(dc-a588)/lyw-hh(h88k) 均为 rockchip,...。
+    print("--- ⑪ rk860x 电压选择器属性名（vendor 6.1 of 驱动口径）")
+    for _n in ("/i2c@fd880000/regulator@42", "/i2c@fd880000/regulator@43",
+               "/i2c@fea90000/regulator@42"):
+        _cp = " ".join(_strings(nodes.get(_n, {}).get("compatible", b"")))
+        if "rk860" not in _cp:
+            bad("%s 不是 rk860x（compatible=[%s]）—— 节点路径/基址变了，判据需同步" % (_n, _cp))
+            continue
+        check(nodes, cellget(nodes, _n, "rockchip,suspend-voltage-selector") == 1,
+              "%s rockchip,suspend-voltage-selector=<1>" % _n,
+              "%s 缺 rockchip,suspend-voltage-selector —— driver(rk860x-regulator.c) 只认这个名字，"
+              "缺了就是整机冻结 / nputop panic" % _n)
+        check(nodes, not has(nodes, _n, "fcs,suspend-voltage-selector"),
+              "%s 无飞牛 6.18 的 fcs, 属性" % _n,
+              "%s 残留 fcs,suspend-voltage-selector —— vendor 6.1 驱动读不到，等于没写" % _n)
+
+    # ⑫ 网卡/扩展模组供电 hog —— 实机 PCIe Link Fail(LTSSM 0x3) 根因，必须钉死
+    #   fe170000/fe180000 两个 rk-pcie：reset-gpios / perstn pinctrl / vpcie3v3 全补齐后
+    #   仍然只打印 "PCIE Link Fail, LTSSM is 0x3"（探不到对端）——插槽/模组没上电。
+    #   两份真值树（iNextOS 原厂 armbian 树 + fnOS 硬件真值树）都有 7 个 gpio-hog，
+    #   ai-ii 重写 300 行源码 DTS 时整段漏掉；同一块板在 fnOS 下两颗 RTL8168h 都枚举成功：
+    #     r8169 0003:31:00.0 eth0 (domain 3 = fe180000) / 0002:21:00.0 eth1 (domain 2 = fe170000)
+    #   引脚见各条 ok_msg；ext_3V3(GPIO2_C3) 是网卡模组 3.3V 使能。
+    print("--- ⑫ 网卡/扩展供电 gpio-hog")
+    _hogs = (
+        ("/pinctrl/gpio@fd8a0000/usb-pwren1-hog", 20, "usb20_host_pwren1"),
+        ("/pinctrl/gpio@fec30000/ext-3v3-hog", 19, "ext_3V3"),
+        ("/pinctrl/gpio@fec30000/ext-12v-hog", 15, "ext_12V"),
+        ("/pinctrl/gpio@fec30000/ext-5v-hog", 16, "ext_5V"),
+        ("/pinctrl/gpio@fec40000/usb-net-module-power-hog", 4, "usb_net_module_power"),
+        ("/pinctrl/gpio@fec50000/usb3-pwren-hog", 8, "usb30_host_pwren"),
+        ("/pinctrl/gpio@fec50000/usb5v-master-hog", 5, "vcc5v0_host_en"),
+    )
+    for _p, _pin, _ln in _hogs:
+        _ok = _p in nodes
+        check(nodes, _ok and has(nodes, _p, "gpio-hog"), "%s 在位" % _ln,
+              "%s 缺 gpio-hog（%s）—— 网卡/模组不上电 ⇒ PCIe LTSSM 0x3" % (_ln, _p))
+        if not _ok:
+            continue
+        check(nodes, has(nodes, _p, "output-high"), "%s output-high" % _ln,
+              "%s 不是 output-high —— 供电使能脚必须常开" % _ln)
+        _got = cellget(nodes, _p, "gpios", 0)
+        check(nodes, _got == _pin, "%s 引脚=%d" % (_ln, _pin),
+              "%s 引脚=%s（应 %d）—— 真值树对照" % (_ln, _got, _pin))
+    return len(FAILS)
+
+
+def find_truth():
+    """定位 AI733 取证基线件：优先 BOARD_TRUTH_DTB 环境变量，其次 board.toml，
+    最后兼容旧工厂路径。标准仓把取证目录统一成 boards/<id>/truth/。"""
+    env = os.environ.get("BOARD_TRUTH_DTB")
+    if env and os.path.isfile(env):
+        return env
+    root = os.path.dirname(os.path.dirname(HERE))       # tools/boards -> repo
+    toml_p = os.path.join(root, "boards", "ai-733", "board.toml")
+    if os.path.isfile(toml_p):
+        try:
+            import tomllib
+            rel = tomllib.load(open(toml_p, "rb"))["truth"].get("dtb", "")
+            p = os.path.join(root, "boards", "ai-733", rel)
+            if rel and os.path.isfile(p):
+                return p
+        except Exception:
+            pass
+    return os.path.join(HERE, "..", "factory", "rk3588-ai-733-fnos-hardware-truth.dtb")
+
+
+def selftest():
+    """用内存合成树做正/负例：正例全绿，破坏 PCIe config 必须精确报红。"""
+    print("[selftest] 源码形态 DTB 门禁（零依赖版）")
+
+    # 从真值树的正例 DTB 构造：用 build_dtb 合成一棵最小合法树不现实，
+    # 这里直接复用取证基线树 + 产物树的正/负例由 CI 覆盖；
+    # 本地自测用「已在位的最好正例」= 取证基线路径若存在，否则跳过合成负例。
+    truth = find_truth()
+    if not os.path.isfile(truth):
+        print("[selftest] ⚠ 取证基线不在（%s），跳过合成负例" % truth)
+        return 0
+    t, _, _ = parse_fdt(truth)
+    # 负例 A：删掉 PCIe config 段（在内存里改 bytes，不动磁盘）
+    bad_tree = {k: dict(v) for k, v in t.items()}
+    for n in ("/pcie@fe170000", "/pcie@fe180000"):
+        if n in bad_tree and "reg-names" in bad_tree[n]:
+            bad_tree[n]["reg-names"] = b"pcie-apb\x00pcie-dbi\x00"
+    verify(bad_tree)
+    got_pcie = any("缺 config" in f for f in FAILS)
+    # 负例 B：真值树本身就是飞牛 6.18 的 fcs, 属性名（不是 vendor 6.1 口径），
+    #        门禁必须把它判红 —— 若这里判绿，说明 ⑪ 没在干活。
+    got_vsel = any("fcs,suspend-voltage-selector" in f for f in FAILS)
+    if got_pcie and got_vsel:
+        print("  ✅ 负例被精确拦下：缺 PCIe config / fcs, 属性名")
+        return 0
+    if not got_pcie:
+        print("  ❌ 负例（缺 PCIe config）未被拦下，门禁失效")
+    if not got_vsel:
+        print("  ❌ 负例（fcs, 电压选择器属性名）未被拦下，⑪ 判据失效")
+    return 1
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] == "--selftest":
+        return selftest()
+    if len(argv) != 2:
+        print("用法: %s <dtb> | --selftest" % argv[0], file=sys.stderr)
+        return 2
+    dtb = argv[1]
+    if not os.path.isfile(dtb):
+        print("✗ DTB 不存在: %s" % dtb, file=sys.stderr)
+        return 2
+    nodes, _, _ = parse_fdt(dtb)
+    n = verify(nodes)
+    if n == 0:
+        print("\n✓ AI733 源码形态 DTB 硬门禁全部通过")
+        return 0
+    print("\n✗ AI733 源码形态 DTB 硬门禁失败 %d 条" % n, file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

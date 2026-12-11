@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# ══════════════════════════════════════════════════════════════════════════════
+# tools/verify-all.sh —— 全仓统一自检闸门（推之前必须全绿；CI 的 gate job 同口径）
+#
+# 为什么存在：7 个兄弟仓各有一份自己的 verify-all.sh / 自检散落在 CI 里，
+# 结果同一件事有三种判法、四个版本。这里收敛成**一份**：
+#
+#   1) 语法     所有板级 csc、板级扩展、tools 下的 shell：bash -n
+#               tools 下的 python：py_compile
+#   2) 契约     board.toml → csc 生成物一致 + 分区表/公共字段/网口身份/取证件
+#   3) 自测     每道门禁的 --selftest（负例不响 = 判据没在干活）
+#   4) 真值     各板 truth/SHA256SUMS 逐条校验（由 contract-gate 覆盖）
+#   5) 编译     --with-dtb 时：逐板抓 vendor include 链 → cpp+dtc → 通用+专属判据
+#   6) 骨架自证 CI 里必须有的边界（分区表断言、-@、fetch 链、pin 唯一）
+#
+# 诚实约束：本闸门全绿 ≠ 实机能起。唯一判据是插卡/烧录后串口到
+#   `Reached target multi-user.target`。DTB 绿只证明语义自洽。
+#
+# 用法：
+#   bash tools/verify-all.sh                 # 离线（无网络，最快）
+#   bash tools/verify-all.sh --with-dtb      # 含逐板真实编译（需要网络抓内核头）
+#   bash tools/verify-all.sh --board ai-733 --with-dtb   # 只跑一块板
+# 退出码 0 = 可 push。
+# ══════════════════════════════════════════════════════════════════════════════
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+WITH_DTB=0
+ONLY_BOARD=""
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		--with-dtb) WITH_DTB=1 ;;
+		--board) ONLY_BOARD="${2:-}"; shift ;;
+		-h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+		*) echo "未知参数: $1" >&2; exit 2 ;;
+	esac
+	shift
+done
+
+TMPD="$(mktemp -d)"
+trap 'rm -rf "$TMPD"' EXIT
+PASS=0; FAIL=0; FAILED=()
+ok()  { PASS=$((PASS+1)); printf '  \033[32m✓\033[0m %s\n' "$*"; }
+bad() { FAIL=$((FAIL+1)); FAILED+=("$*"); printf '  \033[31m✗\033[0m %s\n' "$*"; }
+run() { local t="$1"; shift; if "$@" >"$TMPD/o" 2>&1; then ok "$t"; else bad "$t"; sed 's/^/      /' "$TMPD/o" | tail -8; fi; }
+runs(){ local t="$1" c="$2"; if bash -c "$c" >"$TMPD/o" 2>&1; then ok "$t"; else bad "$t"; sed 's/^/      /' "$TMPD/o" | tail -8; fi; }
+
+boards=()
+for d in boards/*/; do
+	[[ -f "$d/board.toml" ]] && boards+=("$(basename "$d")")
+done
+[[ -n "$ONLY_BOARD" ]] && boards=("$ONLY_BOARD")
+
+echo "==== 0) 板清单（${#boards[@]} 块：${boards[*]}）===="
+for b in "${boards[@]}"; do
+	[[ -f "boards/$b/board.toml" ]] && ok "boards/$b/board.toml" || bad "boards/$b 缺 board.toml"
+done
+
+echo
+echo "==== 1) 语法 ===="
+for b in "${boards[@]}"; do
+	f="boards/$b/config/boards/$b.c"sc
+	[[ -f "$f" ]] && run "bash -n $f" bash -n "$f"
+	for s in boards/"$b"/extensions/*.sh; do
+		[[ -e "$s" ]] && run "bash -n $s" bash -n "$s"
+	done
+done
+for s in tools/*.sh; do run "bash -n $s" bash -n "$s"; done
+for f in tools/*.py tools/boards/*.py tools/lib/*.py; do
+	run "py_compile $(basename "$f")" python3 -m py_compile "$f"
+done
+
+echo
+echo "==== 2) 契约（生成物一致 + 分区表统一 + 网口身份 + 取证件）===="
+run "gen-board-csc --check"   python3 tools/genboard.py --check
+run "contract-gate --selftest" python3 tools/contract-gate.py --selftest
+run "contract-gate"            python3 tools/contract-gate.py
+
+echo
+echo "==== 3) 门禁自测（负例不响 = 判据没在干活）===="
+for t in dts-lint console-rootfs-gate hardware-truth-gate gpt-fix \
+         packages-parity-check factory-parity-audit pin-map-audit \
+         spec-pins-crosscheck reverify-factory; do
+	[[ -f "tools/$t.py" ]] || continue
+	if grep -q -- "--selftest" "tools/$t.py"; then
+		run "$t --selftest" python3 "tools/$t.py" --selftest
+	fi
+done
+[[ -f tools/boards/generic-parity-check.py ]] && \
+	run "generic-parity-check --selftest" python3 tools/boards/generic-parity-check.py --selftest
+for b in "${boards[@]}"; do
+	p="tools/boards/$b-parity-check.py"
+	[[ -f "$p" ]] && run "$b parity --selftest" python3 "$p" --selftest
+done
+
+echo
+echo "==== 4) roceos pin 唯一性 ===="
+runs "official-roceos.txt 有 version/payload_url/payload_sha256" \
+     "grep -q '^version:' official-roceos.txt && grep -q '^payload_url:' official-roceos.txt && grep -q '^payload_sha256:' official-roceos.txt"
+runs "last-upstream-sha 为纯 40 位 SHA" \
+     "python3 -c \"import re;s=open('last-upstream-sha').read().strip();assert re.fullmatch(r'[0-9a-f]{40}',s),repr(s)\""
+if [[ ${#boards[@]} -gt 1 ]]; then
+	runs "没有第二份 official-roceos.txt（pin 必须全仓唯一）" \
+	     "test \$(find . -name 'official-roceos.txt' -not -path './legacy/*' | wc -l) -eq 1"
+fi
+for b in "${boards[@]}"; do
+	for e in boards/"$b"/extensions/*.sh; do
+		[[ -e "$e" ]] || continue
+		if grep -q 'ROCEOS_PAYLOAD_SHA256' "$e"; then
+			run "$b 扩展 pin 与 txt 同值（$(basename "$e")）" \
+				bash -c "grep -qF \"\$(sed -n 's/^payload_sha256:[[:space:]]*//p' official-roceos.txt | head -1)\" '$e'"
+		fi
+	done
+done
+
+echo
+echo "==== 5) CI 骨架自证（防本地/CI 口径漂移）===="
+WF=".github/workflows/build.yml"
+for j in gate upstream dtb; do
+	runs "CI 含 job: $j" "grep -qE '^  ${j}:' '$WF'"
+done
+runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
+runs "CI 跑 gen --check"              "grep -q 'genboard.py --check' '$WF'"
+runs "CI dtb 用 dtc -@"               "grep -q 'dtc -@' '$WF'"
+runs "CI 用 fetch_dts_chain（不拉 250MB 全仓）" "grep -q 'fetch_dts_chain.py' '$WF'"
+runs "CI matrix 按板展开"             "grep -q 'matrix:' '$WF' && grep -q 'fromJSON' '$WF'"
+runs "无任何 actions/cache（worktree 指针会悬空）" "! grep -q 'actions/cache' '$WF'"
+
+echo
+if [[ "$WITH_DTB" -eq 1 ]]; then
+	echo "==== 6) 逐板真实编译 + 判据 ===="
+	for b in "${boards[@]}"; do
+		kd="$TMPD/kern-$b"
+		mkdir -p "$kd/arch/arm64/boot/dts/rockchip"
+		if ! cp boards/"$b"/dts/*.dts* "$kd/arch/arm64/boot/dts/rockchip/" 2>/dev/null; then
+			bad "$b 缺 dts 文件"; continue
+		fi
+		dts="$(ls boards/"$b"/dts/*.dts | head -1)"
+		base="$(basename "$dts")"
+		if ! python3 tools/fetch_dts_chain.py "$kd" "$dts" >"$TMPD/f-$b.log" 2>&1; then
+			bad "$b include 链抓取失败"; sed 's/^/      /' "$TMPD/f-$b.log" | tail -4; continue
+		fi
+		ok "$b include 链（$(grep -c '^  +' "$TMPD/f-$b.log") 个文件）"
+		if ( cd "$kd" && cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
+				-I scripts/dtc/include-prefixes -I arch/arm64/boot/dts/rockchip \
+				-I include/dt-bindings -I include \
+				"arch/arm64/boot/dts/rockchip/$base" -o b.prev ) >"$TMPD/c-$b.log" 2>&1; then
+			ok "$b cpp"
+		else
+			bad "$b cpp 失败"; sed 's/^/      /' "$TMPD/c-$b.log" | tail -6; continue
+		fi
+		if ( cd "$kd" && dtc -@ -I dts -O dtb -o b.dtb b.prev ) >"$TMPD/d-$b.log" 2>&1; then
+			ok "$b dtc -@（$(stat -c%s "$kd/b.dtb") B）"
+		else
+			bad "$b dtc 失败"; grep -vi warning "$TMPD/d-$b.log" | tail -6 | sed 's/^/      /'; continue
+		fi
+		BOARD_ID="$b" run "$b 通用判据" python3 tools/boards/generic-parity-check.py "$kd/b.dtb"
+		p="tools/boards/$b-parity-check.py"
+		[[ -f "$p" ]] && run "$b 专属判据" python3 "$p" "$kd/b.dtb"
+		run "$b 控制台/挂根门禁" python3 tools/console-rootfs-gate.py "$kd/b.dtb"
+		# 全树审计按 gates.audit 选工具：跨内核线的基线不能拿 vendor 口径硬比
+		audit="$(python3 -c "import tomllib;print(tomllib.load(open('boards/$b/board.toml','rb'))['gates'].get('audit','none'))")"
+		truth="$(python3 -c "import tomllib;print(tomllib.load(open('boards/$b/board.toml','rb'))['truth'].get('dtb',''))")"
+		if [[ "$audit" == "factory-parity" && -n "$truth" && -f "boards/$b/$truth" ]]; then
+			run "$b 全树审计（factory-parity）" python3 tools/factory-parity-audit.py "boards/$b/$truth" "$kd/b.dtb"
+		elif [[ "$audit" == "hardware-truth" && -n "$truth" && -f "boards/$b/$truth" ]]; then
+			run "$b 全树审计（hardware-truth，跨内核线）" \
+				python3 tools/hardware-truth-gate.py "boards/$b/$truth" "$kd/b.dtb" --console ttyS2
+		else
+			printf '  \033[33m–\033[0m %s 无同线基线（gates.audit=%s），跳过全树审计\n' "$b" "$audit"
+		fi
+	done
+else
+	echo "==== 6) 逐板真实编译：跳过（加 --with-dtb 开启）===="
+fi
+
+echo
+echo "=============================================="
+if [[ "$FAIL" -eq 0 ]]; then
+	printf '\033[32m✓ 全绿：%d 项 —— 可 push（不代表实机能起）\033[0m\n' "$PASS"
+	exit 0
+fi
+printf '\033[31m✗ %d 失败 / %d 通过 —— 不许 push\033[0m\n' "$FAIL" "$PASS"
+for f in "${FAILED[@]}"; do printf '   - %s\n' "$f"; done
+exit 1

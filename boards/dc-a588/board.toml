@@ -1,0 +1,64 @@
+# DC A588 —— RK3588 / LP4x 8G / 64G eMMC（定昌，双千兆 + SATA + USB3 + HDMI IN）
+# 本文件是这块板的**唯一事实源**。本板是全仓的规范蓝本（六道门 + 取证三件套最完整）。
+schema = 1
+
+[board]
+id = "dc-a588"
+name = "DC A588"
+vendor = "dcztl"
+model = "DCZTL DC A588"
+compatible = ["dcztl,dc-a588", "rockchip,rk3588"]
+soc = "rk3588"
+family = "rockchip-rk3588"
+maintainer = "linyueweia"
+legacy_repo = "linyueweia/GG"
+
+[build]
+kernel_target = "vendor"
+kernel_patch_dir = "rk35xx-vendor-6.1"
+bootconfig = "rk3588-generic_defconfig"
+boot_fdt_file = "rockchip/rk3588-dc-a588.dtb"
+boot_scenario = "spl-blobs"
+release = "trixie"
+minimal = true
+desktop = false
+firmware = ""
+dtb_pkg = "linux-dtb-vendor-rk35xx"
+extensions = ["istorenext", "a588-roceos"]
+
+partition_table = "msdos"
+bootfs_type = "fat"
+networking_stack = "none"
+
+[network]
+admin_ip = "192.168.100.1"
+admin_netmask = "255.255.255.0"
+admin_interface = "eth0"
+default_interface = "eth0"
+# eth0 = 板载 gmac0@fe1b0000（RTL8211F，rgmii-rxid + tx_delay=0x43 + eee-broken-1000t）
+# eth1 = PCIe RTL8111（pcie2x1l1，域3 bus 0x31，r8169）
+order = ["fe1b0000.ethernet", "0003:31:00.0"]
+roles = ["lan", "auto"]
+blacklist_modules = []
+note = "eth1 是 r8169；DT 的 EEE 属性对它无效，ASPM 由驱动 rtl_aspm_is_safe() 兜底"
+
+# PCI BDF → DTS 节点（通用判据用它断言该口 status=okay）
+[network.pcie_map]
+"0003:31:00.0" = "/pcie@fe180000"
+
+[truth]
+kind = "bsp-source+official-fw"   # BSP 源码件 + 5 个官方整机固件提取件
+dtb = "truth/rk3588-dc-a588.dtb"
+dts = "truth/rk3588-dc-a588.dts"
+sha256sums = "truth/SHA256SUMS"
+source = "yifengyou/dc-a588-kernel-6.1.115 @6990a20 + GG-DTB 官方固件真件"
+
+[dts]
+files = ["dts/rk3588-dc-a588.dts", "dts/rk3588-dc-a588.dtsi"]
+
+[gates]
+audit = "factory-parity"   # 全树审计方式：factory-parity | hardware-truth | none
+min_nodes = 1400   # 防 dtc 漏 -@ 把 /pinctrl/* 整段丢掉（RK3588≈1500，RK3568≈980）
+parity = "tools/boards/dc-a588-parity-check.py"
+console_rootfs = true
+image_gate = true

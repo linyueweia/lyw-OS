@@ -349,7 +349,16 @@ def selftest():
     import os
     import tempfile
     base = os.path.dirname(os.path.abspath(__file__))
-    fx = os.path.normpath(os.path.join(base, FIXTURE))
+    # 夹具在标准仓里归到 boards/lyt-t68m/truth/（原 tools/tests/fixtures/ 已废弃）；
+    # 两处都找，保证老布局/新布局都能跑。
+    cands = [
+        os.environ.get("BOARD_TRUTH_DTB", ""),
+        os.path.normpath(os.path.join(base, "..", "..", "boards",
+                                      "lyt-t68m", "truth",
+                                      "rk3568-lyt-t68m-run73.dtb")),
+        os.path.normpath(os.path.join(base, FIXTURE)),
+    ]
+    fx = next((p for p in cands if p and os.path.isfile(p)), cands[1])
     if not os.path.isfile(fx):
         print("  \u274c 缺夹具 %s" % fx)
         return 1

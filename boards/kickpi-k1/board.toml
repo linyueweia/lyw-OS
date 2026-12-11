@@ -1,0 +1,61 @@
+# KICKPI K1 —— RK3568 / 软路由（SATA + NVMe + MaxIO 网卡；实机 192.168.10.128 取证）
+schema = 1
+
+[board]
+id = "kickpi-k1"
+name = "KICKPI K1"
+vendor = "kickpi"
+model = "KICKPI K1"
+compatible = ["kickpi,k1", "rockchip,rk3568"]
+soc = "rk3568"
+family = "rk35xx"
+maintainer = "linyueweia"
+legacy_repo = "linyueweia/lyw-kk"
+
+[build]
+kernel_target = "vendor"
+kernel_patch_dir = "rk35xx-vendor-6.1"
+bootconfig = "radxa-e25-rk3568_defconfig"
+boot_fdt_file = "rockchip/rk3568-kickpi-k1.dtb"
+boot_scenario = "spl-blobs"
+release = "trixie"
+minimal = true
+desktop = false
+firmware = ""
+dtb_pkg = "linux-dtb-vendor-rk35xx"
+extensions = ["istorenext", "kickpi-k1-roceos", "kickpi-k1-kernel-config",
+              "kickpi-k1-maxio", "kickpi-k1-net-roles",
+              "kickpi-k1-module-selfheal", "kickpi-k1-nvme-selfheal",
+              "kickpi-k1-update-guard"]
+
+partition_table = "msdos"      # 迁移前为 gpt，按全仓标准统一为 msdos
+bootfs_type = "fat"
+networking_stack = "none"
+
+[network]
+admin_ip = "192.168.100.1"
+admin_netmask = "255.255.255.0"
+admin_interface = "eth1"       # 实测：eth1 = LAN（192.168.100.1），eth0 = WAN（DHCP）
+default_interface = "eth0"
+# 口序（实机取证）：fe010000 → eth0（WAN），fe2a0000 → eth1（LAN）
+order = ["fe010000.ethernet", "fe2a0000.ethernet"]
+roles = ["wan", "lan"]
+blacklist_modules = []
+note = "各台机器 MAC 不同，不能写死；角色归一由 kickpi-k1-net-roles.sh 写 roceos 库"
+
+[truth]
+kind = "none"
+source = "-"
+
+[dts]
+files = ["dts/rk3568-kickpi-k1.dts"]
+
+[extras]
+hooks = ["extras/nm-order.sh"]
+
+[gates]
+audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
+min_nodes = 900   # 防 dtc 漏 -@ 把 /pinctrl/* 整段丢掉（RK3588≈1500，RK3568≈980）
+parity = "tools/boards/kickpi-k1-parity-check.py"
+console_rootfs = true
+image_gate = true

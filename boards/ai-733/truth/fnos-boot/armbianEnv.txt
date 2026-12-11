@@ -1,0 +1,8 @@
+verbosity=1
+bootlogo=true
+console=both
+extraargs=cma=256M
+overlay_prefix=rk3588
+fdtfile=rockchip/rk3588-ai-733-fnos.dtb
+rootdev=UUID=5a2ad6e1-700e-4696-bfbd-e0ed3b95c90e
+rootfstype=btrfs

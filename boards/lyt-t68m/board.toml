@@ -1,0 +1,57 @@
+# LYT T68M —— RK3568 / 双 GMAC + 双 RTL8125（本仓方法论母本，2026-10~11 多轮实机验收）
+schema = 1
+
+[board]
+id = "lyt-t68m"
+name = "LYT T68M"
+vendor = "lyt"
+model = "LYT T68M"
+compatible = ["lyt,t68m", "rockchip,rk3568"]
+soc = "rk3568"
+family = "rk35xx"
+maintainer = "linyueweia"
+legacy_repo = "linyueweia/lyw-OS"
+
+[build]
+kernel_target = "vendor"
+kernel_patch_dir = "rk35xx-vendor-6.1"
+bootconfig = "radxa-e25-rk3568_defconfig"
+boot_fdt_file = "rockchip/rk3568-lyt-t68m.dtb"
+boot_scenario = "spl-blobs"
+release = "trixie"
+minimal = true
+desktop = false
+firmware = ""
+dtb_pkg = "linux-dtb-vendor-rk35xx"
+extensions = ["istorenext", "t68m-roceos"]
+
+partition_table = "msdos"
+bootfs_type = "fat"
+networking_stack = "none"
+
+[network]
+admin_ip = "192.168.100.1"
+admin_netmask = "255.255.255.0"
+admin_interface = "eth0"
+default_interface = "eth0"
+# 四口：双 GMAC（fe2a0000/fe010000）+ 双 PCIe RTL8125（0002:21:00.0 / 0001:11:00.0）
+order = ["fe2a0000.ethernet", "fe010000.ethernet", "0002:21:00.0", "0001:11:00.0"]
+roles = ["lan", "auto", "auto", "auto"]
+blacklist_modules = []
+note = "GMAC 用 rgmii-rxid + tx_delay/rx_delay；rgmii-id 在 vendor 分支会把延迟位清零（实测丢包 65~90%）"
+
+[truth]
+kind = "run-capture"           # CI run73 的真件 DTB（回归夹具）
+dtb = "truth/rk3568-lyt-t68m-run73.dtb"
+sha256sums = "truth/SHA256SUMS"
+source = "lyw-OS CI 实机构建产物（run73）"
+
+[dts]
+files = ["dts/rk3568-lyt-t68m.dts"]
+
+[gates]
+audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
+min_nodes = 900   # 防 dtc 漏 -@ 把 /pinctrl/* 整段丢掉（RK3588≈1500，RK3568≈980）
+parity = "tools/boards/lyt-t68m-parity-check.py"
+console_rootfs = true
+image_gate = true

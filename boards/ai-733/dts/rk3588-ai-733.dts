@@ -1,0 +1,734 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * AI733 (RK3588) —— iNextOS / vendor 6.1 板级设备树
+ *
+ * 【重建 2026-12-11】整棵丢弃旧的 11719 行反编译树（来源已弃用，不再作为真值），
+ * 改为 #include "rk3588.dtsi" 源码形态重写（K1 线同款救活法、ai-ff 飞牛线同款做法）。
+ * 反编译树的致命缺陷：pcie@fe17/fe18 只有 2 段 reg、丢掉基类第 3 段 "config"，
+ * 6.1.115 的 rk-pcie 按 reg-names 取不到 config → Missing *config* reg space
+ * → rk_pcie_remove 空指针 Oops ×2 → 内核 Tainted → systemd 踩坏内存 → panic
+ * （实机串口铁证 uart-aiii.log）。源码形态继承基类正确 reg-names，根治此坑。
+ *
+ * 【2026-12-11 二次定案 · 内核极早期静默的彻底根因】
+ * 上一版仍 `#include "rk3588-linux.dtsi"`，实机在 `Starting kernel ...` 后零输出。
+ * 对照同为 RK3588、已实机完美启动的 ai-ff 真值树（factory/…-truth.dtb）逐节点比对：
+ *   ai-ii 产物  /dmc=okay、cspmu、debug、ramoops@110000(0x110000-0x1f0000)、
+ *               cma 8MB、drm-logo、minidump、fiq-debugger、optee  —— 全部在场；
+ *   ai-ff 真值  以上节点 **一个都没有**。
+ * 这些全部来自 rk3588-linux.dtsi（基类 rk3588s.dtsi 里 dmc/dfi 默认 disabled）。
+ * 最致命的是 `&dmc { status="okay" }`（rockchip,rk3588-dmc，DDR 动态调频）：
+ * 它的 OPP 表靠 nvmem-cells=<&log_leakage>,<&dmc_opp_info>… 即 OTP/efuse 里烧的
+ * 漏电/频点数据；本板 OTP 不是按 Rockchip 参考板烧的，dmc 一调频改压就在 console
+ * 初始化之前把 DDR 拖死 —— 于是内核已跳转（booti 成功）却一个字节都打不出来。
+ * 与兄弟仓 lyw-kk（RK3568）同一类根因：其收案文档明确「不再包含 厂商全量 SoC 树 /
+ * reserved-memory / fiq-debugger / 厂商私有节点」，且其 19.5KB 最小覆盖 DTS 只
+ * `#include "rk3568.dtsi"`，不含 -linux.dtsi。本文件据此对齐：**不再 include
+ * rk3588-linux.dtsi**，只留 rk3588.dtsi(基类) + rk3588-rk806-single.dtsi(PMIC)。
+ *
+ * 板级硬件事实（节点/物理基址/status/GPIO）来自已在本板实机启动的固件：
+ *   fnOS 6.18.18 提取树 = factory/rk3588-ai-733-fnos-hardware-truth.dtb
+ *   ai-ff 已验证源码 dts  = linyueweia/ai-ff dts/rk3588-ai-733.dts
+ * 内核相关属性一律按 vendor 6.1 内核树 of_match 裁定，禁止照抄飞牛 6.18 串：
+ *   - GPU：基类 rk3588s.dtsi 已绑 arm,mali-bifrost（kbase），本文件不写 compatible；
+ *     供电走 mali-supply/mem-supply（不是飞牛的 power-off-delay-ms + mali-csf）。
+ *   - NPU：&rknpu + &rknpu_mmu，供电 rknpu-supply（不是飞牛的三核一体 + iommu 覆盖）。
+ *   - console：**uart2 okay + pinctrl uart2m0_xfer + /chosen stdout-path=serial2:1500000n8**，
+ *     fiq-debugger 必须 disabled —— 与 ai-ff 真值同口径。
+ *     （2026-12-11 实机日志定案：iNextOS 的 boot-rk35xx.cmd 注入的是
+ *      `console=ttyS2,1500000 console=tty1`，从不注入 ttyFIQ0；此前按 ttyFIQ0 口径把
+ *      uart2 设成 disabled，内核压根没有 ttyS2 设备、ttyFIQ0 又不是 console，
+ *      于是 `Starting kernel ...` 之后串口零输出——内核在跑，只是没有控制台。）
+ *   - WiFi：vendor 6.1 用 sdio-pwrseq（mmc-pwrseq-simple），保持真值 GPIO4_PC2。
+ *   - 不写 /memory：由 u-boot fdt_fixup_memory 注入。
+ *
+ * fnOS 真值树的网口事实：gmac0/gmac1 均有节点，但 status=disabled，无 phy-mode/delay。
+ * 不编造 PHY 参数，不套 DC-A588 的 rgmii-rxid / tx_delay。
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/pinctrl/rockchip.h>
+#include <dt-bindings/soc/rockchip,vop2.h>
+#include "rk3588.dtsi"
+#include "rk3588-rk806-single.dtsi"
+/*
+ * 刻意 **不** include "rk3588-linux.dtsi"：
+ * 它是 Rockchip vendor 的整机 dtsi，会把以下节点塞进设备树，而 ai-ff 真值树全都没有：
+ *   cspmu@fd10c000 / debug@fd104000 / fiq-debugger(serial-id=2 抢 uart2) / optee /
+ *   minidump / reserved-memory{cma 8MB, drm-logo@0, drm-cubic-lut@0, ramoops@110000,
+ *   minidump-*} / display_subsystem memory-region=drm-logo / &dfi okay / &dmc okay。
+ * 其中 &dmc 会打开 rockchip,rk3588-dmc 做 DDR 调频（EPP 表依赖 OTP nvmem），
+ * 本板 OTP 非参考板烧录 → 调频即挂死 → 内核早期静默（详见文件头）。
+ * PMIC/regulator 由 rk3588-rk806-single.dtsi 提供，与 linux.dtsi 无关。
+ */
+
+/ {
+	model = "AI733 RK3588 Board";
+	compatible = "ai733,rk3588", "rockchip,rk3588";
+
+	aliases {
+		mmc0 = &sdhci;
+		mmc1 = &sdmmc;
+		mmc2 = &sdio;
+		serial2 = &uart2;
+		ethernet0 = &gmac0;
+		ethernet1 = &gmac1;
+		rgmii_phy = &rgmii_phy;
+	};
+
+	chosen {
+		/* 本文件不再 include rk3588-linux.dtsi，故 chosen 里没有它注入的
+		 * root=PARTUUID=614e0000 占位 bootargs（那个会盖掉 boot.scr 现场生成的
+		 * root=UUID=<p2> ⇒ 挂根失败）。bootargs 由 U-Boot 的 boot.scr 注入。
+		 * 控制台真值（ai-ff 同口径）：uart2 @1500000 8N1。
+		 * iNextOS 的 boot-rk35xx.cmd 用 serialcon=ttyS2 拼 `console=ttyS2,1500000`，
+		 * 这里同时给出 stdout-path，裸 earlycon 与 console 兜底都能落到 uart2。 */
+		stdout-path = "serial2:1500000n8";
+	};
+
+	vcc12v_dcin: vcc12v-dcin {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc12v_dcin";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <12000000>;
+		regulator-max-microvolt = <12000000>;
+	};
+
+	vcc5v0_sys: vcc5v0-sys {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_sys";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc12v_dcin>;
+	};
+
+	vcc5v0_usbdcin: vcc5v0-usbdcin {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usbdcin";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc12v_dcin>;
+	};
+
+	vcc5v0_usb: vcc5v0-usb {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc5v0_usb";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		vin-supply = <&vcc5v0_usbdcin>;
+	};
+
+	vcc_3v3_sd_s0: vcc-3v3-sd-s0 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_3v3_sd_s0";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		vin-supply = <&vcc_3v3_s3>;
+	};
+
+	vcc_1v1_nldo_s3: vcc-1v1-nldo-s3 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc_1v1_nldo_s3";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <1100000>;
+		regulator-max-microvolt = <1100000>;
+		vin-supply = <&vcc5v0_sys>;
+	};
+
+	pcie20_avdd1v8: pcie20-avdd1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "pcie20_avdd1v8";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&avcc_1v8_s0>;
+	};
+
+	pcie30_avdd0v75: pcie30-avdd0v75 {
+		compatible = "regulator-fixed";
+		regulator-name = "pcie30_avdd0v75";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <750000>;
+		regulator-max-microvolt = <750000>;
+		vin-supply = <&avdd_0v75_s0>;
+	};
+
+	pcie30_avdd1v8: pcie30-avdd1v8 {
+		compatible = "regulator-fixed";
+		regulator-name = "pcie30_avdd1v8";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&avcc_1v8_s0>;
+	};
+
+	/*
+	 * 板载 PCIe 插槽/网卡的 3.3V 主供电：fnOS 真值树里就是
+	 * "vcc3v3-pcie-ai733"（regulator-fixed，3.3V，always-on，5ms 启动延时，
+	 * 无 GPIO —— 硬件常开，软件声明只为让 rk-pcie 的 vpcie3v3-supply 解析到）。
+	 * 少了它 pcie2x1l0/l1 就没有 vpcie3v3 供应，链路训练前供电语义缺失。
+	 */
+	vcc3v3_pcie: vcc3v3-pcie {
+		compatible = "regulator-fixed";
+		regulator-name = "vcc3v3_pcie";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+		regulator-boot-on;
+		startup-delay-us = <5000>;
+		vin-supply = <&vcc5v0_sys>;
+	};
+
+	/*
+	 * AI733 WiFi = 板载 AP6398S，SDIO 宿主 fe2d0000。
+	 * fnOS 真值树 DTB：sdio-pwrseq 的 WL_REG_ON = GPIO4_PC2，active-low，
+	 * post-power-on-delay-ms = 200。主线 mmc-pwrseq-simple 可直接承载。
+	 */
+	sdio_pwrseq: sdio-pwrseq {
+		compatible = "mmc-pwrseq-simple";
+		pinctrl-names = "default";
+		pinctrl-0 = <&wifi_enable_h>;
+		reset-gpios = <&gpio4 RK_PC2 GPIO_ACTIVE_LOW>;
+		post-power-on-delay-ms = <200>;
+		/*
+		 * fnOS 真值树 sdio-pwrseq 的 ext_clock 取自 i2c6 上的 pcf8563 CLKOUT
+		 * （32.768kHz，给 AP6398S 的 LPO）。fnOS 真值树同样把该时钟接给
+		 * wireless-bluetooth，属板级真实连线，不是参考设计残留。
+		 */
+		clocks = <&pcf8563>;
+		clock-names = "ext_clock";
+	};
+
+	/*
+	 * pwm-fan：PWM1 m1，period 50000ns(20kHz)，6 级转速 0..255。
+	 * iNextOS vendor 6.1 无用户态 pwm-fancontrol 守护（与飞牛 6.18 不同），
+	 * 由内核 rockchip,temp-trips 温控：16/22/28/34/42℃ → 档位 1..5
+	 * （产品口径 16℃ 起转 / 42℃ 全速，档位与 cooling-levels 一一对应）。
+	 */
+	fan: pwm-fan {
+		compatible = "pwm-fan";
+		pwms = <&pwm1 0 50000 0>;
+		cooling-levels = <0 50 100 150 200 255>;
+		#cooling-cells = <2>;
+		rockchip,temp-trips = <16000 1 22000 2 28000 3 34000 4 42000 5>;
+		status = "okay";
+	};
+
+	/* wlan-platdata：AP6398S SDIO WiFi 真值标记（ai-ff 实机验证形态）。 */
+	wireless-wlan {
+		compatible = "wlan-platdata";
+		wifi_chip_type = "ap6398s";
+		WIFI,host_wake_irq = <&gpio0 RK_PB2 GPIO_ACTIVE_HIGH>;
+		status = "okay";
+	};
+
+	/* fnOS 真值树私有 GPIO/MCU 最小标记：不虚构主线驱动行为。 */
+	gpio-innohi {
+		compatible = "gpio-innohi";
+		status = "okay";
+	};
+};
+
+&av1d_mmu {
+	status = "okay";
+};
+
+/* VPU 解码：fnOS 真值 vdpu@fdb50400=okay；基类默认 disabled，需显式打开。 */
+&vdpu {
+	status = "okay";
+};
+
+/* vendor 6.1 电源口径：cpu-lit 走 rk806 DCDC_REG2，cpu-big 走板载 rk8602/8603。 */
+&cpu_l0 { cpu-supply = <&vdd_cpu_lit_s0>; };
+&cpu_l1 { cpu-supply = <&vdd_cpu_lit_s0>; };
+&cpu_l2 { cpu-supply = <&vdd_cpu_lit_s0>; };
+&cpu_l3 { cpu-supply = <&vdd_cpu_lit_s0>; };
+&cpu_b0 { cpu-supply = <&vdd_cpu_big0_s0>; };
+&cpu_b1 { cpu-supply = <&vdd_cpu_big0_s0>; };
+&cpu_b2 { cpu-supply = <&vdd_cpu_big1_s0>; };
+&cpu_b3 { cpu-supply = <&vdd_cpu_big1_s0>; };
+
+&gpu {
+	/* vendor 6.1 基类已绑 arm,mali-bifrost（kbase）；禁止写飞牛 mali-csf compatible。
+	 * 供电走 rk806 DCDC_REG1（vdd_gpu_s0），与同树 easepi-r2/h88k 同款口径。 */
+	mali-supply = <&vdd_gpu_s0>;
+	mem-supply = <&vdd_gpu_s0>;
+	status = "okay";
+};
+
+&rknpu {
+	rknpu-supply = <&vdd_npu_s0>;
+	mem-supply = <&vdd_npu_s0>;
+	status = "okay";
+};
+
+&rknpu_mmu {
+	status = "okay";
+};
+
+/*
+ * 网口只保留fnOS 真值树节点与 phy 真值，不使能、不编造 phy-mode / delay。
+ */
+&gmac0 {
+	status = "disabled";
+};
+
+&gmac1 {
+	status = "disabled";
+};
+
+&mdio1 {
+	rgmii_phy: phy@1 {
+		compatible = "ethernet-phy-ieee802.3-c22";
+		reg = <0x1>;
+	};
+};
+
+&hdmi0 {
+	/* fnOS 真值树 DTB hdmi@fde80000 status = disabled；私有显示链路不做。 */
+	status = "disabled";
+};
+
+&hdmi1 {
+	status = "disabled";
+};
+
+&hdptxphy0 {
+	status = "okay";
+};
+
+&hdptxphy1 {
+	status = "okay";
+};
+
+/*
+ * rk860x 电压选择器属性名：vendor 6.1 的 rk860x-regulator.c 只读
+ * "rockchip,suspend-voltage-selector"（rk860x_parse_dt），写飞牛 6.18 的
+ * "fcs,suspend-voltage-selector" 驱动读不到 ⇒ sleep_vsel_id=0 ⇒
+ * flag=GPIOD_OUT_HIGH 把 VSEL 脚拉高、vol_reg/en_reg 选到 VSEL1_A 而非 VSEL0_A
+ * （寄存器组与板上 VSEL 脚电平相反）。实机串口铁证（2026-12-11）：
+ *   ① i2c0 两颗供大核的 rk8602/8603 probe 时整机冻结（CPU 欠压，连 PCIe 周期打印都停）；
+ *   ② i2c1 供 NPU 的那颗电压不生效 ⇒ rknpu 打开 nputop 域 val=0 ⇒
+ *      panic("panic_on_set_domain set")。
+ * 兄弟仓 GG(dc-a588)/lyw-hh(h88k) 用的都是 rockchip,...=<1>，故能正常启动。
+ */
+&i2c0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0m2_xfer>;
+
+	vdd_cpu_big0_s0: regulator@42 {
+		compatible = "rockchip,rk8602";
+		reg = <0x42>;
+		rockchip,suspend-voltage-selector = <1>;
+		regulator-name = "vdd_cpu_big0_s0";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <550000>;
+		regulator-max-microvolt = <1050000>;
+		regulator-ramp-delay = <2300>;
+		vin-supply = <&vcc5v0_sys>;
+
+		regulator-state-mem {
+			regulator-off-in-suspend;
+		};
+	};
+
+	vdd_cpu_big1_s0: regulator@43 {
+		compatible = "rockchip,rk8603", "rockchip,rk8602";
+		reg = <0x43>;
+		rockchip,suspend-voltage-selector = <1>;
+		regulator-name = "vdd_cpu_big1_s0";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <550000>;
+		regulator-max-microvolt = <1050000>;
+		regulator-ramp-delay = <2300>;
+		vin-supply = <&vcc5v0_sys>;
+
+		regulator-state-mem {
+			regulator-off-in-suspend;
+		};
+	};
+};
+
+&i2c1 {
+	status = "okay";
+	pinctrl-0 = <&i2c1m2_xfer>;
+
+	vdd_npu_s0: regulator@42 {
+		compatible = "rockchip,rk8602";
+		reg = <0x42>;
+		rockchip,suspend-voltage-selector = <1>;
+		regulator-name = "vdd_npu_s0";
+		regulator-always-on;
+		regulator-boot-on;
+		regulator-min-microvolt = <550000>;
+		regulator-max-microvolt = <950000>;
+		regulator-ramp-delay = <2300>;
+		vin-supply = <&vcc5v0_sys>;
+
+		regulator-state-mem {
+			regulator-off-in-suspend;
+		};
+	};
+};
+
+&i2c4 {
+	status = "okay";
+	/*
+	 * MCU 在 i2c4 的 **m3** 引脚组（GPIO1_A2/A3）—— fnOS 真值树 i2c@feac0000
+	 * 的 pinctrl-0 = i2c4m3_xfer，clock-frequency = 0xc350(50kHz)。
+	 * vendor dtsi 默认给的是 i2c4m0（GPIO2_C12/C13），引脚根本没接到 MCU：
+	 * 不显式改成 m3，/dev/i2c-4 能开、ioctl 也能过，但总线上没有 0x40 这个器件
+	 * ⇒ 关机断电帧发到空气里 ⇒「点关机后自动重启」。
+	 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c4m3_xfer>;
+	clock-frequency = <50000>;
+
+	/*
+	 * 只保留 fnOS 真值树里有的三个属性（compatible/reg/status）。
+	 *
+	 * 曾照抄 Debian(厂商) 内核契约，写了 wdt_timeout=<0x3c>、wdt_auto=<0x01>、
+	 * mcu,system-power-controller —— 那套要配合 misc_power_en 平台驱动 +
+	 * mcuDaemon.sh 每 6s 喂狗，而 iNextOS 的 vendor 6.1 内核**没有 innohi 驱动**，
+	 * 这三个属性没有任何代码消费：既不喂狗也不会关机，只会让后来人以为
+	 * 「关机已经配好了」。真正的断电路径是用户态 shutdown hook
+	 * （boards/ai-733/assets/ai733-mcu-poweroff，装到
+	 * /usr/lib/systemd/system-shutdown/），见 docs/pitfalls/07-关机与电源.md。
+	 */
+	mcu_s105: mcu_s105@40 {
+		compatible = "innohi,mcu_s105";
+		reg = <0x40>;
+		status = "okay";
+	};
+};
+
+&combphy0_ps { status = "okay"; };
+&combphy1_ps { status = "okay"; };
+&combphy2_psu { status = "okay"; };
+
+/*
+ * fnOS 真值树 i2c6(fec80000) 挂 pcf8563@0x51：板载 RTC，同时把 32.768kHz
+ * CLKOUT 供 SDIO/蓝牙做 LPO。主线 rtc-pcf8563 自带 clock provider。
+ */
+&i2c6 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6m0_xfer>;
+
+	pcf8563: rtc@51 {
+		compatible = "nxp,pcf8563";
+		reg = <0x51>;
+		#clock-cells = <0>;
+		clock-frequency = <32768>;
+		clock-output-names = "pcf8563";
+		wakeup-source;
+		status = "okay";
+	};
+};
+
+/* fnOS 真值树 pwm@fd8b0010 = PWM1 m1（GPIO1_D3），风扇调速。 */
+&pwm1 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm1m1_pins>;
+};
+
+/*
+ * fnOS 真值树 tsadc 未显式引用（vendor dtsi 默认 okay），主线默认 disabled。
+ * 必须显式打开：否则 thermal-zones 的 7 个 sensor 全部注册失败，
+ * SoC 温度监控 / 降频 / 过温断电保护整体缺失。
+ */
+&tsadc {
+	status = "okay";
+};
+
+/*
+ * 风扇调速不在内核里做：飞牛官方链路是 pwm-fancontrol(用户态 daemon) 按
+ * /usr/share/fnOS/board.json 的 fan 段写 pwm1。内核若同时挂 cooling-device，
+ * 两个写者会互相打架（实测表现为转速抖动/忽快忽慢），所以这里只保留
+ * pwm-fan 节点提供 hwmon，不注册 thermal cooling。
+ * 曲线：16℃ 起转 / 42℃ 全速，参数直接写在下面 pwm-fan 的 rockchip,temp-trips。
+ *
+ * 注意：ai-ff fnOS 真值树自带 rockchip,temp-trips = 50/55/60/65/70℃（vendor
+ * pwm-fan 私有实现）。这里前移到 16/22/28/34/42℃ 是 iNextOS 产品选择，
+ * 不是把 fnOS 真值当错；两套口径都记录在 README 与 factory/SOURCE.md，
+ * 避免后人再改回去。
+ */
+
+&pinctrl {
+	sdio-pwrseq {
+		wifi_enable_h: wifi-enable-h {
+			rockchip,pins = <4 RK_PC2 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+
+		/*
+		 * PCIe PERST# 两个脚：fnOS 真值树里都是**单独一组、func 0（GPIO）、
+		 * pull-none**，由 rk-pcie 的 reset-gpios 按时序驱动：
+		 *   pcie30x1-0-perstn-m1-l = <1 12 0 0x113> → GPIO1_B4（pcie2x1l0/fe170000）
+		 *   pcie30x1-1-perstn       = <4  2 0 0x113> → GPIO4_PA2（pcie2x1l1/fe180000）
+		 * vendor 6.1 的 pcie30x1m1/m2 是 clkreqn+perstn+waken **成套**功能组（func 4），
+		 * 套上去会把另外两个脚一起改成 PCIe 硬件功能，与板上实际走线不符；
+		 * 缺了这组 mux，PERST# 脚停在复位默认态 → 链路训练拿不到对端 → LTSSM 0x3。
+		 */
+		pcie2x1l0_perstn: pcie2x1l0-perstn {
+			rockchip,pins = <1 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+		pcie2x1l1_perstn: pcie2x1l1-perstn {
+			rockchip,pins = <4 RK_PA2 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+};
+
+&pcie2x1l0 {
+	/*
+	 * fnOS 真值树 pcie@fe170000 okay；reset = GPIO1_PB4（active-high），
+	 * pinctrl = 单独 perstn 组，vpcie3v3 = vcc3v3-pcie。
+	 * phy 用 combphy1_ps（vendor 6.1 dtsi 默认），已在本文件使能。
+	 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&pcie2x1l0_perstn>;
+	reset-gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_HIGH>;
+	vpcie3v3-supply = <&vcc3v3_pcie>;
+	status = "okay";
+};
+
+&pcie2x1l1 {
+	/* fnOS 真值树 pcie@fe180000 okay；reset = GPIO4_PA2（active-high）。 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&pcie2x1l1_perstn>;
+	reset-gpios = <&gpio4 RK_PA2 GPIO_ACTIVE_HIGH>;
+	vpcie3v3-supply = <&vcc3v3_pcie>;
+	status = "okay";
+};
+
+&pcie2x1l2 {
+	/* fnOS 真值树 pcie@fe190000 disabled。 */
+	status = "disabled";
+};
+
+&rng {
+	status = "okay";
+};
+
+&sdhci {
+	bus-width = <8>;
+	no-sdio;
+	no-sd;
+	non-removable;
+	max-frequency = <200000000>;
+	mmc-hs400-1_8v;
+	mmc-hs400-enhanced-strobe;
+	full-pwr-cycle-in-suspend;
+	status = "okay";
+};
+
+&sdmmc {
+	max-frequency = <150000000>;
+	no-sdio;
+	no-mmc;
+	bus-width = <4>;
+	cap-mmc-highspeed;
+	cap-sd-highspeed;
+	disable-wp;
+	sd-uhs-sdr104;
+	vmmc-supply = <&vcc_3v3_sd_s0>;
+	vqmmc-supply = <&vccio_sd_s0>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc_bus4 &sdmmc_clk &sdmmc_cmd &sdmmc_det>;
+	status = "okay";
+};
+
+&sdio {
+	max-frequency = <150000000>;
+	no-sd;
+	no-mmc;
+	bus-width = <4>;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	mmc-pwrseq = <&sdio_pwrseq>;
+	non-removable;
+	sd-uhs-sdr104;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdiom0_pins>;
+	status = "okay";
+};
+
+&sata0 {
+	status = "okay";
+};
+
+&u2phy0 { status = "okay"; };
+&u2phy1 { status = "okay"; };
+&u2phy2 { status = "okay"; };
+&u2phy3 { status = "okay"; };
+
+&u2phy0_otg { status = "okay"; phy-supply = <&vcc5v0_usb>; };
+&u2phy1_otg { status = "okay"; phy-supply = <&vcc5v0_usb>; };
+&u2phy2_host { status = "okay"; phy-supply = <&vcc5v0_usb>; };
+&u2phy3_host { status = "okay"; phy-supply = <&vcc5v0_usb>; };
+
+&uart0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0m2_xfer>;
+};
+
+/* 控制台 = uart2（0xfeb50000），与 ai-ff 真值同口径。
+ * 2026-12-11 实机串口定案：iNextOS 的 boot-rk35xx.cmd 注入
+ *   `console=ttyS2,1500000 console=tty1`（serialcon 默认 ttyS2），**从不注入 ttyFIQ0**。
+ * 此前把 uart2 设成 disabled、指望 fiq-debugger 注册 ttyFIQ0 —— 结果 ttyS2 设备不存在、
+ * ttyFIQ0 又不是 console，内核起来后串口一个字节都没有（`Starting kernel ...` 后静默）。
+ * pinctrl 必须显式写 uart2m0_xfer：rk3588s.dtsi 里 uart2 默认 uart2m1_xfer（gpio4 24/25），
+ * 本板与 ai-ff 真值走 m0（gpio0 13/14）；不写就是“设备在、引脚不响”，同样静默。 */
+&uart2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2m0_xfer>;
+};
+
+/* 注：不 include rk3588-linux.dtsi，故本树里既无 fiq-debugger 也无 optee 节点 ——
+ * fiq-debugger 会按 serial-id=2 独占 uart2 注册 ttyFIQ0（与 8250 console 争用），
+ * optee 在本板 BL31 无 BL32（实机 "No OPTEE provided by BL2"）只是空探。
+ * ai-ff 真值树同样没有这两个节点；不写覆盖比写 disabled 更彻底（节点根本不存在）。 */
+
+&uart3 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart3m1_xfer>;
+};
+
+&uart7 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart7m1_xfer>;
+};
+
+&usbdp_phy0 {
+	rockchip,dp-lane-mux = <2 3>;
+	status = "okay";
+};
+
+&usbdp_phy1 {
+	rockchip,dp-lane-mux = <2 3>;
+	status = "okay";
+};
+
+/* vendor 6.1 DWC3 label = usbdrd_dwc3_0/1（飞牛 6.18 写作 usb_host0/1_xhci）。
+ * 真值树：usb@fc000000 / usb@fc400000 均 dr_mode=host、status=okay；usb@fcd00000 disabled。 */
+&usbdrd3_0 { status = "okay"; };
+&usbdrd_dwc3_0 {
+	dr_mode = "host";
+	status = "okay";
+};
+
+&usbdrd3_1 { status = "okay"; };
+&usbdrd_dwc3_1 {
+	dr_mode = "host";
+	status = "okay";
+};
+
+&usb_host0_ehci { status = "okay"; };
+&usb_host0_ohci { status = "okay"; };
+&usb_host1_ehci { status = "okay"; };
+&usb_host1_ohci { status = "okay"; };
+
+&vop { status = "okay"; };
+&vop_mmu { status = "okay"; };
+
+/*
+ * ── 板载网卡/扩展模块供电：原厂与 iNextOS 真值树都是 gpio-hog 常开 ─────────
+ *
+ * 这是 2026-12-11 实机串口量出来的第二个「真值缺失」：
+ *   fe170000/fe180000 两个 rk-pcie 控制器，reset/pinctrl/vpcie3v3 全补齐后仍然
+ *   只打印 "PCIe Link Fail, LTSSM is 0x3, hw_retries=0/1"（连端点都探不到）。
+ *   LTSSM 卡在 0x3 = 检测不到对端，最常见的成因就是插槽/模组根本没上电。
+ *
+ * 依据（两份真值树都这么写，ai-ii 重写 DTS 时整段丢了）：
+ *   ① iNextOS 原厂 armbian 树（refs/rk3588-ai-733-armbian.dts）：7 个 hog；
+ *   ② fnOS 硬件真值树（factory/rk3588-ai-733-fnos-hardware-truth.dts）：同样 7 个；
+ *   ③ 同一块板在 fnOS 下两颗网卡都枚举成功：
+ *        r8169 0003:31:00.0 eth0: RTL8168h/8111h   （domain 3 = fe180000）
+ *        r8169 0002:21:00.0 eth1: RTL8168h/8111h   （domain 2 = fe170000）
+ *      说明 3.3V/5V 是软件必须拉高的，不是硬件常开。
+ *
+ * 引脚对照（gpio bank 由 gpio-ranges 决定：gpio0=fd8a0000, gpio1=fec20000,
+ * gpio2=fec30000, gpio3=fec40000, gpio4=fec50000）：
+ *   gpio0 C4 = usb20_host_pwren1      gpio2 C3 = ext_3V3   ← 网卡模组 3.3V 使能
+ *   gpio2 B7 = ext_12V                gpio2 C0 = ext_5V
+ *   gpio3 A4 = usb_net_module_power   gpio4 B0 = usb30_host_pwren
+ *   gpio4 A5 = vcc5v0_host_en
+ *
+ * 失效后果：网卡无电 ⇒ 两个 PCIe 口都 Link Fail ⇒ iNextOS 无法联网初始化。
+ */
+&gpio0 {
+	usb20_host_pwren1_hog: usb-pwren1-hog {
+		gpio-hog;
+		gpios = <RK_PC4 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "usb20_host_pwren1";
+	};
+};
+
+&gpio2 {
+	ext_3v3_hog: ext-3v3-hog {
+		gpio-hog;
+		gpios = <RK_PC3 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "ext_3V3";
+	};
+
+	ext_12v_hog: ext-12v-hog {
+		gpio-hog;
+		gpios = <RK_PB7 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "ext_12V";
+	};
+
+	ext_5v_hog: ext-5v-hog {
+		gpio-hog;
+		gpios = <RK_PC0 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "ext_5V";
+	};
+};
+
+&gpio3 {
+	usb_net_module_power_hog: usb-net-module-power-hog {
+		gpio-hog;
+		gpios = <RK_PA4 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "usb_net_module_power";
+	};
+};
+
+&gpio4 {
+	usb30_host_pwren_hog: usb3-pwren-hog {
+		gpio-hog;
+		gpios = <RK_PB0 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "usb30_host_pwren";
+	};
+
+	usb5v_master_hog: usb5v-master-hog {
+		gpio-hog;
+		gpios = <RK_PA5 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "vcc5v0_host_en";
+	};
+};

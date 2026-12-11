@@ -1,0 +1,73 @@
+# AI733 —— RK3588 / LPDDR4X 8G / eMMC（innohi 电源管理 MCU 板）
+# 本文件是这块板的**唯一事实源**：改这里 → 跑 tools/genboard.py → 提交生成物。
+schema = 1
+
+[board]
+id = "ai-733"
+name = "AI733"
+vendor = "ai733"
+model = "AI733 RK3588 Board"
+compatible = ["ai733,rk3588", "rockchip,rk3588"]
+soc = "rk3588"
+family = "rockchip-rk3588"
+maintainer = "linyueweia"
+legacy_repo = "linyueweia/ai-ii"
+
+[build]
+kernel_target = "vendor"
+kernel_patch_dir = "rk35xx-vendor-6.1"
+bootconfig = "rk3588-generic_defconfig"
+boot_fdt_file = "rockchip/rk3588-ai-733.dtb"
+boot_scenario = "spl-blobs"
+release = "trixie"
+minimal = true                 # 官方发布件同口径（_minimal / 718 包）
+desktop = false                # CI 传 BUILD_DESKTOP=no，产物为 CLI
+firmware = ""                  # 精简 armbian-firmware（-full 会多拉 1.2G）
+dtb_pkg = "linux-dtb-vendor-rk35xx"
+extensions = ["istorenext", "ai733-roceos"]
+
+# 分区表：全仓统一 msdos（MBR）。唯一允许值。
+partition_table = "msdos"
+bootfs_type = "fat"
+networking_stack = "none"
+
+[network]
+admin_ip = "192.168.100.1"
+admin_netmask = "255.255.255.0"
+admin_interface = "eth0"       # 插线侧（PCIe 域3 bus 0x31）
+default_interface = "eth0"
+# 顺序即身份：两颗 RTL8168h 都在 PCIe，板载 gmac0/gmac1 在真值树里 disabled。
+order = ["0003:31:00.0", "0002:21:00.0"]
+roles = ["lan", "auto"]
+# r8168 读不到 EEPROM MAC（Invalid ether addr → Random ether addr），每次重启都变 ⇒
+# roceos 按 MAC 认口 ⇒ 每次重启重建口身份。走内核 r8169（ethtool -P 稳定）。
+blacklist_modules = ["r8168"]
+note = "两颗 RTL8168h 走 PCIe；7 个 gpio-hog 必须上电（GPIO2_C3 ext_3V3 供网卡），否则 Link Fail LTSSM 0x3"
+
+# PCI BDF → DTS 节点（通用判据用它断言该口 status=okay）
+[network.pcie_map]
+"0003:31:00.0" = "/pcie@fe180000"
+"0002:21:00.0" = "/pcie@fe170000"
+
+[truth]
+kind = "firmware-extract"      # ai-ff fnOS 6.18.18 实机固件提取树
+dtb = "truth/rk3588-ai-733-fnos-hardware-truth.dtb"
+dts = "truth/rk3588-ai-733-fnos-hardware-truth.dts"
+sha256sums = "truth/SHA256SUMS"
+source = "linyueweia/ai-ff（fnOS 实机提取，硬件事实最高真值）"
+
+[dts]
+files = ["dts/rk3588-ai-733.dts"]
+
+# 板级附加钩子（内联进生成的 csc）
+#   mcu-poweroff.sh：本板 12V 总轨由 MCU 掌权，必须在 systemd 关机末段发 i2c 断电帧，
+#   否则「点关机 → MCU 把 SoC 掉电当异常 → 自动重启」（2026-12-12 实机复现）。
+[extras]
+hooks = ["extras/mcu-poweroff.sh"]
+
+[gates]
+audit = "hardware-truth"   # 全树审计方式：factory-parity | hardware-truth | none
+min_nodes = 1400   # 防 dtc 漏 -@ 把 /pinctrl/* 整段丢掉（RK3588≈1500，RK3568≈980）
+parity = "tools/boards/ai-733-parity-check.py"
+console_rootfs = true
+image_gate = true

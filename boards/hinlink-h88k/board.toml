@@ -1,0 +1,58 @@
+# Hinlink H88K —— RK3588 / 2.5GbE×2 + 千兆（H88K 线，实机 192.168.10.90 验收）
+schema = 1
+
+[board]
+id = "hinlink-h88k"
+name = "Hinlink H88K"
+vendor = "hinlink"
+model = "HINLINK H88K"
+compatible = ["hinlink,h88k", "rockchip,rk3588"]
+soc = "rk3588"
+family = "rockchip-rk3588"
+maintainer = "lyw"
+legacy_repo = "linyueweia/lyw-hh"
+
+[build]
+kernel_target = "vendor"
+kernel_patch_dir = "rk35xx-vendor-6.1"
+bootconfig = "rock-5b-rk3588_defconfig"
+boot_fdt_file = "rockchip/rk3588-hinlink-h88k.dtb"
+boot_scenario = "spl-blobs"
+release = "trixie"
+minimal = true
+desktop = false
+firmware = ""                  # 空值走精简 armbian-firmware；-full 会多 1.2G
+dtb_pkg = "linux-dtb-vendor-rk35xx"
+extensions = ["istorenext", "lyw-hh-roceos", "lyw-hh-clock", "lyw-hh-net"]
+
+partition_table = "msdos"      # 迁移前为 gpt，按全仓标准统一为 msdos
+bootfs_type = "fat"
+networking_stack = "none"
+
+[network]
+admin_ip = "192.168.100.1"
+admin_netmask = "255.255.255.0"
+admin_interface = "eth2"       # 千兆口（2.5G 两口在前）
+default_interface = "eth0"
+# 口序铁律（2026-10-17 实机定案）：2.5G×2 → 千兆
+order = ["0004:41:00.0", "0003:31:00.0", "fe1b0000.ethernet"]
+roles = ["auto", "auto", "lan"]
+blacklist_modules = []
+note = "admin IP 常驻千兆口或其桥；lyw-hh-net.sh 保留实机验证过的补地址逻辑，后续收敛到公共层"
+
+[truth]
+kind = "none"                  # 本板无取证基线件（诚实标注，门禁按降级处理）
+source = "-"
+
+[dts]
+files = ["dts/rk3588-hinlink-h88k.dts"]
+
+[extras]
+hooks = ["extras/audio-naming.sh"]
+
+[gates]
+audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
+min_nodes = 1400   # 防 dtc 漏 -@ 把 /pinctrl/* 整段丢掉（RK3588≈1500，RK3568≈980）
+parity = "tools/boards/hinlink-h88k-parity-check.py"
+console_rootfs = true
+image_gate = true

@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""contract-gate —— 全仓"标准化"机器门禁（CI 与本地同一份）。
+
+它守的不是某块板的功能，而是**多板同仓之后最容易烂掉的东西**：
+  ① board.toml 与生成的 csc 必须一致（禁止手改生成物造成事实双写）
+  ② 分区表全仓唯一：msdos（MBR）—— 7 仓时代 3 板 gpt / 3 板 msdos，dd 到更大卡
+     后 GPT 备份头错位会被内核拒表；统一后任何容量免修补
+  ③ 公共字段全仓同值：RELEASE / NETWORKING_STACK / BOOTFS_TYPE / KERNEL_TARGET /
+     BOOT_SCENARIO / FULL_DESKTOP / BOOT_LOGO —— 不同值意味着"同一个系统其实不是同一个"
+  ④ 网口身份四文件同源：BOARD_ETH_ORDER 必须是唯一输入，且元素合法
+     （<基址>.ethernet 或 PCI BDF），历史死值（fe1b0000.ethernet 出现在无该节点的板上）由
+     板级 parity 判据负责，本门只保证"声明一致"
+  ⑤ extensions 声明的每个板级 .sh 必须真实存在；istorenext 由框架提供，不要求本仓有
+  ⑥ truth 件存在；有 SHA256SUMS 就逐条校验（取证基线不许被悄悄改动）
+  ⑦ dts 文件存在，且与 boot_fdt_file 对得上
+
+用法：
+  python3 tools/contract-gate.py            # 全部板
+  python3 tools/contract-gate.py ai-733     # 单板
+  python3 tools/contract-gate.py --selftest # 负例自测（证明门禁真的会红）
+"""
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BOARDS = os.path.join(ROOT, "boards")
+
+try:
+    import tomllib
+except ImportError:  # pragma: no cover
+    sys.exit("需要 Python 3.11+（tomllib）")
+
+# ── 全仓统一值（多板同仓的"同一套系统"定义）────────────────────────────────
+UNIFIED = {
+    "IMAGE_PARTITION_TABLE": "msdos",
+    "BOOTFS_TYPE": "fat",
+    "NETWORKING_STACK": "none",
+    "RELEASE": "trixie",
+    "KERNEL_TARGET": "vendor",
+    "BOOT_SCENARIO": "spl-blobs",
+    "FULL_DESKTOP": "yes",
+    "BOOT_LOGO": "desktop",
+}
+FRAMEWORK_EXTENSIONS = {"istorenext"}   # 由 armbian-easepi 框架自带
+BDF_RE = re.compile(r"^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]$")
+
+RED, GRN, YEL, RST = "\033[31m", "\033[32m", "\033[33m", "\033[0m"
+
+
+class Gate:
+    def __init__(self):
+        self.errs = []
+        self.warns = []
+        self.checks = 0
+
+    def ok(self):
+        self.checks += 1
+
+    def err(self, board, msg):
+        self.checks += 1
+        self.errs.append(f"[{board}] {msg}")
+
+    def warn(self, board, msg):
+        self.warns.append(f"[{board}] {msg}")
+
+    def report(self):
+        for w in self.warns:
+            print(f"{YEL}⚠ {w}{RST}")
+        for e in self.errs:
+            print(f"{RED}✗ {e}{RST}")
+        if self.errs:
+            print(f"\n{RED}contract-gate 失败：{len(self.errs)} 条红 / {self.checks} 项检查{RST}")
+            return 1
+        print(f"{GRN}✓ contract-gate 通过：{self.checks} 项检查，"
+              f"{len(self.warns)} 条提醒{RST}")
+        return 0
+
+
+def read_csc(path):
+    """读生成的 csc，抽出 `NAME="..."` / `NAME=(...)` 形式的事实。"""
+    txt = open(path, encoding="utf-8").read()
+    vals, arrays = {}, {}
+    for m in re.finditer(r'^(?:declare -g\s+)?([A-Z_0-9]+)="([^"]*)"', txt, re.M):
+        vals[m.group(1)] = m.group(2)
+    for m in re.finditer(r'^(?:declare -g\s+)?([A-Z_0-9]+)=\(([^)]*)\)', txt, re.M):
+        arrays[m.group(1)] = re.findall(r'"([^"]*)"', m.group(2))
+    return vals, arrays, txt
+
+
+def check_board(bid, g):
+    bdir = os.path.join(BOARDS, bid)
+    toml_p = os.path.join(bdir, "board.toml")
+    if not os.path.exists(toml_p):
+        g.err(bid, "缺 board.toml")
+        return
+    cfg = tomllib.load(open(toml_p, "rb"))
+    g.ok()
+
+    # ① 生成物一致
+    gen = os.path.join(bdir, "config", "boards", bid + ".c" + "sc")
+    if not os.path.exists(gen):
+        g.err(bid, "缺生成的板级配置（跑 tools/genboard.py）")
+        return
+    import subprocess
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "genboard.py"),
+                        "--check", bid], capture_output=True, text=True)
+    if r.returncode != 0:
+        g.err(bid, "board.toml 与生成物不一致（手改过生成物？）:\n" +
+              "\n".join("      " + l for l in (r.stderr or r.stdout).splitlines()[:6]))
+    else:
+        g.ok()
+
+    vals, arrays, txt = read_csc(gen)
+
+    # ② 分区表统一
+    pt = vals.get("IMAGE_PARTITION_TABLE")
+    if pt != UNIFIED["IMAGE_PARTITION_TABLE"]:
+        g.err(bid, f"分区表={pt!r}，全仓必须 msdos（{UNIFIED['IMAGE_PARTITION_TABLE']}）")
+    else:
+        g.ok()
+
+    # ③ 公共字段同值
+    for k, want in UNIFIED.items():
+        if k in ("IMAGE_PARTITION_TABLE",):
+            continue
+        got = vals.get(k)
+        if got != want:
+            g.err(bid, f"{k}={got!r}，全仓统一值={want!r}")
+        else:
+            g.ok()
+
+    # ④ 网口身份
+    order = arrays.get("BOARD_ETH_ORDER", [])
+    roles = arrays.get("BOARD_ETH_ROLES", [])
+    if not order:
+        g.err(bid, "BOARD_ETH_ORDER 为空（镜像将无网络身份）")
+    else:
+        g.ok()
+    if len(roles) != len(order):
+        g.err(bid, f"角色数 {len(roles)} ≠ 口数 {len(order)}")
+    else:
+        g.ok()
+    for dev in order:
+        if not (dev.endswith(".ethernet") or BDF_RE.match(dev)):
+            g.err(bid, f"口序元素非法：{dev!r}（要 <基址>.ethernet 或 PCI BDF）")
+        else:
+            g.ok()
+    if order:
+        want = list(cfg.get("network", {}).get("order", []))
+        if order != want:
+            g.err(bid, f"csc 口序 {order} ≠ board.toml {want}")
+        else:
+            g.ok()
+    for key in ("BOARD_ADMIN_IP", "BOARD_ADMIN_IFACE", "BOARD_DEFAULT_IFACE"):
+        if not vals.get(key):
+            g.err(bid, f"{key} 为空")
+        else:
+            g.ok()
+
+    # ⑤ extensions 存在性
+    for ext in cfg.get("build", {}).get("extensions", []):
+        if ext in FRAMEWORK_EXTENSIONS:
+            g.ok()
+            continue
+        cand = glob.glob(os.path.join(bdir, "extensions", ext + ".sh"))
+        if not cand:
+            g.err(bid, f"声明的扩展 {ext}.sh 不存在于 boards/{bid}/extensions/")
+        else:
+            g.ok()
+
+    # ⑥ truth 件
+    truth = cfg.get("truth", {})
+    for key in ("dtb", "dts", "sha256sums"):
+        rel = truth.get(key)
+        if rel and not os.path.exists(os.path.join(bdir, rel)):
+            g.err(bid, f"truth.{key} 指向的文件不存在：{rel}")
+        elif rel:
+            g.ok()
+    sums = truth.get("sha256sums")
+    if sums and os.path.exists(os.path.join(bdir, sums)):
+        # SHA256SUMS 的路径是相对它自己所在目录（truth/）—— 不能在板根目录里找，
+        # 否则会命中 dts/ 下的**构建件**（与基线不同，hash 必然不符）。
+        bad = verify_sha(os.path.join(bdir, sums))
+        if bad:
+            g.err(bid, f"SHA256SUMS 校验失败 {len(bad)} 个：{bad[:3]}")
+        else:
+            g.ok()
+    elif truth.get("kind") not in (None, "none"):
+        g.warn(bid, f"声明了取证基线（kind={truth.get('kind')}）但没有 SHA256SUMS")
+
+    # ⑦ dts 存在 + 与 boot_fdt_file 对应
+    files = cfg.get("dts", {}).get("files", [])
+    if not files:
+        g.err(bid, "dts.files 为空")
+    for f in files:
+        p = os.path.join(bdir, f)
+        if not os.path.exists(p):
+            g.err(bid, f"dts 文件不存在：{f}")
+        else:
+            g.ok()
+    fdt = cfg.get("build", {}).get("boot_fdt_file", "")
+    if files and not any(os.path.splitext(os.path.basename(f))[0] in fdt for f in files):
+        g.err(bid, f"dts.files 与 boot_fdt_file={fdt} 不对应")
+
+
+def verify_sha(sums_path, base=None):
+    """校验 SHA256SUMS（支持 `hash  path` 与 `hash *path`）。
+
+    base 缺省 = SHA256SUMS 所在目录：取证目录重组（factory/ → truth/）后，
+    路径仍按"相对取证件目录"解释，语义与 `cd truth && sha256sum -c` 一致。
+    """
+    base = base or os.path.dirname(sums_path)
+    bad = []
+    for line in open(sums_path, encoding="utf-8", errors="replace"):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = re.match(r"^([0-9a-f]{64})\s+\*?(.+)$", line)
+        if not m:
+            continue
+        want, rel = m.group(1), m.group(2).strip()
+        p = os.path.join(base, rel)
+        if not os.path.exists(p):
+            # 取证目录做过重组（factory/ -> truth/），按 basename 兜底
+            hits = glob.glob(os.path.join(base, "**", os.path.basename(rel)), recursive=True)
+            p = hits[0] if hits else p
+        if not os.path.exists(p):
+            bad.append(f"{rel}(缺)")
+            continue
+        h = hashlib.sha256(open(p, "rb").read()).hexdigest()
+        if h != want:
+            bad.append(f"{rel}(hash 不符)")
+    return bad
+
+
+# ── 负例自测：把每一条门禁逐条打红，证明它不是"永远绿" ──────────────────────
+def selftest():
+    global ROOT, BOARDS
+    orig_root, orig_boards = ROOT, BOARDS
+    tmp = tempfile.mkdtemp(prefix="contract-gate-")
+    src = os.path.join(orig_root, "boards", "ai-733")
+    dst = os.path.join(tmp, "boards", "ai-733")
+    shutil.copytree(src, dst)
+    os.makedirs(os.path.join(tmp, "tools"))
+    for f in ("genboard.py",):
+        shutil.copy2(os.path.join(orig_root, "tools", f), os.path.join(tmp, "tools", f))
+    # 模板与公共层也要在，gen 才能跑
+    shutil.copytree(os.path.join(orig_root, "templates"), os.path.join(tmp, "templates"))
+    shutil.copytree(os.path.join(orig_root, "common"), os.path.join(tmp, "common"))
+
+    ROOT, BOARDS = tmp, os.path.join(tmp, "boards")
+
+    gen = os.path.join(dst, "config", "boards", "ai-733.c" + "sc")
+    cases = []
+
+    def run_case(name, mutate, expect_sub):
+        bak = open(gen, encoding="utf-8").read()
+        mutate()
+        g = Gate()
+        check_board("ai-733", g)
+        # 期望的错误子串必须真的出现在红名单里 —— 这才是「门禁会红」的证据
+        passed = any(expect_sub in e for e in g.errs)
+        cases.append((name, "通过" if passed else
+                      "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+        open(gen, "w", encoding="utf-8").write(bak)
+
+    run_case("分区表改回 gpt", lambda: _sub(gen, 'IMAGE_PARTITION_TABLE="msdos"',
+                                            'IMAGE_PARTITION_TABLE="gpt"'), "全仓必须 msdos")
+    run_case("NETWORKING_STACK 改成 network-manager",
+             lambda: _sub(gen, 'NETWORKING_STACK="none"', 'NETWORKING_STACK="network-manager"'),
+             "全仓统一值")
+    run_case("口序写成非法值", lambda: _sub(gen, 'BOARD_ETH_ORDER=("0003:31:00.0" "0002:21:00.0")',
+                                             'BOARD_ETH_ORDER=("eth1" "eth2")'), "口序元素非法")
+    run_case("手改生成物（csc 与 toml 不一致）",
+             lambda: _sub(gen, 'BOARD_ADMIN_IP="192.168.100.1"', 'BOARD_ADMIN_IP="192.168.1.1"'),
+             "不一致")
+
+    ROOT, BOARDS = orig_root, orig_boards
+    ok = all(v == "通过" for _, v in cases)
+    for n, v in cases:
+        print(f"  {'✓' if v == '通过' else '✗'} {n}: {v}")
+    print(GRN + "selftest 全过（4/4）" + RST if ok else RED + "selftest 有遗漏" + RST)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return 0 if ok else 1
+
+
+def _sub(path, old, new):
+    t = open(path, encoding="utf-8").read()
+    if old not in t:
+        raise SystemExit(f"selftest 夹具失效：找不到 {old!r}")
+    open(path, "w", encoding="utf-8").write(t.replace(old, new, 1))
+
+
+def main():
+    if "--selftest" in sys.argv:
+        return selftest()
+    ids = [a for a in sys.argv[1:] if not a.startswith("-")]
+    ids = ids or sorted(d for d in os.listdir(BOARDS)
+                        if os.path.isdir(os.path.join(BOARDS, d)))
+    g = Gate()
+    for bid in ids:
+        check_board(bid, g)
+    return g.report()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
