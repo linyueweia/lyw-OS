@@ -46,6 +46,15 @@ note = "eth1 是 r8169；DT 的 EEE 属性对它无效，ASPM 由驱动 rtl_aspm
 [network.pcie_map]
 "0003:31:00.0" = "/pcie@fe180000"
 
+[wireless]
+enabled = true
+chip = "ap6275p"
+bus = "pcie"
+driver = "brcmfmac"
+iface = "wlan0"
+verified = false             # 等板：lspci 43ec + dmesg brcmfmac43752-pcie + ip link 出 wlan0
+note = "AP6275P 走 PCIe（pcie2x1l0 出厂已 okay，DTS 不需改）；固件 brcm/brcmfmac43752-pcie*"
+
 [truth]
 kind = "bsp-source+official-fw"   # BSP 源码件 + 5 个官方整机固件提取件
 dtb = "truth/rk3588-dc-a588.dtb"

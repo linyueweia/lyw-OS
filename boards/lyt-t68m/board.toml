@@ -40,6 +40,15 @@ roles = ["lan", "auto", "auto", "auto"]
 blacklist_modules = []
 note = "GMAC 用 rgmii-rxid + tx_delay/rx_delay；rgmii-id 在 vendor 分支会把延迟位清零（实测丢包 65~90%）"
 
+[wireless]
+enabled = true
+chip = "aic8800"
+bus = "sdio"
+driver = "aic8800"
+iface = "wlan0"
+verified = false             # 驱动内建、固件随载荷安装；wlan0 未单独实机验收
+note = "AIC8800 SDIO（mmc@fe000000）；驱动 =m，固件 /lib/firmware/aic8800 由 roceos 扩展从载荷装"
+
 [truth]
 kind = "run-capture"           # CI run73 的真件 DTB（回归夹具）
 dtb = "truth/rk3568-lyt-t68m-run73.dtb"

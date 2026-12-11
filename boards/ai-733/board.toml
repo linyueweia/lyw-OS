@@ -49,6 +49,15 @@ note = "两颗 RTL8168h 走 PCIe；7 个 gpio-hog 必须上电（GPIO2_C3 ext_3V
 "0003:31:00.0" = "/pcie@fe180000"
 "0002:21:00.0" = "/pcie@fe170000"
 
+[wireless]
+enabled = true
+chip = "ap6398s"
+bus = "sdio"                 # sdio | pcie | none
+driver = "brcmfmac"
+iface = "wlan0"              # 驱动自建接口，不参与 eth_order（eth_order 只管有线口）
+verified = true              # 实机 wlan0 可连
+note = "AP6398S SDIO，宿主 mmc@fe2d0000；WL_REG_ON=GPIO4_PC2 低有效；LPO 32.768kHz 取自 pcf8563"
+
 [truth]
 kind = "firmware-extract"      # ai-ff fnOS 6.18.18 实机固件提取树
 dtb = "truth/rk3588-ai-733-fnos-hardware-truth.dtb"

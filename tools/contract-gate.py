@@ -164,6 +164,32 @@ def check_board(bid, g):
         else:
             g.ok()
 
+    # ④b 无线：有/无都必须显式登记（AI733 实机无线可用，整合后契约里却没有一处
+    #     提到无线 —— "能用的东西在事实源里不存在"，等于漏写，也无从写镜像断言）
+    if "wireless" not in cfg:
+        g.err(bid, "缺 [wireless] 段：即使没有无线也要写 enabled=false")
+    else:
+        en = vals.get("BOARD_WIRELESS_ENABLED")
+        want = "yes" if cfg["wireless"].get("enabled") else "no"
+        if en != want:
+            g.err(bid, f"wireless.enabled 与生成物不一致（csc={en}，toml={want}）")
+        elif en == "yes":
+            for k in ("CHIP", "BUS", "DRIVER", "IFACE"):
+                if vals.get("BOARD_WIRELESS_" + k) in (None, "", "none"):
+                    g.err(bid, f"有无线但 BOARD_WIRELESS_{k} 为空")
+                else:
+                    g.ok()
+            if vals.get("BOARD_WIRELESS_BUS") not in ("sdio", "pcie"):
+                g.err(bid, f"wireless.bus={vals.get('BOARD_WIRELESS_BUS')!r}（sdio|pcie）")
+            else:
+                g.ok()
+            if not str(vals.get("BOARD_WIRELESS_IFACE", "")).startswith("wlan"):
+                g.err(bid, f"wireless.iface={vals.get('BOARD_WIRELESS_IFACE')!r} 不像无线接口名")
+            else:
+                g.ok()
+        else:
+            g.ok()
+
     # ⑤ extensions 存在性
     for ext in cfg.get("build", {}).get("extensions", []):
         if ext in FRAMEWORK_EXTENSIONS:

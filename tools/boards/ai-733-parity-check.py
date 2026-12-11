@@ -164,6 +164,28 @@ def verify(nodes):
           "wifi_chip_type=%s" % sget(nodes, "/wireless-wlan", "wifi_chip_type"))
     check(nodes, has(nodes, "/sdio-pwrseq", "clocks"), "sdio-pwrseq 带 ext_clock(32.768k)",
           "sdio-pwrseq 缺 clocks，WiFi 无 LPO")
+    # 补强（2026-12-12）：实机无线可用，但契约里此前只登记了 chip 与时钟两条 ——
+    # 这四条锁的是「模组能不能上电、接口会不会出现」，都是无线能不能用的硬前提。
+    _rpin = cellget(nodes, "/sdio-pwrseq", "reset-gpios", 1)
+    _rflg = cellget(nodes, "/sdio-pwrseq", "reset-gpios", 2)
+    check(nodes, _rpin == 18 and _rflg == 1,
+          "WL_REG_ON = GPIO4_PC2 且 ACTIVE_LOW",
+          "sdio-pwrseq reset-gpios 第2/3格=%s/%s（应 18/1：PC2 + 低有效）" % (_rpin, _rflg))
+    check(nodes, cellget(nodes, "/sdio-pwrseq", "post-power-on-delay-ms", 0) == 200,
+          "sdio-pwrseq post-power-on-delay-ms=200",
+          "post-power-on-delay-ms=%s（真值 200）"
+          % cellget(nodes, "/sdio-pwrseq", "post-power-on-delay-ms", 0))
+    for _p in ("cap-sdio-irq", "no-sd", "no-mmc", "non-removable"):
+        check(nodes, has(nodes, "/mmc@fe2d0000", _p), "SDIO 带 %s" % _p,
+              "SDIO 缺 %s（接口可能枚举不出来/被当 SD 卡）" % _p)
+    check(nodes, status(nodes, "/wireless-wlan") == "okay",
+          "wireless-wlan okay", "wireless-wlan status=%s" % status(nodes, "/wireless-wlan"))
+    check(nodes, has(nodes, "/wireless-wlan", "WIFI,host_wake_irq"),
+          "wireless-wlan host_wake_irq 在位", "缺 WIFI,host_wake_irq（唤醒中断）")
+    # 反断言：ap6275p 是 A588 的 PCIe 型号，照搬过来会让 rfkill 按 SDIO 路径找固件
+    _chip = sget(nodes, "/wireless-wlan", "wifi_chip_type")
+    check(nodes, _chip != "ap6275p", "wifi_chip_type 不是 ap6275p（本板是 SDIO）",
+          "wifi_chip_type=ap6275p —— 那是 A588 的 PCIe 型号")
 
     # ⑥ MCU / 私有 GPIO
     print("--- ⑥ MCU / 私有 GPIO")

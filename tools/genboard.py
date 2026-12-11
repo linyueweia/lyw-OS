@@ -35,6 +35,7 @@ REQUIRED = {
     "build": ["kernel_target", "bootconfig", "boot_fdt_file", "release",
               "partition_table", "extensions"],
     "network": ["admin_ip", "admin_interface", "default_interface", "order"],
+    "wireless": ["enabled"],   # 有没有无线都必须显式声明（none 也是事实）
 }
 
 
@@ -55,6 +56,7 @@ def bash_array(items):
 
 def render(bid, cfg):
     b, build, net = cfg["board"], cfg["build"], cfg["network"]
+    wl = cfg.get("wireless", {})
     dts = cfg.get("dts", {})
     truth = cfg.get("truth", {})
     extras = cfg.get("extras", {})
@@ -93,6 +95,12 @@ def render(bid, cfg):
         "@ADMIN_IFACE@": net["admin_interface"],
         "@DEFAULT_IFACE@": net["default_interface"],
         "@ADMIN_WATCHDOG@": "yes" if net.get("admin_ip_watchdog", True) else "no",
+        "@WIRELESS_ENABLED@": "yes" if wl.get("enabled") else "no",
+        "@WIRELESS_CHIP@": wl.get("chip", "none"),
+        "@WIRELESS_BUS@": wl.get("bus", "none"),
+        "@WIRELESS_DRIVER@": wl.get("driver", "none"),
+        "@WIRELESS_IFACE@": wl.get("iface", "none"),
+        "@WIRELESS_VERIFIED@": "yes" if wl.get("verified") else "no",
         "@BLACKLIST@": bash_array(net.get("blacklist_modules", [])),
         "@EXTRA_HOOKS@": hook_txt,
     }
@@ -130,6 +138,18 @@ def validate(bid, cfg):
         errs.append(f"network.default_interface={net['default_interface']!r} 不在口序范围内")
     if net["admin_interface"] not in [f"eth{i}" for i in range(len(order))]:
         errs.append(f"network.admin_interface={net['admin_interface']!r} 不在口序范围内")
+    # 无线：有就要说清是什么接口；接口名不得混进 eth_order（那是有线改名的字段）
+    wl = cfg.get("wireless", {})
+    if wl.get("enabled"):
+        for k in ("chip", "bus", "driver", "iface"):
+            if not wl.get(k):
+                errs.append(f"wireless.enabled=true 但缺 wireless.{k}")
+        if wl.get("bus") not in (None, "sdio", "pcie"):
+            errs.append(f"wireless.bus={wl.get('bus')!r} 非法（sdio|pcie|none）")
+        if wl.get("iface") in [f"eth{i}" for i in range(len(order))]:
+            errs.append(f"wireless.iface={wl.get('iface')!r} 是 ethernet 口名；无线接口不参与 eth_order")
+    elif wl.get("bus") not in (None, "none"):
+        errs.append(f"wireless.enabled=false 但 bus={wl.get('bus')!r}（应写 none）")
     # dtb 文件名必须与 boot_fdt_file 的 basename 对应
     for f in cfg.get("dts", {}).get("files", []):
         fa = f"/{build['boot_fdt_file']}"

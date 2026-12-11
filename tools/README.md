@@ -53,7 +53,7 @@
 
 | 脚本 | 作用 |
 |---|---|
-| `verify-image-gate.sh` | 镜像层闭环：分区表非 GPT、boot.scr↔armbianEnv↔p2 UUID、dtb/fstab/init/模块/固件齐备 |
+| `verify-image-gate.sh` | 镜像层闭环：分区表非 GPT、boot.scr↔armbianEnv↔p2 UUID、dtb/fstab/init/模块；**无线固件按 `board.toml [wireless]` 断言**（SDIO brcmfmac / aic8800、PCIe brcmfmac / mt7915e），跑时给 `BOARD_ID=` |
 | `packages-parity-check.py` | 包集合 vs 官方 minimal 口径（918 包那个坑） |
 | `gpt-fix.py` | GPT 元数据校验/修复（MBR 时自动跳过；保留作历史卡兜底） |
 

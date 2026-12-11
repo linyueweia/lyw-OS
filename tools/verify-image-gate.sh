@@ -22,7 +22,7 @@
 #   ⑤ p1: 内核镜像 + initrd 在
 #   ⑥ p2: /sbin/init 可执行；/lib/modules 有内容；/lib/firmware 非空
 #   ⑦ p2: /etc/fstab 的 / 项为空或 = UUID=<p2 实盘>
-#   ⑧ p2: AP6275P 的 bcmdhd 固件三件真实可用（stat -L 跟随软链）
+#   ⑧ p2: 无线固件按 board.toml 的 [wireless] 断言（bus×driver 决定找哪套固件）
 # ══════════════════════════════════════════════════════════════════════════
 set -uo pipefail
 
@@ -160,22 +160,60 @@ else
 	info "无 /etc/fstab（允许，root 由引导器给）"
 fi
 
-# ── ⑧ AP6275P 固件（bcmdhd 点名的路径）──────────────────────
-APFW="$M2/lib/firmware/ap6275p"
-for pair in "fw_bcmdhd.bin:102400" "nvram.txt:1024"; do
-	f=${pair%%:*}; min=${pair##*:}
-	p="$APFW/$f"
-	if [[ -e "$p" ]]; then
-		sz=$(stat -Lc %s "$p" 2>/dev/null || echo 0)
-		if (( sz > min )); then
-			ok "ap6275p/$f → ${sz} B（目标有效）"
-		else
-			bad "ap6275p/$f 仅 ${sz}B（软链目标不是固件本体，bcmdhd 加载必失败）"
-		fi
+# ── ⑧ 无线固件（按 board.toml 的 [wireless] 判，不再写死某块板的私有路径）──
+# 为什么改成通用：旧版只断言 A588 的 /lib/firmware/ap6275p（bcmdhd 点名路径），
+# 但 A588 现在走 brcmfmac PCIe；AI733（AP6398S/SDIO）与 T68M（AIC8800）根本没有这一段。
+# 结果就是「有无线、实机能用，但镜像门禁一个字都不提」—— 与契约里漏登记是同一类错。
+BOARD_ID="${BOARD_ID:-}"
+BOARD_TOML="${BOARD_TOML:-$(dirname "$0")/../boards/${BOARD_ID}/board.toml}"
+if [[ -z "$BOARD_ID" || ! -f "$BOARD_TOML" ]]; then
+	info "未指定 BOARD_ID（或找不到 $BOARD_TOML），跳过无线固件专项"
+else
+	WL=$(python3 -c 'import sys,tomllib
+w=tomllib.load(open(sys.argv[1],"rb")).get("wireless",{})
+print("yes" if w.get("enabled") else "no", w.get("bus","none"), w.get("chip","none"), w.get("driver","none"), w.get("iface","none"))' "$BOARD_TOML" 2>/dev/null)
+	read -r WL_EN WL_BUS WL_CHIP WL_DRV WL_IFACE <<<"$WL"
+	if [[ "$WL_EN" != "yes" ]]; then
+		info "本板声明无线 enabled=false（chip=$WL_CHIP），跳过固件断言"
 	else
-		bad "ap6275p/$f 不存在（bcmdhd 加载固件必失败 → WiFi 不工作）"
+		info "无线：chip=$WL_CHIP bus=$WL_BUS driver=$WL_DRV iface=$WL_IFACE"
+		case "$WL_BUS:$WL_DRV" in
+			sdio:brcmfmac)
+				FW=$(compgen -G "$M2/lib/firmware/brcm/brcmfmac*-sdio*.bin" | head -1 || true)
+				if [[ -n "$FW" ]]; then
+					sz=$(stat -Lc %s "$FW" 2>/dev/null || echo 0)
+					(( sz > 10240 )) && ok "brcmfmac SDIO 固件 $(basename "$FW")（${sz} B）" \
+						|| bad "$(basename "$FW") 仅 ${sz}B（软链目标不是固件本体）"
+				else
+					bad "缺 brcm/brcmfmac*-sdio*.bin（$WL_CHIP 加载必失败 → 无线不可用）"
+				fi
+				;;
+			sdio:aic8800)
+				n=$(find "$M2/lib/firmware/aic8800" -type f -name '*.bin' 2>/dev/null | wc -l)
+				(( n > 0 )) && ok "aic8800 固件 ${n} 个" || bad "缺 /lib/firmware/aic8800/*.bin"
+				;;
+			pcie:brcmfmac)
+				FW=$(compgen -G "$M2/lib/firmware/brcm/brcmfmac*-pcie*.bin" | head -1 || true)
+				if [[ -n "$FW" ]]; then
+					sz=$(stat -Lc %s "$FW" 2>/dev/null || echo 0)
+					(( sz > 10240 )) && ok "brcmfmac PCIe 固件 $(basename "$FW")（${sz} B）" \
+						|| bad "$(basename "$FW") 仅 ${sz}B"
+				else
+					bad "缺 brcm/brcmfmac*-pcie*.bin（$WL_CHIP 加载必失败）"
+				fi
+				;;
+			pcie:mt7915e)
+				n=$(find "$M2/lib/firmware/mediatek" -type f \( -name 'mt7916*' -o -name 'mt7915*' \) 2>/dev/null | wc -l)
+				(( n > 0 )) && ok "MT7916 固件 ${n} 个" || bad "缺 /lib/firmware/mediatek/mt7916*（mt7915e 加载必失败）"
+				;;
+			*)
+				info "未知无线组合 bus=$WL_BUS driver=$WL_DRV，只做目录非空检查"
+				[[ -n "$(ls -A "$M2/lib/firmware" 2>/dev/null)" ]] && ok "/lib/firmware 非空" \
+					|| bad "/lib/firmware 为空"
+				;;
+		esac
 	fi
-done
+fi
 
 echo
 if [[ "$FAIL" == 0 ]]; then

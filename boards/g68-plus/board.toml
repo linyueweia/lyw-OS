@@ -40,6 +40,15 @@ roles = ["lan", "auto"]
 blacklist_modules = []
 note = "两 GMAC 经 RTL8367S 交换芯片扩五口；eth_order 必须写（迁移前只写了 udev 规则，istorenext 会找不到口）"
 
+[wireless]
+enabled = true
+chip = "mt7916"
+bus = "pcie"
+driver = "mt7915e"
+iface = "wlan0"
+verified = false             # 未上板：MT7916 接哪个 PCIe slot 待 lspci 确认
+note = "MT7916 PCIe（AX3000），WL_REG_ON=GPIO3_PD5 + keep_wifi_power_on；固件由 mt76/mt7915e 提供"
+
 [truth]
 kind = "bsp-source"            # 厂商/第三方 BSP 源码件（非固件提取）
 sha256sums = "truth/SHA256SUMS"

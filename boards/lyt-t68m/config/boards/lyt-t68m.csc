@@ -51,6 +51,17 @@ BOARD_DTB_PKG="linux-dtb-vendor-rk35xx"
 # roceos 会重写 /etc/network/interfaces 抹掉管理地址，interfaces 只能管开机那一刻。
 BOARD_ADMIN_WATCHDOG="yes"
 
+# ── 无线：登记事实，不参与 eth_order ─────────────────────────────────────────
+# wlan0 由驱动（brcmfmac / aic8800 / mt7915e）自建，udev 不改名、interfaces 不配。
+# 之所以要显式登记：AI733 实机无线可用，但整合后契约里没有一处提到无线 ——
+# "能用的东西在事实源里不存在"会让下一个人以为漏写，也无从写镜像断言。
+BOARD_WIRELESS_ENABLED="yes"
+BOARD_WIRELESS_CHIP="aic8800"
+BOARD_WIRELESS_BUS="sdio"
+BOARD_WIRELESS_DRIVER="aic8800"
+BOARD_WIRELESS_IFACE="wlan0"
+BOARD_WIRELESS_VERIFIED="no"
+
 # 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
 source "${BASH_SOURCE[0]%/*}/common/board-standard.inc"
 # 本板无附加钩子（板级差异全部在 board.toml 的事实里）

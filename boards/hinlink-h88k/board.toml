@@ -40,6 +40,11 @@ roles = ["auto", "auto", "lan"]
 blacklist_modules = []
 note = "admin IP 常驻千兆口或其桥；补地址已收敛到 common/board-standard.inc 的 std_admin_ip_watchdog（实机逻辑原样搬过去，行为不变）"
 
+[wireless]
+enabled = false
+bus = "none"
+note = "出厂无 WiFi 模组；DTS 保留 wifi_regon 轨（wifi-regon），未接模组、不产生 wlan0"
+
 [truth]
 kind = "none"                  # 本板无取证基线件（诚实标注，门禁按降级处理）
 source = "-"

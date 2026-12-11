@@ -43,6 +43,11 @@ roles = ["wan", "lan"]
 blacklist_modules = []
 note = "各台机器 MAC 不同，不能写死；角色归一由 kickpi-k1-net-roles.sh 写 roceos 库"
 
+[wireless]
+enabled = false
+bus = "none"
+note = "SDIO WiFi 为 Seekwave SWT6621S；其驱动/固件/DT 支持已于 2026-10-14 移除，本板无无线"
+
 [truth]
 kind = "none"
 source = "-"
