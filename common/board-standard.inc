@@ -86,12 +86,97 @@ function post_family_tweaks__std_network() {
 		exit_with_error "eth_order 回读不一致：$(cat "${SDCARD}/etc/eth_order")"
 	grep -q "KERNELS==\"${BOARD_ETH_ORDER[0]}\", NAME:=\"eth0\"" "$rule_file" ||
 		exit_with_error "udev 规则缺 eth0（${BOARD_ETH_ORDER[0]}）"
-	grep -q "^address ${BOARD_ADMIN_IP}$" "${SDCARD}/etc/network/interfaces" ||
+	# 注意：heredoc 用 `<<-` 只剥 tab，行内还留着对齐用的空格 ——
+	# 断言必须容忍前导空白，否则会在"内容明明写对了"的情况下 exit_with_error。
+	# （这条曾被 hooks-sim.py 抓出来：断言从未在本地执行过，一直等着真构建才炸。）
+	grep -qE "^[[:space:]]*address[[:space:]]+${BOARD_ADMIN_IP}\$" \
+		"${SDCARD}/etc/network/interfaces" ||
 		exit_with_error "interfaces 未写入管理地址 ${BOARD_ADMIN_IP}"
 	for dev in "${BOARD_ETH_ORDER[@]}"; do
 		[[ "$dev" == *".ethernet" || "$dev" =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]$ ]] ||
 			exit_with_error "口序元素既不是 <基址>.ethernet 也不是 PCI BDF：$dev"
 	done
+	return 0
+}
+
+# ── ②b 管理地址守护（可选，默认开）─────────────────────────────────────────
+# 为什么需要：roceos 启动后会重写 /etc/network/interfaces，把 istorenext 首次开箱
+# 落下的管理地址抹掉 → 后台再也进不去（h88k 实机 192.168.10.90 上量到的现象，
+# 2026-10-17）。interfaces 只是「开机那一刻」的兜底，撑不住后来者重写。
+#
+# 本钩子把「每 20s 确认管理地址在位，缺了就补」做成公共实现，板级不再各写一份。
+# 判据来自实机踩过的两个坑：
+#   1) 管理口经常是某个桥（br-lan1 等）的成员，地址必须加在**桥**上；
+#      加在成员口上会被桥吞掉（实测静默失败）。
+#   2) 取 master 不能写 `m=$(readlink -f /sys/class/net/$t/master)` 再判非空 ——
+#      readlink -f 对不存在的路径也会输出，于是 "$t" 变成 "master"，
+#      `ip addr add` 静默失败、地址永远加不上（口不在桥里时必现）。
+#      必须先 `[ -e .../master ]`。
+function post_family_tweaks__std_admin_ip_watchdog() {
+	[[ "${BOARD_ADMIN_WATCHDOG:-yes}" == "yes" ]] || {
+		display_alert "$BOARD" "管理地址守护：本板关闭（使用既有机制）" "$EXTENSION" "info"
+		return 0
+	}
+	display_alert "$BOARD" "管理地址守护：${BOARD_ADMIN_IP} @ ${BOARD_ADMIN_IFACE}（跟随桥）" "$EXTENSION" "info"
+
+	local s="${SDCARD}/usr/local/sbin/board-admin-ip.sh"
+	install -d -m 0755 "${SDCARD}/usr/local/sbin" "${SDCARD}/etc/systemd/system"
+
+	cat > "$s" <<- EOS
+	#!/bin/sh
+	# 由 common/board-standard.inc 生成（勿手改）：保持 ${BOARD_ADMIN_IP} 在位
+	SYSFS=\${BOARD_SYSFS:-/sys}
+	ADMIN_IP="${BOARD_ADMIN_IP}"
+	ADMIN_MASK="${BOARD_ADMIN_NETMASK}"
+	ADMIN_IFACE="${BOARD_ADMIN_IFACE}"
+
+	# 管理口在桥里 → 返回桥名；否则返回自己。必须先判 -e（见 board-standard.inc 注释）。
+	pick_iface() {
+		if [ -e "\$SYSFS/class/net/\$1/master" ]; then
+			readlink -f "\$SYSFS/class/net/\$1/master" | sed 's#.*/##'
+		else
+			echo "\$1"
+		fi
+	}
+
+	while :; do
+		t=\$(pick_iface "\$ADMIN_IFACE")
+		if ! ip -4 addr show dev "\$t" 2>/dev/null | grep -q "\$ADMIN_IP/"; then
+			ip link set "\$t" up 2>/dev/null
+			ip addr add "\$ADMIN_IP/\$ADMIN_MASK" dev "\$t" 2>/dev/null
+		fi
+		sleep 20
+	done
+	EOS
+	chmod 0755 "$s"
+
+	cat > "${SDCARD}/etc/systemd/system/board-admin-ip.service" <<- EOU
+	[Unit]
+	Description=Board admin IP (${BOARD_ADMIN_IP}) watchdog
+	After=network.target istorenext-init-network.service
+	[Service]
+	ExecStart=/usr/local/sbin/board-admin-ip.sh
+	Restart=always
+	RestartSec=3
+	[Install]
+	WantedBy=multi-user.target
+	EOU
+
+	install -d -m 0755 "${SDCARD}/etc/systemd/system/multi-user.target.wants"
+	ln -sf ../board-admin-ip.service \
+		"${SDCARD}/etc/systemd/system/multi-user.target.wants/board-admin-ip.service"
+
+	# 构建期回读断言：内容必须在、语法必须过、启用链接必须真在（vfat/symlink 坑）
+	[[ -x "$s" ]] || exit_with_error "管理地址守护脚本缺失或不可执行"
+	grep -q "\$ADMIN_IP" "$s" || exit_with_error "守护脚本没接 BOARD_ADMIN_IP 变量"
+	grep -q 'class/net/\$1/master' "$s" ||
+		exit_with_error "pick_iface 没先判 master 是否存在（历史坑：readlink -f 会把口名变成 master）"
+	grep -q 'while :' "$s" || exit_with_error "守护脚本不是常驻循环"
+	sh -n "$s" 2>/dev/null || exit_with_error "守护脚本有 shell 语法错误"
+	# 用 -e 而不是 -L：目标 unit 一定在，两者在真机上等价；-e 还能让 hooks-sim.py
+	# （Windows 上无法建真 symlink，用复制件模拟）跑同一段断言，不必为仿真开分支。
+	[[ -e "${SDCARD}/etc/systemd/system/multi-user.target.wants/board-admin-ip.service" ]] ||
+		exit_with_error "守护服务未启用（wants 链接缺失）"
 	return 0
 }
 

@@ -92,6 +92,7 @@ def render(bid, cfg):
         "@ADMIN_MASK@": net.get("admin_netmask", "255.255.255.0"),
         "@ADMIN_IFACE@": net["admin_interface"],
         "@DEFAULT_IFACE@": net["default_interface"],
+        "@ADMIN_WATCHDOG@": "yes" if net.get("admin_ip_watchdog", True) else "no",
         "@BLACKLIST@": bash_array(net.get("blacklist_modules", [])),
         "@EXTRA_HOOKS@": hook_txt,
     }

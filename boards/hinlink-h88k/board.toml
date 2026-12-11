@@ -23,7 +23,7 @@ minimal = true
 desktop = false
 firmware = ""                  # 空值走精简 armbian-firmware；-full 会多 1.2G
 dtb_pkg = "linux-dtb-vendor-rk35xx"
-extensions = ["istorenext", "lyw-hh-roceos", "lyw-hh-clock", "lyw-hh-net"]
+extensions = ["istorenext", "lyw-hh-roceos", "lyw-hh-clock", "lyw-hh-leds"]
 
 partition_table = "msdos"      # 迁移前为 gpt，按全仓标准统一为 msdos
 bootfs_type = "fat"
@@ -38,7 +38,7 @@ default_interface = "eth0"
 order = ["0004:41:00.0", "0003:31:00.0", "fe1b0000.ethernet"]
 roles = ["auto", "auto", "lan"]
 blacklist_modules = []
-note = "admin IP 常驻千兆口或其桥；lyw-hh-net.sh 保留实机验证过的补地址逻辑，后续收敛到公共层"
+note = "admin IP 常驻千兆口或其桥；补地址已收敛到 common/board-standard.inc 的 std_admin_ip_watchdog（实机逻辑原样搬过去，行为不变）"
 
 [truth]
 kind = "none"                  # 本板无取证基线件（诚实标注，门禁按降级处理）

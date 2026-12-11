@@ -47,6 +47,9 @@ BOARD_ADMIN_IFACE="eth0"
 BOARD_DEFAULT_IFACE="eth0"
 BOARD_BLACKLIST_MODULES=()
 BOARD_DTB_PKG="linux-dtb-vendor-rk35xx"
+# 管理地址守护（common/board-standard.inc ②b）：默认开。
+# roceos 会重写 /etc/network/interfaces 抹掉管理地址，interfaces 只能管开机那一刻。
+BOARD_ADMIN_WATCHDOG="yes"
 
 # 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
 source "${BASH_SOURCE[0]%/*}/common/board-standard.inc"

@@ -73,7 +73,7 @@ done
 
 echo
 echo "==== 2) 契约（生成物一致 + 分区表统一 + 网口身份 + 取证件）===="
-run "gen-board-csc --check"   python3 tools/genboard.py --check
+run "genboard --check"        python3 tools/genboard.py --check
 run "contract-gate --selftest" python3 tools/contract-gate.py --selftest
 run "contract-gate"            python3 tools/contract-gate.py
 
@@ -85,6 +85,13 @@ for b in "${boards[@]}"; do
 	f="$(ls boards/"$b"/dts/*.dts 2>/dev/null | head -1)"
 	[[ -n "$f" ]] && run "$b dts-lint" python3 tools/dts-lint.py "$f"
 done
+
+echo
+echo "==== 2c) 公共钩子实跑（假 SDCARD，不需要构建/刷机）===="
+# 公共层的「构建期断言」只有在真构建时才会执行；钩子自己写错（heredoc 变量被吃掉、
+# 断言写反、链接没建）却要等整机镜像跑完才暴露。hooks-sim 直接 source 公共层、
+# 把钩子跑在临时根目录上，几秒钟就能证明产物对 —— 与实机无关，也不需要实机。
+run "hooks-sim（6 板钩子产物）" python3 tools/hooks-sim.py
 
 echo
 echo "==== 3) 门禁自测（负例不响 = 判据没在干活）===="
@@ -193,7 +200,7 @@ fi
 echo
 echo "=============================================="
 if [[ "$FAIL" -eq 0 ]]; then
-	printf '\033[32m✓ 全绿：%d 项 —— 可 push（不代表实机能起）\033[0m\n' "$PASS"
+	printf '\033[32m✓ 全绿：%d 项 —— 可 push（覆盖契约/判据/钩子产物；整机镜像由 B2 负责）\033[0m\n' "$PASS"
 	exit 0
 fi
 printf '\033[31m✗ %d 失败 / %d 通过 —— 不许 push\033[0m\n' "$FAIL" "$PASS"

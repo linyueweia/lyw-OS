@@ -74,6 +74,9 @@ jobs:
       - name: dts-lint 自测
         run: python3 tools/dts-lint.py --selftest
 
+      - name: 公共钩子实跑（假 SDCARD：网口四文件 / 管理地址守护 / 驱动口径）
+        run: python3 tools/hooks-sim.py
+
       - name: '规划本次构建的板（写 GITHUB_OUTPUT: boards/count）'
         id: plan
         env:

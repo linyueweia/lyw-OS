@@ -175,6 +175,29 @@ def check_board(bid, g):
         else:
             g.ok()
 
+    # ⑤b 管理地址守护：只允许公共层一份
+    # 收敛口径（2026-12-12）：补管理地址的逻辑在 common/board-standard.inc 的
+    # post_family_tweaks__std_admin_ip_watchdog，板级扩展里不允许再出现第二份实现
+    # —— 两份会各自挑口/挑桥，互相抢地址，表现为「地址在、但隔一会儿换口」。
+    for ext in cfg.get("build", {}).get("extensions", []):
+        if ext in FRAMEWORK_EXTENSIONS:
+            continue
+        for p in glob.glob(os.path.join(bdir, "extensions", ext + ".sh")):
+            body = open(p, encoding="utf-8", errors="replace").read()
+            code = "\n".join(l for l in body.splitlines()
+                             if not l.lstrip().startswith("#"))
+            if "192.168.100.1" in code and "ip addr add" in code:
+                g.err(bid, f"{ext}.sh 里又实现了一份管理地址守护；"
+                            "只允许 common/board-standard.inc 的 std_admin_ip_watchdog")
+            else:
+                g.ok()
+
+    # ⑤c 生成物必须真的引用公共钩子（否则钩子写了没人调，属于"静默不生效"）
+    if "board-standard.inc" not in txt:
+        g.err(bid, "生成物没有 source common/board-standard.inc")
+    else:
+        g.ok()
+
     # ⑥ truth 件
     truth = cfg.get("truth", {})
     for key in ("dtb", "dts", "sha256sums"):
