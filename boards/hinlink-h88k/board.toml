@@ -45,6 +45,19 @@ enabled = false
 bus = "none"
 note = "出厂无 WiFi 模组；DTS 保留 wifi_regon 轨（wifi-regon），未接模组、不产生 wlan0"
 
+[roceos]
+extension = "lyw-hh-roceos"
+label = "Hinlink H88K"
+final_mount = "MOUNT"
+use_overlay_ai = true
+note = """
+roceos-ai 用 overlay 里的官方新版（server.py 带 sys.exit(3) 语义、service 无
+Wants=roceos.service）。旧版后果：无模型时每 5 秒崩溃重启（实机 NRestarts=206）、
+OTA 期间旧后端被提前拉起导致升级假成功。
+晚钩子用 MOUNT（本板框架阶段里 rootfs 挂载点在 MOUNT），公共层会先验证它
+确实是 rootfs 再动手 —— 拿错挂载点会把 ln 建到宿主机上，产出假绿。
+"""
+
 [truth]
 kind = "none"                  # 本板无取证基线件（诚实标注，门禁按降级处理）
 source = "-"
@@ -54,6 +67,12 @@ files = ["dts/rk3588-hinlink-h88k.dts"]
 
 [extras]
 hooks = ["extras/audio-naming.sh"]
+
+[overlay]
+# 构建期要铺进 userpatches/overlay/ 的板级文件（roceos 扩展硬依赖，缺了构建直接失败）。
+# roceos-ai 的两件是官方新版（server.py 带 sys.exit(3) 语义、service 无 Wants=roceos.service），
+# 旧版会导致「每 5 秒崩溃重启」与「OTA 假成功」。sha256 由扩展内断言钉死。
+files = ["overlay/roceos-ai/server.py", "overlay/roceos-ai/roceos-ai.service"]
 
 [gates]
 audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none

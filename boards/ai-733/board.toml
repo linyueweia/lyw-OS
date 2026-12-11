@@ -58,6 +58,17 @@ iface = "wlan0"              # 驱动自建接口，不参与 eth_order（eth_or
 verified = true              # 实机 wlan0 可连
 note = "AP6398S SDIO，宿主 mmc@fe2d0000；WL_REG_ON=GPIO4_PC2 低有效；LPO 32.768kHz 取自 pcf8563"
 
+[roceos]
+extension = "ai733-roceos"
+label = "AI733"
+wireless_kind = "brcm"
+note = """
+无线 = AP6398S（SDIO，宿主 mmc@fe2d0000，brcmfmac）。
+固件走标准 brcm/ 目录（armbian-firmware 已带），本扩展只做存在性告警 ——
+缺固件不影响整机启动，但 wlan0 不会出现，必须让人在构建日志里看见。
+``实机 wlan0 可连``，这条已由 [wireless].verified=true 记录。
+"""
+
 [truth]
 kind = "firmware-extract"      # ai-ff fnOS 6.18.18 实机固件提取树
 dtb = "truth/rk3588-ai-733-fnos-hardware-truth.dtb"

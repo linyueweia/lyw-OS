@@ -1,5 +1,11 @@
 # lyw-kk — iNextOS for KICKPI K1 (Rockchip RK3568)
 
+> **历史归档：迁移前旧仓 README 原文，未改写。** 文中的目录/路径都是旧仓结构（例如
+> `patch/kernel/...`、`config/boards/...`），不要照着操作。
+> 现行事实源是 `boards/<id>/board.toml` 与 `boards/<id>/dts/`；构建树布局由
+> `tools/stage.py` 铺出，规则见仓根 `README.md`。本文件只用来查"当时为什么这么改"。
+
+
 为 **KICKPI K1（RK3568B2，硬件版本 V1.2）** 适配的 iNextOS / Armbian 镜像构建仓库。
 
 > 板子对外型号是 **K1**；厂商固件里的设备树标为 `rockchip,rk3568-kickpi-k1a`

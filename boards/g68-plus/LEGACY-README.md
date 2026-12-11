@@ -1,5 +1,11 @@
 # J86 —— 农商云 NSY G68 Plus（RK3568）的 iNextOS 板级适配仓库
 
+> **历史归档：迁移前旧仓 README 原文，未改写。** 文中的目录/路径都是旧仓结构（例如
+> `patch/kernel/...`、`config/boards/...`），不要照着操作。
+> 现行事实源是 `boards/<id>/board.toml` 与 `boards/<id>/dts/`；构建树布局由
+> `tools/stage.py` 铺出，规则见仓根 `README.md`。本文件只用来查"当时为什么这么改"。
+
+
 本仓把 `jjm2473/armbian-easepi`（`easepi-v26.02`）整机构建框架适配到 **农商云 G68 Plus**
 （`NSY-G68 AX3000 Router`，RK3568，5 口千兆 + WiFi6 MT7916 + M.2 NVMe + eMMC），
 产物是完整的 iNextOS 镜像。

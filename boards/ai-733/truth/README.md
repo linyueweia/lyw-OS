@@ -24,7 +24,8 @@
 ## 使用规则
 
 1. 硬件事实一律以本目录 fnOS 真值件（ai-ff 同源）裁定，不引入任何其他仓库的取证件。
-2. **本目录只读**。板级改动发生在 `../patch/kernel/rk35xx-vendor-6.1/dt/rk3588-ai-733.dts`。
+2. **本目录只读**。板级改动发生在 `../dts/rk3588-ai-733.dts`（合仓后源文件在 `boards/ai-733/dts/`，
+   构建时由 `tools/stage.py` 铺到 `userpatches/patch/kernel/rk35xx-vendor-6.1/dt/`）。
 3. 换真值件必须同时：重算 `SHA256SUMS` → 更新本文件 → 重跑四道门禁。
 
 ## DV 层门禁

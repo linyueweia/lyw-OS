@@ -63,7 +63,7 @@ BOARD_WIRELESS_IFACE="none"
 BOARD_WIRELESS_VERIFIED="no"
 
 # 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
-source "${BASH_SOURCE[0]%/*}/common/board-standard.inc"
+source "${BASH_SOURCE[0]%/*}/../common/board-standard.inc"
 # ---- extras: extras/audio-naming.sh （源文件 boards/hinlink-h88k/extras/audio-naming.sh）----
 # H88K 附加钩子：声卡命名（HDMI0/HDMI1/HDMI-In/DP0/ES8388）
 #

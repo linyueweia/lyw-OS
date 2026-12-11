@@ -70,6 +70,8 @@ for s in tools/*.sh; do run "bash -n $s" bash -n "$s"; done
 for f in tools/*.py tools/boards/*.py tools/lib/*.py; do
 	run "py_compile $(basename "$f")" python3 -m py_compile "$f"
 done
+# 语法过 ≠ 能加载：脚本搬了目录、import 断了，py_compile 全绿、真跑才炸。
+run "import-smoke（全部脚本可加载）" python3 tools/import-smoke.py
 
 echo
 echo "==== 2) 契约（生成物一致 + 分区表统一 + 网口身份 + 取证件）===="
@@ -92,6 +94,27 @@ echo "==== 2c) 公共钩子实跑（假 SDCARD，不需要构建/刷机）===="
 # 断言写反、链接没建）却要等整机镜像跑完才暴露。hooks-sim 直接 source 公共层、
 # 把钩子跑在临时根目录上，几秒钟就能证明产物对 —— 与实机无关，也不需要实机。
 run "hooks-sim（6 板钩子产物）" python3 tools/hooks-sim.py
+
+echo
+echo "==== 2d) 构建树铺盘（DTS/补丁/扩展真的会被框架看到）===="
+# 合仓后最容易漏的一环：文件都在 boards/ 里，却没人铺到 armbian 的固定位置。
+# 后果是"整机构建成功、但用的是默认 DTB"——板级适配静默失效，没有任何报错。
+run "stage --selftest（6 负例必报红）" python3 tools/stage.py --selftest
+run "stage 六板布局（--all）"          python3 tools/stage.py --all --check
+for b in "${boards[@]}"; do
+	run "stage 单板隔离：$b" python3 tools/stage.py --board "$b" --check
+done
+
+echo
+echo "==== 2e) roceos 扩展实跑（假载荷装到假 rootfs，不构建）===="
+# 扩展里的断言只有真构建才执行；写错了要等 90 分钟整机才知道。
+# 这一步用最小假载荷把同一段代码跑一遍（Windows 下跳过 [[ -L ]] 类断言，
+# 链接语义由 Linux/CI 跑完整钩子验证）。
+if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
+	run "roceos-sim 代表板：dc-a588" python3 tools/roceos-sim.py dc-a588
+else
+	run "roceos-sim 六板全跑"        python3 tools/roceos-sim.py
+fi
 
 echo
 echo "==== 3) 门禁自测（负例不响 = 判据没在干活）===="
@@ -138,13 +161,16 @@ WF=".github/workflows/build.yml"
 # 一个坏文件上"部分通过"，把解析错误伪装成别的毛病。顺序不能颠倒。
 runs "CI 文件可被 YAML 解析（否则 GitHub 侧 0 个 job）" \
 	"python3 -c 'import yaml,sys;yaml.safe_load(sys.stdin)' < '$WF'"
-for j in gate upstream dtb; do
+for j in gate upstream dtb build; do
 	runs "CI 含 job: $j" "grep -qE '^  ${j}:' '$WF'"
 done
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
 runs "CI 跑 gen --check"              "grep -q 'genboard.py --check' '$WF'"
 runs "CI dtb 用 dtc -@"               "grep -q 'dtc -@' '$WF'"
 runs "CI 用 fetch_dts_chain（不拉 250MB 全仓）" "grep -q 'fetch_dts_chain.py' '$WF'"
+runs "CI 整机构建前先 stage 铺树"      "grep -q 'tools/stage.py' '$WF'"
+runs "CI 传 ENABLE_EXTENSIONS（不串板）" "grep -q 'ENABLE_EXTENSIONS' '$WF'"
+runs "CI 编译后跑镜像自证"             "grep -q 'verify-image-gate.sh' '$WF'"
 runs "CI matrix 按板展开"             "grep -q 'matrix:' '$WF' && grep -q 'fromJSON' '$WF'"
 runs "CI plan 传 GITHUB_BEFORE（push 只构改动板）" "grep -q 'GITHUB_BEFORE' '$WF'"
 runs "无任何 actions/cache（worktree 指针会悬空）" "! grep -q 'actions/cache' '$WF'"

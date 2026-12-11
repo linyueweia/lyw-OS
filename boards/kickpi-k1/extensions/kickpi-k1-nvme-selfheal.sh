@@ -13,7 +13,7 @@
 #   nvme0n1 238.5GB 出盘、挂载正常）。
 #
 # 本扩展做两件事：
-#   1) DTS 侧（正本清源）：patch/kernel/rk35xx-vendor-6.1/dt/rk3568-kickpi-k1.dts 里
+#   1) DTS 侧（正本清源）：boards/kickpi-k1/dts/rk3568-kickpi-k1.dts 里
 #      · vcc3v3_pcie 加槽电源 gpio0 RK_PD4(=pin28) + enable-active-high + pinmux；
 #      · 补 pcie30_avdd0v9 / pcie30_avdd1v8 两路常开 regulator。
 #      【注意】绝不要给 &pcie30phy 挂 phy-supply —— 实测会导致永久 deferred probe。

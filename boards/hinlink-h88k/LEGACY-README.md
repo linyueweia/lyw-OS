@@ -1,5 +1,11 @@
 # lyw-hh — Hinlink H88K（RK3588）iNextOS 仓库化构建
 
+> **历史归档：迁移前旧仓 README 原文，未改写。** 文中的目录/路径都是旧仓结构（例如
+> `patch/kernel/...`、`config/boards/...`），不要照着操作。
+> 现行事实源是 `boards/<id>/board.toml` 与 `boards/<id>/dts/`；构建树布局由
+> `tools/stage.py` 铺出，规则见仓根 `README.md`。本文件只用来查"当时为什么这么改"。
+
+
 从上游框架 [jjm2473/armbian-easepi @ easepi-v26.02](https://github.com/jjm2473/armbian-easepi)
 编译 H88K 的 iNextOS 镜像，并把**用户实机 192.168.10.90 上验证过的修正**固化成代码。
 

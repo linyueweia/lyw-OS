@@ -5,7 +5,7 @@
 #   - 公共逻辑唯一实现：common/board-standard.inc（全仓一份，板间不复制）
 # =============================================================================
 # 板：LYT T68M（rk3568 / rk35xx）
-# 上游适配仓（迁移前）：linyueweia/lyw-OS
+# 上游适配仓（迁移前）：linyueweia/lyt-t68m-inextos（远端已下线；本地归档 legacy/t68m-single-board）
 
 BOARD_NAME="LYT T68M"
 BOARD_VENDOR="lyt"
@@ -63,5 +63,5 @@ BOARD_WIRELESS_IFACE="wlan0"
 BOARD_WIRELESS_VERIFIED="no"
 
 # 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
-source "${BASH_SOURCE[0]%/*}/common/board-standard.inc"
+source "${BASH_SOURCE[0]%/*}/../common/board-standard.inc"
 # 本板无附加钩子（板级差异全部在 board.toml 的事实里）

@@ -9,8 +9,8 @@ name: build
 #   upstream  全仓级：跟踪 jjm2473/armbian-easepi HEAD ↔ last-upstream-sha
 #   roceos    全仓级：跟官方 roceos 稳定通道，更新**唯一一份** official-roceos.txt
 #   dtb       按板 matrix：cpp+dtc 编板级 DTB + 板级判据 + 控制台门禁
-#   build     按板 matrix：整机构建 + 镜像自证 + 自动发 Release（B2 阶段接入，
-#             见 README「迁移进度」；未接入前不写这个 job，绝不假绿）
+#   build     按板 matrix：整机构建 + 镜像自证（仅 dispatch task=auto|build 触发；
+#             单板仓时代一次 push 烧 90 分钟，合仓后 6 板并跑会吃光免费额度）
 #
 # 为什么 upstream/roceos 不按板拆：7 个兄弟仓时代，official-roceos.txt 出现了 6 个
 # 不同版本（同一网络后台三个行为），根因就是「每个仓各自跟版」。pin 必须全仓唯一。
@@ -24,11 +24,11 @@ on:
         required: false
         default: all
       task:
-        description: "任务"
+        description: "任务：auto=门禁+DTB+整机｜check=只查｜dtb=只编 DTB｜build=整机构建"
         required: false
         type: choice
         default: auto
-        options: [auto, check, dtb]
+        options: [auto, check, dtb, build]
   push:
     branches: [main]
     paths-ignore:
@@ -76,6 +76,19 @@ jobs:
 
       - name: 公共钩子实跑（假 SDCARD：网口四文件 / 管理地址守护 / 驱动口径）
         run: python3 tools/hooks-sim.py
+
+      # 扩展里的 [[ -L ]] 类断言只有在真 Linux 上才成立（Windows 建不了原生符号链接），
+      # 所以这一步在 CI 跑完整钩子：装机 + 自证全走一遍，假载荷 3 秒。
+      - name: roceos 扩展实跑（假载荷装到假 rootfs，含全部链接断言）
+        run: python3 tools/roceos-sim.py
+
+      - name: 构建树铺盘自检（DTS/补丁/扩展/overlay 真的会被框架看到）
+        run: |
+          python3 tools/stage.py --selftest
+          python3 tools/stage.py --all --check
+
+      - name: 脚本可加载（搬目录/改名的 import 断链）
+        run: python3 tools/import-smoke.py
 
       - name: '规划本次构建的板（写 GITHUB_OUTPUT: boards/count）'
         id: plan
@@ -223,3 +236,111 @@ jobs:
           name: dtb-${{ matrix.board }}
           path: /tmp/board.dtb
           if-no-files-found: error
+
+  # ── ④ 整机构建（matrix，仅手动 dispatch 触发）────────────────────────────
+  # 为什么不在 push 上自动跑：单板仓时代一次 push 烧 90 分钟；合仓后 6 板并发
+  # 就是 6 个 90 分钟作业（GitHub 免费额度 2000 分钟/月，几次 push 就没了）。
+  # DTB 快验已经在每次 push 上把关，"能不能编出镜像"改由 dispatch/schedule 触发。
+  #
+  # 为什么必须传 ENABLE_EXTENSIONS：六板共用一棵 userpatches/extensions/，
+  # 不显式限定的话框架会把别板的扩展也 source 一遍（K1 的 maxio 会进 AI733 的内核）。
+  build:
+    name: "整机构建 · ${{ matrix.board }}"
+    needs: [gate, upstream, dtb]
+    if: needs.gate.outputs.count != '0' && github.event_name == 'workflow_dispatch' && (inputs.task == 'auto' || inputs.task == 'build')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.gate.outputs.boards) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 读板级事实（board.toml 是唯一真源）
+        id: meta
+        run: |
+          python3 - "${{ matrix.board }}" <<'PY' >> "$GITHUB_OUTPUT"
+          import sys, tomllib
+          cfg = tomllib.load(open(f"boards/{sys.argv[1]}/board.toml", "rb"))
+          print("extensions=" + ",".join(cfg["build"]["extensions"]))
+          print("ext=" + (cfg.get("roceos", {}).get("extension") or ""))
+          print("fdt=" + cfg["build"]["boot_fdt_file"])
+          PY
+
+      - name: 铺构建树（config / extensions / patch / overlay）
+        run: |
+          set -e
+          python3 tools/stage.py --board "${{ matrix.board }}" --dest out/userpatches
+          find out/userpatches -type f | sort
+
+      - name: 取框架（pin 来自 last-upstream-sha）
+        run: |
+          set -e
+          pin="$(cat last-upstream-sha)"
+          git clone --depth 1 --branch "$UPSTREAM_REF" \
+            "https://github.com/${UPSTREAM_REPO}" build
+          got="$(git -C build rev-parse HEAD)"
+          echo "pin=$pin head=$got"
+          if [ "$pin" != "$got" ]; then
+            echo "::warning::上游 HEAD 已移动（$pin → $got），本次按 HEAD 构建"
+          fi
+          # 关键：把铺好的树并入框架的 userpatches —— 不铺这一步，
+          # 整机构建会"成功"，但用的是内核默认 DTB，板级适配静默失效。
+          cp -a out/userpatches/. build/userpatches/
+          echo "--- config/boards ---"; ls build/userpatches/config/boards/
+          echo "--- config/common ---"; ls build/userpatches/config/common/
+          echo "--- extensions ---"; ls build/userpatches/extensions/
+          echo "--- patch ---"; find build/userpatches/patch -type f
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison build-essential ccache curl flex gawk \
+            git libelf-dev libssl-dev python3 rsync unzip zstd qemu-user-static binfmt-support
+
+      - name: 下载 roceos 载荷（pin 唯一真源 + sha 双校验）
+        run: |
+          set -e
+          url=$(sed -n 's/^payload_url:[[:space:]]*//p' official-roceos.txt | head -1)
+          sha=$(sed -n 's/^payload_sha256:[[:space:]]*//p' official-roceos.txt | head -1)
+          [ -n "$url" ] && [ -n "$sha" ] || { echo "::error::official-roceos.txt 缺 url/sha"; exit 1; }
+          mkdir -p build/userpatches/overlay
+          curl -fsSL --retry 3 --retry-delay 2 -o build/userpatches/overlay/roceos-payload.tar.gz "$url"
+          echo "$sha  build/userpatches/overlay/roceos-payload.tar.gz" | sha256sum -c -
+
+      - name: 编译
+        working-directory: build
+        run: |
+          set -e
+          ./compile.sh build \
+            BOARD=${{ matrix.board }} \
+            BRANCH=vendor \
+            RELEASE=trixie \
+            ENABLE_EXTENSIONS="${{ steps.meta.outputs.extensions }}" \
+            BUILD_MINIMAL=yes \
+            BUILD_DESKTOP=no \
+            KERNEL_CONFIGURE=no \
+            COMPRESS_OUTPUTIMAGE="sha,img" \
+            SHARE_LOG=yes \
+            EXPERT=yes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 镜像自证（引导链 / UUID / fstab / 模块 / 固件）
+        run: |
+          set -e
+          img=$(ls build/output/images/*.img | head -1)
+          [ -n "$img" ] || { echo "::error::没有产出 .img"; exit 1; }
+          ls -lh "$img"
+          BOARD_ID="${{ matrix.board }}" sudo -E bash tools/verify-image-gate.sh "$img"
+
+      - name: 上传镜像
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.board }}
+          path: |
+            build/output/images/*.img
+            build/output/images/*.sha
+          if-no-files-found: error
+          retention-days: 14

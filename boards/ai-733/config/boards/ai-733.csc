@@ -63,7 +63,7 @@ BOARD_WIRELESS_IFACE="wlan0"
 BOARD_WIRELESS_VERIFIED="yes"
 
 # 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
-source "${BASH_SOURCE[0]%/*}/common/board-standard.inc"
+source "${BASH_SOURCE[0]%/*}/../common/board-standard.inc"
 # ---- extras: extras/mcu-poweroff.sh （源文件 boards/ai-733/extras/mcu-poweroff.sh）----
 # AI733 附加钩子：装 MCU 断电 hook（点关机 → 真正断 12V）
 #

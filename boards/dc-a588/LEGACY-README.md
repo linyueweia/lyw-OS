@@ -1,5 +1,11 @@
 # GG —— 定昌 DC_A588（RK3588）的 iNextOS 板级适配仓库
 
+> **历史归档：迁移前旧仓 README 原文，未改写。** 文中的目录/路径都是旧仓结构（例如
+> `patch/kernel/...`、`config/boards/...`），不要照着操作。
+> 现行事实源是 `boards/<id>/board.toml` 与 `boards/<id>/dts/`；构建树布局由
+> `tools/stage.py` 铺出，规则见仓根 `README.md`。本文件只用来查"当时为什么这么改"。
+
+
 本仓把 [linyueweia/lyw-OS](https://github.com/linyueweia/lyw-OS)（LYT T68M / RK3568，已实机验收）的
 **全部工程方法论**平移到定昌 DC_A588（RK3588，8+64G，双千兆 + SATA + USB3 + HDMI IN）：
 

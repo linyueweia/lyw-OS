@@ -23,6 +23,15 @@ minimal = true
 desktop = false
 firmware = ""
 dtb_pkg = "linux-dtb-vendor-rk35xx"
+# 内核补丁：六板共用一棵 patch 树，必须逐板声明，禁止按目录通配。
+# 两个都是 K1 独有，写进别的板会改掉别人的内核行为：
+#  · maxio-mae0621a —— 双千兆用自建 Maxio PHY 驱动，缺它 DWMAC 报
+#    "DMA engine initialization failed"，两个口全哑；
+#  · pm-domain-ack-warn —— 域 idle 请求拿不到 ACK 时把 panic 降级为 WARN，
+#    原样 panic 会让整机 ~15.9s 挂死。
+kernel_patches = ["general-drv-net-phy-maxio-mae0621a.patch",
+                  "rockchip-pm-domain-ack-warn.patch"]
+
 extensions = ["istorenext", "kickpi-k1-roceos", "kickpi-k1-kernel-config",
               "kickpi-k1-maxio", "kickpi-k1-net-roles",
               "kickpi-k1-module-selfheal", "kickpi-k1-nvme-selfheal",
@@ -47,6 +56,16 @@ note = "各台机器 MAC 不同，不能写死；角色归一由 kickpi-k1-net-r
 enabled = false
 bus = "none"
 note = "SDIO WiFi 为 Seekwave SWT6621S；其驱动/固件/DT 支持已于 2026-10-14 移除，本板无无线"
+
+[roceos]
+extension = "kickpi-k1-roceos"
+label = "KICKPI K1"
+note = """
+本板无无线（Seekwave SWT6621S 的驱动/固件/DT 支持已于 2026-10-14 移除），
+所以无线固件段为空；这不是遗漏，[wireless].enabled=false 已登记事实。
+两个千兆口靠自建 Maxio MAE0621A PHY 驱动，属于内核补丁（kernel_patches），
+不归本扩展管。
+"""
 
 [truth]
 kind = "none"

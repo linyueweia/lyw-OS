@@ -63,5 +63,5 @@ BOARD_WIRELESS_IFACE="@WIRELESS_IFACE@"
 BOARD_WIRELESS_VERIFIED="@WIRELESS_VERIFIED@"
 
 # 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
-source "${BASH_SOURCE[0]%/*}/common/board-standard.inc"
+source "${BASH_SOURCE[0]%/*}/../common/board-standard.inc"
 @EXTRA_HOOKS@

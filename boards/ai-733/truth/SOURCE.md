@@ -8,7 +8,7 @@
 业主确认的可信真值）**。具体两件：
 
 1. **板级 DTS 硬件事实来源**：`ai-ff/dts/rk3588-ai-733.dts`（**6096 行 dtc 反编译展开树**，
-   0 个 `#include`、0 个 `&label`，不是源码形态）。本仓 `patch/kernel/rk35xx-vendor-6.1/dt/rk3588-ai-733.dts`
+   0 个 `#include`、0 个 `&label`，不是源码形态）。本仓 `boards/ai-733/dts/rk3588-ai-733.dts`
    以其硬件事实（节点/物理基址/status/GPIO）为蓝本，但**按 iNextOS vendor 6.1 树重写为 580 行
    `#include rk3588.dtsi` + label 覆盖的源码形态**（PCIe `config` 段从基类继承，根治反编译树缺段
    导致的 Oops），内核属性按 vendor 6.1 裁定（GPU=mali-bifrost、NPU=rknpu、console=ttyS2、
@@ -49,5 +49,5 @@ Internal error: Oops ... rk_pcie_remove+0x98/0x1d0
 ## 三、使用规则
 
 1. 硬件事实一律以 fnOS 真值树（ai-ff 同源）裁定；内核属性按 iNextOS vendor 6.1 树裁定。
-2. **本目录只读**。板级改动发生在 `../patch/kernel/rk35xx-vendor-6.1/dt/rk3588-ai-733.dts`。
+2. **本目录只读**。板级改动发生在 `../dts/rk3588-ai-733.dts`。
 3. 换真值件必须同时：改本文件 → 重算 `SHA256SUMS` → 更新 `README.md` → 重跑四道门禁。

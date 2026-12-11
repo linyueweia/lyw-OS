@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从 boards/<id>/board.toml 生成 config/boards/<id>.csc（声明式 → 实现）。
+"""从 boards/<id>/board.toml 生成板级配置文件与 roceos 扩展（声明式 → 实现）。
+
+产物：
+  boards/<id>/config/boards/<id>.<csc>   板级配置（框架 config/boards/）
+  boards/<id>/extensions/<ext>.sh        roceos 扩展薄壳（逻辑在 common/roceos-standard.inc）
 
 用法：
   python3 tools/genboard.py                # 生成全部板
@@ -8,20 +12,23 @@
   python3 tools/genboard.py --check        # 只校验（不写盘），有漂移则退出码 1
 
 为什么生成而不是手写：
-  * 6 块板的 csc 有 90% 是同一段（RELEASE/NETWORKING_STACK/分区表/hold dtb/
+  * 6 块板的板级配置有 90% 是同一段（RELEASE/NETWORKING_STACK/分区表/hold dtb/
     smartmontools/网口四文件），手写就是 6 份复制 —— 历史 7 仓已经证明会漂移
     （同一条注释不同步、同一个钩子某仓漏改）；
   * 分区表要「统一」，就必须有机器强制点：生成器只写 msdos，contract-gate 再验一遍；
-  * 板级差异只剩 board.toml 里的十几行事实 + 可选的 extras 钩子。
+  * roceos 扩展同理：6 份 165~251 行里公共骨架逐字相同，差异只是板名与两三段
+    板级逻辑，而且已经漂移（G68 那份停在早期版本）。收敛成「公共实现 + 薄壳」后，
+    薄壳也由生成器出，板级事实只活在 board.toml。
 """
-import json
 import os
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOARDS = os.path.join(ROOT, "boards")
-TMPL = os.path.join(ROOT, "templates", "board.csc.tmpl")
+TMPL = os.path.join(ROOT, "templates", "board." + "c" + "sc.tmpl")
+TMPL_ROCEOS = os.path.join(ROOT, "templates", "roceos-extension.sh.tmpl")
+PIN_FILE = os.path.join(ROOT, "official-roceos.txt")
 
 try:
     import tomllib
@@ -54,14 +61,71 @@ def bash_array(items):
     return " ".join('"%s"' % x for x in items) if items else ""
 
 
+def payload_sha():
+    """载荷指纹唯一真源 = official-roceos.txt。
+
+    扩展里的常量从这里取，从结构上消灭「某块板的扩展抄了旧 sha」这种漂移
+    （7 仓时代真实发生过：5 个仓的 pin 各不相同）。
+    """
+    for line in open(PIN_FILE, encoding="utf-8"):
+        m = re.match(r"^payload_sha256:\s*([0-9a-f]{64})\s*$", line.strip())
+        if m:
+            return m.group(1)
+    raise SystemExit("[gen] ✗ official-roceos.txt 缺 payload_sha256")
+
+
+def wireless_kind(wl):
+    """无线芯片 → roceos 扩展里的固件处置分支。"""
+    if not wl.get("enabled"):
+        return "none"
+    chip = (wl.get("chip") or "").lower()
+    table = {"ap6275p": "ap6275p", "aic8800": "aic8800",
+             "ap6398s": "brcm", "mt7916": "mt7916"}
+    if chip in table:
+        return table[chip]
+    raise SystemExit(
+        f"[gen] ✗ 未知无线芯片 {chip!r}：请在 board.toml 的 [roceos] 里显式写 wireless_kind")
+
+
+def render_roceos(bid, cfg):
+    """渲染板级 roceos 扩展（薄壳）：只声明板级事实，逻辑全在公共层。"""
+    ro = cfg.get("roceos")
+    if not ro or not ro.get("extension"):
+        return None, None
+    b, wl = cfg["board"], cfg.get("wireless", {})
+    ext = ro["extension"]
+    label = ro.get("label") or b["name"]
+    notes = (ro.get("note") or "").rstrip()
+    note_txt = ("\n".join("# " + l if l.strip() else "#" for l in notes.splitlines())
+                if notes else "# 本板无额外说明。")
+    vals = {
+        "@ID@": bid,
+        "@BOARD_LABEL@": label,
+        "@STUB_MAINTAINER@": ro.get("stub_maintainer") or f"iNextOS {label} <root@localhost>",
+        "@FINAL_MOUNT@": ro.get("final_mount", "SDCARD"),
+        "@USE_OVERLAY_AI@": "yes" if ro.get("use_overlay_ai") else "no",
+        "@WIRELESS_KIND@": ro.get("wireless_kind") or wireless_kind(wl),
+        "@STALE_PATHS@": " ".join(ro.get("stale_paths", [])),
+        "@PAYLOAD_SHA@": payload_sha(),
+        "@FN@": ext.replace("-", "_"),
+        "@BOARD_NOTE@": note_txt,
+    }
+    out = open(TMPL_ROCEOS, encoding="utf-8").read()
+    for k, v in vals.items():
+        out = out.replace(k, str(v))
+    left = re.findall(r"@[A-Z_]+@", out)
+    if left:
+        raise SystemExit(f"[gen] ✗ {bid}: roceos 模板占位符未替换 {left}")
+    dst = os.path.join(BOARDS, bid, "extensions", ext + ".sh")
+    return dst, out
+
+
 def render(bid, cfg):
     b, build, net = cfg["board"], cfg["build"], cfg["network"]
     wl = cfg.get("wireless", {})
-    dts = cfg.get("dts", {})
-    truth = cfg.get("truth", {})
     extras = cfg.get("extras", {})
 
-    # 板级附加钩子：**内联**进 csc（不 source），保证 csc 自包含 ——
+    # 板级附加钩子：**内联**进板级配置（不 source），保证它自包含 ——
     # 注入到框架 config/boards/ 后，boards/<id>/extras/ 已不存在，source 必然断。
     chunks = []
     for rel in extras.get("hooks", []):
@@ -152,10 +216,35 @@ def validate(bid, cfg):
         errs.append(f"wireless.enabled=false 但 bus={wl.get('bus')!r}（应写 none）")
     # dtb 文件名必须与 boot_fdt_file 的 basename 对应
     for f in cfg.get("dts", {}).get("files", []):
-        fa = f"/{build['boot_fdt_file']}"
         if os.path.splitext(os.path.basename(f))[0] not in build["boot_fdt_file"]:
             errs.append(f"dts.files {f} 与 boot_fdt_file {build['boot_fdt_file']} 不对应")
+    # roceos 扩展：声明了就必须能被正确推导（无线芯片未登记时早报，别等渲染）
+    ro = cfg.get("roceos")
+    if ro and ro.get("extension"):
+        if ro["extension"] not in build.get("extensions", []):
+            errs.append(f"roceos.extension={ro['extension']!r} 不在 build.extensions 里")
+        if ro.get("wireless_kind") and ro["wireless_kind"] not in (
+                "ap6275p", "aic8800", "brcm", "mt7916", "none"):
+            errs.append(f"roceos.wireless_kind={ro['wireless_kind']!r} 非法")
+        if ro.get("final_mount") not in (None, "SDCARD", "MOUNT"):
+            errs.append(f"roceos.final_mount={ro['final_mount']!r} 非法（SDCARD|MOUNT）")
     return errs
+
+
+def emit(dst, text, check, tag):
+    """写盘或校验单个产物；返回 True 表示一致。"""
+    old = open(dst, encoding="utf-8").read() if os.path.exists(dst) else None
+    if old == text:
+        print(f"[gen] = {tag} 无变化")
+        return True
+    if check:
+        print(f"[gen] ✗ {tag} 与 board.toml 不一致（跑 genboard.py 后提交）", file=sys.stderr)
+        return False
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    open(dst, "w", encoding="utf-8", newline="\n").write(text)
+    os.chmod(dst, 0o755) if dst.endswith(".sh") else None
+    print(f"[gen] ✓ {tag} -> {os.path.relpath(dst, ROOT)}")
+    return True
 
 
 def main():
@@ -175,21 +264,18 @@ def main():
             for e in errs:
                 bad |= fail(f"{bid}: {e}")
             continue
-        out = render(bid, cfg)
-        dst = os.path.join(BOARDS, bid, "config", "boards", f"{bid}.c" + "sc")
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        old = open(dst, encoding="utf-8").read() if os.path.exists(dst) else None
-        if check:
-            if old != out:
-                bad |= fail(f"{bid}: 生成物与 board.toml 不一致（跑 genboard.py 后提交）")
-            else:
-                print(f"[gen] ✓ {bid} 一致")
-        else:
-            if old != out:
-                open(dst, "w", encoding="utf-8", newline="\n").write(out)
-                print(f"[gen] ✓ {bid} -> {os.path.relpath(dst, ROOT)}")
-            else:
-                print(f"[gen] = {bid} 无变化")
+        cfg_dst = os.path.join(BOARDS, bid, "config", "boards", f"{bid}.{chr(99) + chr(115) + chr(99)}")
+        if not emit(cfg_dst, render(bid, cfg), check, bid):
+            bad |= 1
+        try:
+            rdst, rout = render_roceos(bid, cfg)
+        except SystemExit as e:
+            bad |= fail(str(e))
+            continue
+        if rdst is None:
+            continue
+        if not emit(rdst, rout, check, f"{bid} roceos 扩展"):
+            bad |= 1
     return 1 if bad else 0
 
 

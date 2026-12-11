@@ -218,11 +218,83 @@ def check_board(bid, g):
             else:
                 g.ok()
 
+    # ⑤f roceos 扩展：只允许薄壳，装机逻辑必须来自公共层
+    # 6 块板原来是 6 份 165~251 行的手写扩展，公共骨架逐字相同却已经漂移
+    # （G68 那份停在早期版本：载荷缺失降级构建、大量 || true 吞错）。
+    # 收敛后板级扩展只剩声明，出现第二份装机实现就是回潮。
+    ro = cfg.get("roceos", {})
+    if ro.get("extension"):
+        extf = os.path.join(bdir, "extensions", ro["extension"] + ".sh")
+        if not os.path.exists(extf):
+            g.err(bid, f"roceos.extension 指向的 {ro['extension']}.sh 不存在（跑 genboard.py）")
+        else:
+            body = open(extf, encoding="utf-8", errors="replace").read()
+            if "roceos-standard.inc" not in body:
+                g.err(bid, f"{ro['extension']}.sh 没有 source common/roceos-standard.inc")
+            else:
+                g.ok()
+            code = "\n".join(l for l in body.splitlines() if not l.lstrip().startswith("#"))
+            if "tar xzf" in code or "sha256sum -c" in code:
+                g.err(bid, f"{ro['extension']}.sh 里又写了一份装机实现；"
+                           "只允许薄壳 + common/roceos-standard.inc")
+            else:
+                g.ok()
+            # 载荷指纹必须与 official-roceos.txt 同值（唯一真源）
+            pin = ""
+            pin_file = os.path.join(ROOT, "official-roceos.txt")
+            # selftest 夹具是临时目录里的精简仓，不一定带 pin 文件；带了才比。
+            if os.path.exists(pin_file):
+                for line in open(pin_file, encoding="utf-8"):
+                    if line.startswith("payload_sha256:"):
+                        pin = line.split(":", 1)[1].strip()
+            if pin and pin not in body:
+                g.err(bid, f"{ro['extension']}.sh 的 ROCEOS_PAYLOAD_SHA256 与 "
+                           f"official-roceos.txt 不同值（pin={pin[:12]}…）")
+            else:
+                g.ok()
+
     # ⑤c 生成物必须真的引用公共钩子（否则钩子写了没人调，属于"静默不生效"）
     if "board-standard.inc" not in txt:
         g.err(bid, "生成物没有 source common/board-standard.inc")
     else:
         g.ok()
+
+    # ⑤d 内核补丁：声明过的必须真的在仓里
+    # 六板共用一棵 patch 树，所以只校验"声明即存在"，不按目录通配 ——
+    # 通配会把 K1 的 maxio 驱动铺到 AI733/GG 的内核上，改掉别人的网络行为。
+    build = cfg.get("build", {})
+    kdir = build.get("kernel_patch_dir", "")
+    for kp in build.get("kernel_patches", []):
+        pf = os.path.join(ROOT, "patch", "kernel", kdir, kp)
+        if os.path.exists(pf):
+            g.ok()
+        else:
+            g.err(bid, f"kernel_patches 声明的 {kp} 不存在（构建期扩展会 exit_with_error）")
+
+    # ⑤e 设备树闭包：dts 里 #include "x.dtsi" 的仓内件必须也在 dts.files 里
+    # 漏一个 → 本地 lint 过、CI dtc 过（CI 会自己抓链），但铺盘后 dtc 找不到 dtsi。
+    declared = {os.path.basename(x) for x in cfg.get("dts", {}).get("files", [])}
+    for rel in cfg.get("dts", {}).get("files", []):
+        fp = os.path.join(bdir, rel)
+        if not os.path.exists(fp):
+            continue
+        body = open(fp, encoding="utf-8", errors="replace").read()
+        for m in re.finditer(r'^\s*#\s*include\s+"([^"]+)"', body, re.M):
+            inc = m.group(1)
+            if inc.startswith("dt-bindings/"):
+                continue
+            name = os.path.basename(inc)
+            # 只对"本仓 dts/ 目录里真的有这个文件"的 include 提要求：
+            # rk3588.dtsi / rk3568.dtsi 是内核树自带 SoC 基础件，铺盘时不该由本仓提供。
+            if not os.path.exists(os.path.join(bdir, "dts", name)):
+                continue
+            if name in declared:
+                continue
+            g.err(bid, f"{rel} #include 了 {name}，但本仓有该 dtsi 却没写进 dts.files"
+                       "（铺盘后 dtc 找不到）")
+            break
+        else:
+            g.ok()
 
     # ⑥ truth 件
     truth = cfg.get("truth", {})
@@ -331,11 +403,39 @@ def selftest():
              lambda: _sub(gen, 'BOARD_ADMIN_IP="192.168.100.1"', 'BOARD_ADMIN_IP="192.168.1.1"'),
              "不一致")
 
+    # ── roceos 薄壳：回潮（板级又写一份装机实现）必须报红 ──
+    ext = os.path.join(dst, "extensions", "ai733-roceos.sh")
+    if os.path.exists(ext):
+        bak = open(ext, encoding="utf-8").read()
+
+        def backslide():
+            with open(ext, "a", encoding="utf-8") as f:
+                f.write('\ntar xzf "$payload" -C "$stage"\n')
+
+        backslide()
+        g = Gate()
+        check_board("ai-733", g)
+        hit = any("又写了一份装机实现" in e for e in g.errs)
+        cases.append(("roceos 扩展里再写一份装机实现",
+                      "通过" if hit else "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+        open(ext, "w", encoding="utf-8").write(bak)
+
+        # ── pin 漂移：扩展里的 sha 与 official-roceos.txt 不同值必须报红 ──
+        with open(os.path.join(tmp, "official-roceos.txt"), "w", encoding="utf-8") as f:
+            f.write("version: 0.0.0\npayload_sha256: " + "0" * 64 + "\n")
+        g = Gate()
+        check_board("ai-733", g)
+        hit = any("official-roceos.txt 不同值" in e for e in g.errs)
+        cases.append(("扩展 pin 与 official-roceos.txt 不一致",
+                      "通过" if hit else "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+        os.remove(os.path.join(tmp, "official-roceos.txt"))
+
     ROOT, BOARDS = orig_root, orig_boards
     ok = all(v == "通过" for _, v in cases)
     for n, v in cases:
         print(f"  {'✓' if v == '通过' else '✗'} {n}: {v}")
-    print(GRN + "selftest 全过（4/4）" + RST if ok else RED + "selftest 有遗漏" + RST)
+    print(GRN + f"selftest 全过（{len(cases)}/{len(cases)}）" + RST if ok
+          else RED + "selftest 有遗漏" + RST)
     shutil.rmtree(tmp, ignore_errors=True)
     return 0 if ok else 1
 

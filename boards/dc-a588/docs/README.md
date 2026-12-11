@@ -13,4 +13,4 @@
 2. `extracted.dts` 曾被误当作"板上实际运行 DTB"，据此得出的 LED / 风扇 / 电源轨
    结论**全部是错的**，已逐条回退。教训：反编译件先看根节点 `model` 再谈依据。
 3. 反编译产物 phandle 是十六进制、无 label，也不可直接编译；能编译的只有
-   `../patch/kernel/rk35xx-vendor-6.1/dt/` 下的 dts/dtsi。
+   `../dts/` 下的 dts/dtsi。

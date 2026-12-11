@@ -49,6 +49,19 @@ iface = "wlan0"
 verified = false             # 未上板：MT7916 接哪个 PCIe slot 待 lspci 确认
 note = "MT7916 PCIe（AX3000），WL_REG_ON=GPIO3_PD5 + keep_wifi_power_on；固件由 mt76/mt7915e 提供"
 
+[roceos]
+extension = "g68-plus-roceos"
+label = "G68 Plus"
+wireless_kind = "mt7916"
+note = """
+无线 = MT7916（PCIe，AX3000，mt7915e 驱动）。固件由 mediatek 提供；
+缺固件时 WiFi 起不来但整机照常启动，所以只 warn 不 err。
+反断言：overlay 里不得出现用户态 EEE 关闭脚本（1000T EEE 必须由设备树
+的 eee-broken-1000t 关闭，脚本件会与 PHY 属性打架且掩盖真因）。
+```本板尚未上过实机``：本扩展的断言与其它五板同源，但 DTS/扩展全绿不等于
+这台机器能起 —— 见 LEGACY-README 里 6 项待确认。
+"""
+
 [truth]
 kind = "bsp-source"            # 厂商/第三方 BSP 源码件（非固件提取）
 sha256sums = "truth/SHA256SUMS"

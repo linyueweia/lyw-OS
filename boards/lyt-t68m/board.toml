@@ -10,7 +10,7 @@ compatible = ["lyt,t68m", "rockchip,rk3568"]
 soc = "rk3568"
 family = "rk35xx"
 maintainer = "linyueweia"
-legacy_repo = "linyueweia/lyw-OS"
+legacy_repo = "linyueweia/lyt-t68m-inextos（远端已下线；本地归档 legacy/t68m-single-board）"
 
 [build]
 kernel_target = "vendor"
@@ -48,6 +48,27 @@ driver = "aic8800"
 iface = "wlan0"
 verified = false             # 驱动内建、固件随载荷安装；wlan0 未单独实机验收
 note = "AIC8800 SDIO（mmc@fe000000）；驱动 =m，固件 /lib/firmware/aic8800 由 roceos 扩展从载荷装"
+
+[roceos]
+extension = "t68m-roceos"
+label = "T68M"
+stub_maintainer = "iNextOS LYT T68M <root@localhost>"
+wireless_kind = "aic8800"
+stale_paths = [
+    "usr/local/sbin/t68m-gmac-delay",
+    "usr/local/sbin/t68m-eee-off",
+    "etc/systemd/system/t68m-gmac-delay.service",
+    "etc/systemd/system/eth-eee-off.service",
+    "etc/systemd/system/gmac-phy-hold.service",
+    "etc/modprobe.d/r8125-eee.conf",
+]
+note = """
+无线 = AIC8800（SDIO，宿主 mmc@fe000000）。驱动 =m，固件 /lib/firmware/aic8800
+由载荷自带、本扩展原样铺进镜像。
+stale_paths 是**不得回流**的用户态网卡修补件清单：它们曾用来补 GMAC 时序、
+关 EEE、hold PHY，后来证明全该由设备树表达。留着会与 DTS 抢同一件事，
+表现为「改了 DTS 没效果」—— 这是本板踩过的坑，现在由构建期断言守住。
+"""
 
 [truth]
 kind = "run-capture"           # CI run73 的真件 DTB（回归夹具）

@@ -1,5 +1,11 @@
 # lyt-t68m-inextos
 
+> **历史归档：迁移前旧仓 README 原文，未改写。** 文中的目录/路径都是旧仓结构（例如
+> `patch/kernel/...`、`config/boards/...`），不要照着操作。
+> 现行事实源是 `boards/<id>/board.toml` 与 `boards/<id>/dts/`；构建树布局由
+> `tools/stage.py` 铺出，规则见仓根 `README.md`。本文件只用来查"当时为什么这么改"。
+
+
 在 **LYT T68M (Rockchip RK3568)** 上编译 **iNextOS**（iStoreNext，Debian trixie / 6.1.115-vendor-rk35xx）镜像。
 
 基于 **jjm2473/armbian-easepi**（branch `easepi-v26.02`，即 iNextOS 的构建框架），

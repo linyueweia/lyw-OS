@@ -55,6 +55,22 @@ iface = "wlan0"
 verified = false             # 等板：lspci 43ec + dmesg brcmfmac43752-pcie + ip link 出 wlan0
 note = "AP6275P 走 PCIe（pcie2x1l0 出厂已 okay，DTS 不需改）；固件 brcm/brcmfmac43752-pcie*"
 
+[roceos]
+extension = "a588-roceos"
+label = "DC_A588"
+wireless_kind = "ap6275p"
+note = """
+无线 = AP6275P（PCIe 版，宿主 pcie2x1l0）。**驱动是 bcmdhd，不是 brcmfmac**：
+vendor 6.1 的 brcmfmac/pcie.c 固件表 21 项里没有 BRCM_CC_43752，而
+CONFIG_BCMDHD_PCIE=y 才是 Rockchip 给 AP6XXX 用的通道；bcmdhd 的路径写死
+/lib/firmware/ap6275p/{fw_bcmdhd.bin,nvram.txt}，与 armbian-firmware 的实际
+文件名不同（fw_bcm43752a2_pcie_ag.bin / nvram_AP6275P.txt），故建软链补齐。
+不补 → probe 报 Direct firmware load failed，且 PCIe 设备已被它占住，
+brcmfmac 也没机会接管 → WiFi 永久不可用。
+注意 nvram.txt 不能指向 nvram_ap6275p.txt（那文件本身只有 20 字节，内容是
+字符串 "nvram_AP6275P.txt"，bcmdhd 解析会失败）。
+"""
+
 [truth]
 kind = "bsp-source+official-fw"   # BSP 源码件 + 5 个官方整机固件提取件
 dtb = "truth/rk3588-dc-a588.dtb"

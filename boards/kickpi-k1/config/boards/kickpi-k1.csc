@@ -63,7 +63,7 @@ BOARD_WIRELESS_IFACE="none"
 BOARD_WIRELESS_VERIFIED="no"
 
 # 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
-source "${BASH_SOURCE[0]%/*}/common/board-standard.inc"
+source "${BASH_SOURCE[0]%/*}/../common/board-standard.inc"
 # ---- extras: extras/nm-order.sh （源文件 boards/kickpi-k1/extras/nm-order.sh）----
 # KICKPI K1 附加钩子：NetworkManager 排在 iStoreNext LAN 初始化之后
 #

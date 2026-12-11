@@ -48,17 +48,24 @@ lyw-os/
 ├── boards/<id>/
 │   ├── board.toml                    # ★ 唯一事实源（模型/SoC/网口/**无线**/分区表/取证件/钩子）
 │   ├── config/boards/<id>.conf       # 由 genboard.py 生成（勿手改，CI 会判红）
-│   ├── dts/*.dts(.dtsi)              # 板级设备树（注入 patch/kernel/rk35xx-vendor-6.1/dt/）
-│   ├── extensions/*.sh               # 板级扩展（注入 userpatches/extensions/）
+│   ├── dts/*.dts(.dtsi)              # 板级设备树（stage.py 铺到 patch/kernel/<dir>/dt/）
+│   ├── extensions/*.sh               # 板级扩展（roceos 那份是生成的薄壳，其余手写）
+│   ├── overlay/                      # 板级 overlay 文件（如 h88k 的 roceos-ai 官方件）
 │   ├── extras/*.sh                   # 板级钩子（内联进生成的板级配置）
 │   ├── assets/                       # 需要装进镜像的脚本（如 MCU 断电 hook）
 │   ├── truth/                        # 取证基线件 + SHA256SUMS（只读）
 │   ├── docs/  ref/                   # 板级证据 / 参考件（非真值）
 │   └── legacy.csc.orig               # 迁移前原板级配置（对照用）
 ├── common/board-standard.inc         # ★ 公共钩子：分区表断言 / 网口四文件 / 驱动口径 / hold dtb
-├── templates/board.csc.tmpl          # 生成模板
+├── common/roceos-standard.inc        # ★ roceos 装机唯一实现（6 板共用；板级只剩薄壳）
+├── patch/kernel/<kernel_patch_dir>/  # ★ 板级内核补丁（由 board.toml 的 kernel_patches 声明）
+├── templates/board.csc.tmpl          # 生成模板（板级配置）
+├── templates/roceos-extension.sh.tmpl # 生成模板（roceos 扩展薄壳）
 ├── tools/                            # ★ 唯一一套自检（见 tools/README.md）
-│   └── boards/<id>-parity-check.py   # 板级断言表（叠加在通用判据上）
+│   ├── boards/<id>-parity-check.py   # 板级断言表（叠加在通用判据上）
+│   ├── stage.py                      # 铺构建树（--check 静态验证布局闭合）
+│   ├── roceos-sim.py                 # roceos 扩展实跑（假载荷装到假 rootfs）
+│   └── hooks-sim.py                  # 公共钩子实跑（假 SDCARD）
 ├── docs/pitfalls/                    # ★ 统一坑库（见索引）
 ├── official-roceos.txt               # roceos 载荷 pin 唯一真源（全仓一份）
 ├── last-upstream-sha                 # armbian-easepi 上游 pin（全仓一份）
@@ -120,6 +127,7 @@ git add -A && git commit
 | `gate` | 全仓一次 | `genboard --check` + `contract-gate --selftest/--` + dts-lint 自测 + 规划矩阵 |
 | `upstream` | 全仓一次 | `last-upstream-sha` ↔ `jjm2473/armbian-easepi@easepi-v26.02` HEAD |
 | `dtb` | **按板 matrix** | 抓 include 链 → cpp+dtc `-@` → 通用判据 + 板级判据 + 控制台门禁 + 取证全树审计 |
+| `build` | **按板 matrix** | `stage` 铺树 → 取框架 → 编译 → 镜像自证（仅 `task=auto|build` 手动触发） |
 
 - `push` 只构**改动涉及**的板；改 `common/` / `tools/` / `templates/` 则全部板；
 - 手动触发：`board=all|ai-733|...`；
@@ -131,9 +139,10 @@ git add -A && git commit
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | B1 | 骨架 + 6 板契约 + 生成器 + 公共钩子 + 门禁/坑库统一 + DTB 快验 CI | ✅ 完成 |
-| B2 | 整机构建 job（armbian 编译 → 镜像自证 → 自动 Release）按板 matrix 接入 | ⏳ 未接入（与各板实机结论无关，纯 CI 能力） |
-| B3 | roceos 扩展在 6 板间收敛（各板扩展的内容本来就来自各自实机验收，收敛只搬代码、不改行为） | ⏳ 逻辑已定，代码待合并 |
+| B2 | 整机构建 job（`stage` 铺树 → 编译 → 镜像自证）按板 matrix 接入 | ✅ 接入（`task=build`；首次真构建需手动跑一次） |
+| B3 | roceos 扩展 6 份收敛为「公共实现 + 薄壳」 | ✅ 完成（`common/roceos-standard.inc`） |
 | B4 | 管理地址守护（每 20s 补 192.168.100.1，跟随桥）收敛为公共逻辑 | ✅ 完成（`std_admin_ip_watchdog`） |
+| B5 | 构建树铺盘通道（DTS / 内核补丁 / 扩展 / overlay 真的进框架目录） | ✅ 完成（`tools/stage.py`，6 负例自测） |
 
 **行为等价性不靠实机证明**：B4 的搬迁用 `tools/hooks-sim.py` 在假 SDCARD 上把公共钩子
 真跑一遍（6 板 × 8 项：四文件内容、守护脚本接线、`sh -n`、wants 链接、驱动黑名单、

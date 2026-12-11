@@ -1,5 +1,11 @@
 # AI733（RK3588）的 iNextOS 板级适配仓库
 
+> **历史归档：迁移前旧仓 README 原文，未改写。** 文中的目录/路径都是旧仓结构（例如
+> `patch/kernel/...`、`config/boards/...`），不要照着操作。
+> 现行事实源是 `boards/<id>/board.toml` 与 `boards/<id>/dts/`；构建树布局由
+> `tools/stage.py` 铺出，规则见仓根 `README.md`。本文件只用来查"当时为什么这么改"。
+
+
 > **本仓 = AI733（RK3588）的 iNextOS 整机构建适配**。唯一硬件真值 = `linyueweia/ai-ff`
 > 仓库（**已在实机完美启动系统，业主确认的可信真值**）：
 > ① 硬件真值树 `ai-ff/refs/rk3588-ai-733-fnos-hardware-truth.dtb`（本仓

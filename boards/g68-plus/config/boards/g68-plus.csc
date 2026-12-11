@@ -63,5 +63,5 @@ BOARD_WIRELESS_IFACE="wlan0"
 BOARD_WIRELESS_VERIFIED="no"
 
 # 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
-source "${BASH_SOURCE[0]%/*}/common/board-standard.inc"
+source "${BASH_SOURCE[0]%/*}/../common/board-standard.inc"
 # 本板无附加钩子（板级差异全部在 board.toml 的事实里）

@@ -35,7 +35,7 @@
 
 ## 三、本仓相对本基线的增强（只有 3 处）
 
-全部集中在 `../patch/kernel/rk35xx-vendor-6.1/dt/rk3588-dc-a588.dts` 文件末尾的
+全部集中在 `../dts/rk3588-dc-a588.dts` 文件末尾的
 「本仓增强段」，每条都写了 *原厂状态 / 补的依据 / 失效后果*：
 
 1. `&uart2` okay（引脚组保持原厂 `uart2m0`）—— 框架 serial console 需要
