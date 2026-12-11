@@ -117,6 +117,11 @@ done
 echo
 echo "==== 5) CI 骨架自证（防本地/CI 口径漂移）===="
 WF=".github/workflows/build.yml"
+# 先解析再断言：workflow 一旦不是合法 YAML，GitHub 侧根本不会生成 job
+# （run=failure 但 /jobs 返回 total_count:0），后面的字符串匹配全都会在
+# 一个坏文件上"部分通过"，把解析错误伪装成别的毛病。顺序不能颠倒。
+runs "CI 文件可被 YAML 解析（否则 GitHub 侧 0 个 job）" \
+	"python3 -c 'import yaml,sys;yaml.safe_load(sys.stdin)' < '$WF'"
 for j in gate upstream dtb; do
 	runs "CI 含 job: $j" "grep -qE '^  ${j}:' '$WF'"
 done
@@ -125,6 +130,7 @@ runs "CI 跑 gen --check"              "grep -q 'genboard.py --check' '$WF'"
 runs "CI dtb 用 dtc -@"               "grep -q 'dtc -@' '$WF'"
 runs "CI 用 fetch_dts_chain（不拉 250MB 全仓）" "grep -q 'fetch_dts_chain.py' '$WF'"
 runs "CI matrix 按板展开"             "grep -q 'matrix:' '$WF' && grep -q 'fromJSON' '$WF'"
+runs "CI plan 传 GITHUB_BEFORE（push 只构改动板）" "grep -q 'GITHUB_BEFORE' '$WF'"
 runs "无任何 actions/cache（worktree 指针会悬空）" "! grep -q 'actions/cache' '$WF'"
 
 echo

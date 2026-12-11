@@ -34,6 +34,8 @@
 | `boards/dc-a588-parity-check.py` | A588 106 条 + R2 反例 6 条（gmac0/SATA0/SDIO/GPU CSF） | 板级 |
 | `boards/lyt-t68m-parity-check.py` | T68M：GMAC 时序、LDO、HDMI、mpp | 板级 |
 | `boards/g68-plus-parity-check.py` | G68：gmac 时钟/复位、switch 端口 | 板级 |
+| `boards/kickpi-k1-parity-check.py` | K1 66 条：gmac reset 引脚（gpio2 PD3，**禁止回退成 gpio3 PB3**）、rgmii+双向 delay、EEE 1000T 关闭、mdio 占位 PHY、NVMe 槽 GPIO 上电、pcie30phy 不得写 data-lanes、SATA 只在 sata0、NPU 必须 disabled | `--selftest`（66/66） |
+| `boards/hinlink-h88k-parity-check.py` | H88K 56 条：gmac0 rgmii-rxid 单侧 delay、2.5G 两口走 pcie2x1l0/l1（含 reset 脚）、pcie3x4 NVMe + 按需 3V3、HDMI 双 enable 脚、NPU 开启但禁止 5.10 分核节点 | `--selftest`（56/56） |
 | `boards/kickpi-k1-image-gate.sh` | K1 镜像层（SATA/NVMe 模块在位） | 板级 |
 | `console-rootfs-gate.py` | `/chosen` 无 bootargs + `stdout-path`（认 `/serial@...` 与 `serial2:...` 两写法）+ `fiq-debugger` 必须 disabled | `--selftest`（3 例，含真实出厂负例） |
 | `dts-lint.py` | 板级 DTS 纯文本语法（秒级，先于编译） | `--selftest` |
@@ -43,7 +45,8 @@
 | `reverify-factory.py` | 拿到原厂 DTB 后判断哪些结论要翻案（先比 SHA，输入=基线时判"自证无效"） | — |
 | `hardware-truth-gate.py` | 真值树 vs 产物 + 双 console 口径（ttyFIQ0/ttyS2）；同时是**自包含 FDT 解析器** | `--selftest` |
 | `boot-silence-triage.py` | `Starting kernel` 后零输出的五分钟分诊（区分"能零输出"与"只能有日志后挂"） | — |
-| `lib/fdtlib.py` | FDT 解析/序列化**唯一实现库**（不得往里加断言） | — |
+| `lib/fdtlib.py` | FDT 解析/序列化**唯一实现库**（不得往里加断言）；含 `label→真实路径` 符号表归一（`_canon` / `apply_symbols`），判据因此可以按 `&gmac0` 语义写，不绑地址 |
+| `lib/paritykit.py` | 板级判据的**跑法与自测骨架**：跑真 DTB + "合成正例全绿 + 每条判据必有一处单点篡改能精确报红" 的自测。板级脚本只声明断言表与合成树 |
 
 ### 2.3 镜像与包
 

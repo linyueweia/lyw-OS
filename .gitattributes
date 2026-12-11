@@ -1,0 +1,18 @@
+# 换行符口径：仓库里的脚本与配置一律 LF。
+#
+# 为什么必须钉死：本仓的 .sh / .py / DTS / csc 全部在 Linux（CI、构建机、板子）上执行。
+# Windows 侧 core.autocrlf=true 时，检出会自动塞 CRLF：
+#   · bash 脚本第一行变 `#!/usr/bin/env bash\r` → `bash: $'\r': command not found`
+#   · .py 带 CRLF 通常没事，但 cpp 预处理 DTS 时会出怪异的语法错误
+# 这类问题本地看不见、只在 CI/板子上炸，属于"改了配置却在别处红的"典型。
+* text=auto eol=lf
+
+# 二进制件不得被文本过滤（取证基线 DTB / 出厂件 / 图片）
+*.dtb   binary -text
+*.bin   binary -text
+*.img   binary -text
+*.gz    binary -text
+*.zip   binary -text
+*.png   binary -text
+*.jpg   binary -text
+*.bmp   binary -text

@@ -114,6 +114,63 @@ def hx(n):
     return "0x%x" % n
 
 
+# ---------------------------------------------------------------- label 语义（dtc -@ 符号表）
+# 为什么需要这一层：判据想写「&gmac0 的 phy-mode」这种**标签语义**，但真实 DTB
+# 里节点名是地址名（/ethernet@fe1b0000）。写死地址的判据在换内核树后必失效，
+# 而且会把「地址查错」伪装成「DTS 写错」（2026-12 排障实际踩过）。
+# dtc -@ 生成的 /__symbols__ 就是 label→真实路径，据此：
+#   ① nodes 里挂 "/gmac0" 别名（含子树前缀别名），断言可按 label 定位；
+#   ② r_gpio / r_ph 的 bank/target 允许写 "gpio0" / "vcc5v0-usb-host" 这类短名，
+#      比较前统一 canon 成真实路径，绑语义不绑地址。
+SYMS = {}
+
+
+def symbols_of(nodes):
+    """/__symbols__ 节点 → {label: 真实路径}。没有符号表（未带 -@）时返回 {}。"""
+    out = {}
+    for label, val in nodes.get("/__symbols__", {}).items():
+        p = as_str(val)
+        if p.startswith("/"):
+            out[label] = p
+    return out
+
+
+def set_symbols(symbols):
+    global SYMS
+    SYMS = symbols or {}
+
+
+def _canon(x):
+    """短名/label 语义 → 真实路径；已经是真实路径或查不到则原样返回。
+
+    支持三种写法：`gpio2`（label 短名）、`/gpio2`、`/mdio0/ethernet-phy@0`
+    （label + 子路径）。第三种是 phy / 子节点断言的常态，必须能归一，
+    否则 `/mdio0/phy@1` 与真实 `/ethernet@fe1b0000/mdio/phy@1` 永远比不中。
+    """
+    if not SYMS or not isinstance(x, str):
+        return x
+    if x in SYMS:
+        return SYMS[x]
+    if x.startswith("/"):
+        seg = x[1:].split("/", 1)[0]
+        if seg in SYMS:
+            return SYMS[seg] + x[1 + len(seg):]
+    return x
+
+
+def apply_symbols(nodes):
+    """为每个 label 在 nodes 里建别名（含子树），让判据能用 /gmac0 这种语义路径。"""
+    for label, real in symbols_of(nodes).items():
+        if real in nodes and ("/" + label) not in nodes:
+            nodes["/" + label] = nodes[real]
+        prefix = real.rstrip("/") + "/"
+        for pth in list(nodes):
+            if pth.startswith(prefix):
+                alias = "/" + label + pth[len(real):]
+                if alias not in nodes:
+                    nodes[alias] = nodes[pth]
+
+
 # ---------------------------------------------------------------- 最小 DTB 序列化（自测用）
 def build_dtb(tree):
     """tree: {path: {prop: bytes}}（路径以 '/' 开头）→ 合成 DTB 字节流。
@@ -244,9 +301,12 @@ def r_gpio(path, prop, bank, pin, flags):
         if len(c) < 3:
             return "%s %s 只有 %d 个 cell（应为 <phandle pin flags>）" % (path, prop, len(c))
         target = ph.get(c[0])
-        if target != bank:
+        # 注意：绝不能写 bank = _canon(bank) —— 那会让 bank 变成 rule 的局部变量，
+        # 上一行读的是"未赋值的局部变量"（UnboundLocalError），整条判据静默失效。
+        want_bank = _canon(bank)
+        if target != want_bank:
             return "%s %s 第1格 phandle %s 指向 %r，期望 %s" % (
-                path, prop, hx(c[0]), target, bank)
+                path, prop, hx(c[0]), target, want_bank)
         if c[1] != pin:
             return "%s %s 引脚 cell=%s，期望 %s" % (path, prop, hx(c[1]), hx(pin))
         if c[2] != flags:
@@ -265,9 +325,10 @@ def r_gpio_not(path, prop, bank, why=""):
         if len(c) < 3:
             return "%s %s 只有 %d 个 cell（应为 <phandle pin flags>）" % (path, prop, len(c))
         target = ph.get(c[0])
-        if target == bank:
+        want_bank = _canon(bank)   # 同 r_gpio：不能复用参数名，否则局部变量自吞
+        if target == want_bank:
             return "%s %s 指向 %s，%s" % (
-                path, prop, bank, why or "这是别的功能的专用脚，不能复用")
+                path, prop, want_bank, why or "这是别的功能的专用脚，不能复用")
         return None
     return rule
 
@@ -286,7 +347,8 @@ def r_ph(path, prop, target, why=""):
         if not c:
             return "%s %s 为空" % (path, prop)
         got = ph.get(c[0])
-        return None if got == target else "%s %s 指向 %r，期望 %s%s" % (
+        want = _canon(target)
+        return None if got == want else "%s %s 指向 %r，期望 %s%s" % (
             path, prop, got, target, ("（%s）" % why) if why else "")
     return rule
 

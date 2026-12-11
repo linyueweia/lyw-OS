@@ -74,10 +74,11 @@ jobs:
       - name: dts-lint 自测
         run: python3 tools/dts-lint.py --selftest
 
-      - name: 规划本次构建的板（写 GITHUB_OUTPUT: boards/count）
+      - name: '规划本次构建的板（写 GITHUB_OUTPUT: boards/count）'
         id: plan
         env:
           INPUT_BOARD: ${{ inputs.board }}
+          GITHUB_BEFORE: ${{ github.event.before }}
         run: python3 tools/plan-boards.py
 
     outputs:
@@ -108,9 +109,9 @@ jobs:
   dtb:
     name: "DTB 快验 · ${{ matrix.board }}"
     needs: [gate, upstream]
-    if: |
-      needs.gate.outputs.count != '0' &&
-      (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'dtb' || inputs.task == 'check')
+    # 单行写：多行 `if: |` 在部分版本上会被当成含换行的表达式原文传下去，
+    # 排查成本远高于省下的几列缩进（2026-12 踩过：run 失败但 jobs 数为 0）。
+    if: needs.gate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'check' || inputs.task == 'dtb')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
