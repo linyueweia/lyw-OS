@@ -90,6 +90,9 @@ jobs:
       - name: 脚本可加载（搬目录/改名的 import 断链）
         run: python3 tools/import-smoke.py
 
+      - name: 文档相对链接（合仓后 ../tools ../.github 会静默失效）
+        run: python3 tools/link-audit.py
+
       - name: '规划本次构建的板（写 GITHUB_OUTPUT: boards/count）'
         id: plan
         env:

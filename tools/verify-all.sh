@@ -168,6 +168,7 @@ for j in gate upstream dtb build; do
 	runs "CI 含 job: $j" "grep -qE '^  ${j}:' '$WF'"
 done
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
+runs "CI 跑 link-audit（文档断链）"    "grep -q 'tools/link-audit.py' '$WF'"
 runs "CI 跑 gen --check"              "grep -q 'genboard.py --check' '$WF'"
 runs "CI dtb 用 dtc -@"               "grep -q 'dtc -@' '$WF'"
 runs "CI 用 fetch_dts_chain（不拉 250MB 全仓）" "grep -q 'fetch_dts_chain.py' '$WF'"
