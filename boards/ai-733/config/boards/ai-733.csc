@@ -80,11 +80,14 @@ source "${BASH_SOURCE[0]%/*}/../common/board-standard.inc"
 #       见 boards/ai-733/dts 的 &i2c4 —— 用 dtsi 默认的 m0 会通不到 MCU）。
 function post_family_tweaks__ai_733_mcu_poweroff() {
 	display_alert "$BOARD" "AI733: 安装 MCU 断电 hook（否则关机后自动重启）" "info"
-	local src="${SRC}/boards/ai-733/assets/ai733-mcu-poweroff"
+	# 路径必须走 USERPATCHES_PATH：本钩子被内联进 csc，构建树里没有
+	# boards/<id>/ 这一层。文件由 tools/stage.py 按 [extras].assets 铺到
+	# userpatches/assets/<board>/ —— 声明漏了会在构建末尾才炸。
+	local src="${USERPATCHES_PATH}/assets/${BOARD}/ai733-mcu-poweroff"
 	local dst="${SDCARD}/usr/lib/systemd/system-shutdown/ai733-mcu-poweroff"
 
 	if [[ ! -f "$src" ]]; then
-		exit_with_error "缺 boards/ai-733/assets/ai733-mcu-poweroff（关机 hook 源文件）"
+		exit_with_error "缺 ${src}（[extras].assets 未声明或 stage 没铺）"
 	fi
 	install -d -m 0755 "${SDCARD}/usr/lib/systemd/system-shutdown"
 	install -m 0755 "$src" "$dst"

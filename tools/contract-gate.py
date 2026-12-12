@@ -296,6 +296,39 @@ def check_board(bid, g):
         else:
             g.ok()
 
+    # ⑤g extras：钩子与它要装进镜像的静态件
+    # 钩子会被内联进生成的 csc，构建树里随之没有 boards/<id>/ 这一层 —— 所以
+    # 钩子引用的文件必须走 ${USERPATCHES_PATH}/assets/<id>/，且必须在
+    # [extras].assets 里声明（stage.py 才铺）。漏了 = customize-image 阶段
+    # exit_with_error，90 分钟构建跑到末尾才炸。
+    extras = cfg.get("extras", {})
+    for hk in extras.get("hooks", []):
+        hp = os.path.join(bdir, hk)
+        if not os.path.exists(hp):
+            g.err(bid, f"extras.hooks 声明的 {hk} 不存在")
+            continue
+        hbody = open(hp, encoding="utf-8", errors="replace").read()
+        declared_assets = {os.path.basename(x) for x in extras.get("assets", [])}
+        for m in re.finditer(r'\$\{?SRC\}?/(boards/[^\s"\'`)]+)', hbody):
+            g.err(bid, f"{hk} 用 ${{SRC}}/{m.group(1)} 取板级文件 —— 钩子内联进 csc 后"
+                       "构建树里没有 boards/<id>/，必须改用 ${USERPATCHES_PATH}/assets/…"
+                       " 并写进 [extras].assets")
+            break
+        for m in re.finditer(r'\$\{?USERPATCHES_PATH\}?/assets/[^\s"\'`)]*?/([^\s"\'`)/]+)',
+                             hbody):
+            name = m.group(1)
+            if name in declared_assets:
+                g.ok()
+            else:
+                g.err(bid, f"{hk} 引用 assets/{name}，但 [extras].assets 没声明"
+                           "（stage 不会铺 → 构建末尾才炸）")
+    for rel in extras.get("assets", []):
+        ap = os.path.join(bdir, rel)
+        if os.path.exists(ap):
+            g.ok()
+        else:
+            g.err(bid, f"extras.assets 声明的 {rel} 不存在")
+
     # ⑥ truth 件
     truth = cfg.get("truth", {})
     for key in ("dtb", "dts", "sha256sums"):

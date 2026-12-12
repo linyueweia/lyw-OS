@@ -84,6 +84,11 @@ files = ["dts/rk3588-ai-733.dts"]
 #   否则「点关机 → MCU 把 SoC 掉电当异常 → 自动重启」（2026-12-12 实机复现）。
 [extras]
 hooks = ["extras/mcu-poweroff.sh"]
+# 钩子要装进镜像的静态文件（会铺到 userpatches/assets/<id>/）。
+# 必须声明：钩子内联进 csc 后，构建树里没有 boards/<id>/ 这一层，
+# 钩子若还写 ${SRC}/boards/... 就会在 customize-image 阶段 exit_with_error，
+# 整机构建跑到 80 分钟才失败 —— 正是「平铺仓 → 标准仓」最容易漏的一层。
+assets = ["assets/ai733-mcu-poweroff"]
 
 [gates]
 audit = "hardware-truth"   # 全树审计方式：factory-parity | hardware-truth | none

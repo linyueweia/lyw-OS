@@ -87,6 +87,12 @@ jobs:
           python3 tools/stage.py --selftest
           python3 tools/stage.py --all --check
 
+      # 板级 extras 钩子内联进 csc 后，构建树里没有 boards/<id>/ —— 钩子取静态件
+      # 必须走 ${USERPATCHES_PATH}/assets/。铺错的话整机构建跑到 customize-image
+      # 才 exit_with_error（约 90 分钟末尾），所以这里先在假 rootfs 上实跑。
+      - name: 板级钩子实跑（extras 钩子在构建树里真能装成）
+        run: python3 tools/extras-sim.py
+
       - name: 脚本可加载（搬目录/改名的 import 断链）
         run: python3 tools/import-smoke.py
 
@@ -269,9 +275,17 @@ jobs:
           python3 - "${{ matrix.board }}" <<'PY' >> "$GITHUB_OUTPUT"
           import sys, tomllib
           cfg = tomllib.load(open(f"boards/{sys.argv[1]}/board.toml", "rb"))
-          print("extensions=" + ",".join(cfg["build"]["extensions"]))
+          b = cfg["build"]
+          print("extensions=" + ",".join(b["extensions"]))
           print("ext=" + (cfg.get("roceos", {}).get("extension") or ""))
-          print("fdt=" + cfg["build"]["boot_fdt_file"])
+          print("fdt=" + b["boot_fdt_file"])
+          # 构建参数也一律从契约读：以前 compile.sh 那行把 BRANCH/RELEASE/
+          # BUILD_MINIMAL/BUILD_DESKTOP 写死，六板里只要有一块要和别人不同，
+          # 就会「构建成功但装错口径」—— 契约字段既然是唯一真源，这里就别再抄一份。
+          print("branch=" + b.get("kernel_target", "vendor"))
+          print("release=" + b.get("release", "trixie"))
+          print("minimal=" + ("yes" if b.get("minimal", True) else "no"))
+          print("desktop=" + ("yes" if b.get("desktop", False) else "no"))
           PY
 
       - name: 铺构建树（config / extensions / patch / overlay）
@@ -321,11 +335,11 @@ jobs:
           set -e
           ./compile.sh build \
             BOARD=${{ matrix.board }} \
-            BRANCH=vendor \
-            RELEASE=trixie \
+            BRANCH="${{ steps.meta.outputs.branch }}" \
+            RELEASE="${{ steps.meta.outputs.release }}" \
             ENABLE_EXTENSIONS="${{ steps.meta.outputs.extensions }}" \
-            BUILD_MINIMAL=yes \
-            BUILD_DESKTOP=no \
+            BUILD_MINIMAL="${{ steps.meta.outputs.minimal }}" \
+            BUILD_DESKTOP="${{ steps.meta.outputs.desktop }}" \
             KERNEL_CONFIGURE=no \
             COMPRESS_OUTPUTIMAGE="sha,img" \
             SHARE_LOG=yes \

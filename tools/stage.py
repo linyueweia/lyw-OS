@@ -99,6 +99,17 @@ def stage_one(bid, dest, report):
             continue
         put(src, rel)
 
+    # 4d) 板级静态件：extras 钩子要装进镜像的文件（[extras].assets）。
+    #     钩子被内联进 csc，构建树里没有 boards/<id>/，所以按 userpatches/assets/<id>/
+    #     铺；不铺或漏声明，钩子会在 customize-image 阶段 exit_with_error ——
+    #     那种失败发生在整机构建末尾，90 分钟才看得见。
+    for rel in cfg.get("extras", {}).get("assets", []):
+        src = os.path.join(bdir, rel)
+        if not os.path.exists(src):
+            report.append(("missing", rel, "extras.assets 声明但文件不存在"))
+            continue
+        put(src, os.path.join("assets", bid, os.path.basename(rel)))
+
     # 5) 内核补丁：由 board.toml 的 kernel_patches 声明（不按目录通配 ——
     #    六板共用一棵树，铺错一块板的补丁会改掉别人的内核行为）
     for p in build.get("kernel_patches", []):
@@ -219,6 +230,17 @@ def verify(bid, dest, shared=False):
     for p in build.get("kernel_patches", []):
         chk(os.path.exists(os.path.join(dest, "patch", "kernel", kdir, p)),
             "内核补丁在树内", p)
+
+    # extras 钩子内联在 csc 里，它引用的静态件必须真被铺出来。判据从 csc 正文里
+    # 抓 ${USERPATCHES_PATH}/assets/<id>/<file>，与 [extras].assets 双向对上 ——
+    # 只查"声明了且文件在"会漏掉"钩子引用了但没声明"（那才是构建末尾才炸的形态）。
+    for rel in cfg.get("extras", {}).get("assets", []):
+        chk(os.path.exists(os.path.join(dest, "assets", bid, os.path.basename(rel))),
+            "extras.assets 已铺到 userpatches/assets/%s/" % bid, rel)
+    for m in re.finditer(r'\$\{?USERPATCHES_PATH\}?/assets/([^\s"\'`)]+)', txt):
+        ref = m.group(1).rstrip("/").replace("${BOARD}", bid).replace("$BOARD", bid)
+        chk(os.path.exists(os.path.join(dest, "assets", ref)),
+            "csc 引用的 assets 在树内", ref)
     return R
 
 
@@ -233,12 +255,13 @@ def selftest():
     kdir = build["kernel_patch_dir"]
     cases = []
 
-    def case(name, mutate):
+    def case(name, mutate, board=None):
+        b = board or bid
         d = tempfile.mkdtemp(prefix="stage-neg-")
         try:
-            stage_one(bid, d, [])
+            stage_one(b, d, [])
             mutate(d)
-            r = verify(bid, d)
+            r = verify(b, d)
             red = [x for x in r if not x[0]]
             cases.append((bool(red), name, red[0][1] + " | " + red[0][2][-60:] if red else "没报红"))
         finally:
@@ -270,6 +293,14 @@ def selftest():
     def wrong_ext(d):
         open(os.path.join(d, "extensions", "ghost.sh"), "w").write(":\n")
     case("铺了未声明的扩展", wrong_ext)
+
+    # ai-733 专属：extras 钩子要装进镜像的静态件（[extras].assets）。
+    # 漏铺的后果是 customize-image 阶段 exit_with_error —— 90 分钟构建末尾才炸，
+    # 所以必须在静态阶段就拦住。
+    def rm_asset(d):
+        for f in glob.glob(os.path.join(d, "assets", "ai-733", "*")):
+            os.remove(f)
+    case("删掉 extras 引用的 assets", rm_asset, board="ai-733")
 
     print("stage 负例自测")
     bad = 0

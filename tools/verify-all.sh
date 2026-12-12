@@ -104,11 +104,15 @@ echo
 echo "==== 2d) 构建树铺盘（DTS/补丁/扩展真的会被框架看到）===="
 # 合仓后最容易漏的一环：文件都在 boards/ 里，却没人铺到 armbian 的固定位置。
 # 后果是"整机构建成功、但用的是默认 DTB"——板级适配静默失效，没有任何报错。
-run "stage --selftest（6 负例必报红）" python3 tools/stage.py --selftest
+run "stage --selftest（7 负例必报红）" python3 tools/stage.py --selftest
 run "stage 六板布局（--all）"          python3 tools/stage.py --all --check
 for b in "${boards[@]}"; do
 	run "stage 单板隔离：$b" python3 tools/stage.py --board "$b" --check
 done
+# extras 钩子被内联进 csc 后，构建树里没有 boards/<id>/ 这一层 —— 钩子取板级
+# 静态件必须走 ${USERPATCHES_PATH}/assets/。铺错的话真构建要跑到 customize-image
+# 阶段才 exit_with_error（约 90 分钟末尾）。这里把钩子装到假 rootfs 实跑一遍。
+run "extras-sim（板级钩子在构建树里真能装成）" python3 tools/extras-sim.py
 
 echo
 echo "==== 2e) roceos 扩展实跑（假载荷装到假 rootfs，不构建）===="
@@ -171,6 +175,7 @@ for j in gate upstream dtb build; do
 done
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
 runs "CI 跑 link-audit（文档断链）"    "grep -q 'tools/link-audit.py' '$WF'"
+runs "CI 跑 extras-sim（板级钩子）"     "grep -q 'tools/extras-sim.py' '$WF'"
 runs "CI 跑镜像门禁自测"              "grep -q 'verify-image-gate-selftest.py' '$WF'"
 runs "CI 跑 gen --check"              "grep -q 'genboard.py --check' '$WF'"
 runs "CI dtb 用 dtc -@"               "grep -q 'dtc -@' '$WF'"
