@@ -316,8 +316,11 @@ jobs:
       - name: 安装构建依赖
         run: |
           sudo apt-get update -qq
+          # device-tree-compiler 提供 fdtget/dtc：镜像自证的「dtb 能读出 model」
+          # 一项靠它，缺了门禁只会打 info 跳过 —— 那等于少一道判据。
           sudo apt-get install -y -qq bc bison build-essential ccache curl flex gawk \
-            git libelf-dev libssl-dev python3 rsync unzip zstd qemu-user-static binfmt-support
+            git libelf-dev libssl-dev python3 rsync unzip zstd qemu-user-static \
+            binfmt-support device-tree-compiler
 
       - name: 下载 roceos 载荷（pin 唯一真源 + sha 双校验）
         run: |
@@ -356,10 +359,14 @@ jobs:
           # GATE_RKBIN_DIR：让门禁能比对「引导区里的 DDR blob 是否来自框架 rkbin」。
           # GATE_BUILD_TREE：让门禁能跑包集合对等（多出的包必须能回溯来源）。
           # 两个都不给时门禁只打 info（明确跳过），给了才真判 —— 不给假绿。
-          BOARD_ID="${{ matrix.board }}" \
+          # 变量必须在 sudo【之后】赋：前置赋值 + sudo -E 依赖 sudoers 的 env_keep，
+          # 一旦被 env_reset 抹掉，BOARD_ID 变空 → 门禁按设计 rc=2 拒跑，
+          # 看起来像"门禁坏了"，其实是变量没进去。sudo env 是显式的，不靠策略。
+          sudo env \
+            BOARD_ID="${{ matrix.board }}" \
             GATE_RKBIN_DIR="$PWD/build/cache/sources/rkbin-tools/rk35" \
             GATE_BUILD_TREE="$PWD/build" \
-            sudo -E bash tools/verify-image-gate.sh "$img"
+            bash tools/verify-image-gate.sh "$img"
 
       - name: 上传镜像
         uses: actions/upload-artifact@v4
