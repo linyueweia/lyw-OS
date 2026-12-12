@@ -74,6 +74,12 @@ def looks_like_span(s):
         return False
     if any(c in SKIP_CHARS for c in s):
         return False
+    # 省略号/占位符不是字面路径：`patch/kernel/...` 是「错布局」的反面示例，
+    # `boards/<id>/...` 是形状说明。判它们等于判文档里的举例。
+    # 另：Windows 会把结尾的 "..." 归一成空段（`patch/kernel/...` → `patch/kernel`），
+    # 于是同一处在本机绿、在 Linux runner 红 —— 判据不许依赖这种平台语义差。
+    if "..." in s or "…" in s:
+        return False
     if s.startswith(("/", "~")) or "://" in s or "@" in s:
         return False
     if s.startswith("."):          # ./ ../ 由 link-audit 按文档位置管
@@ -229,6 +235,17 @@ def selftest():
         if run(t):
             fails.append("仓级文档按板内相对写法列件被误判：%s" % run(t))
 
+        # 省略号/占位符不是字面路径：`patch/kernel/...` 是「错布局」的反面示例。
+        # 这条是 CI 红检出的：Windows 把结尾的 "..." 归一成空段（`patch/kernel/...` → `patch/kernel`，
+        # 存在）→ 本机绿；Linux 不归一 → 红。所以这里**直接测谓词**，不经过文件系统 ——
+        # 拿 os.path.exists 测这件事，在 Windows 上永远绿，等于自测自己也是平台依赖的。
+        if looks_like_span("patch/kernel/..."):
+            fails.append("省略号占位符被当字面路径（looks_like_span 必须拒）")
+        if looks_like_span("tools/…"):
+            fails.append("全角省略号占位符被当字面路径（looks_like_span 必须拒）")
+        if not looks_like_span("patch/kernel/real.patch"):
+            fails.append("正常路径被 looks_like_span 误拒")
+
         # 历史留档不判：LEGACY-README.md 是旧仓原文，路径必然指向旧布局
         mk(t, "boards/b1/LEGACY-README.md", "见 `tools/verify-image.sh` 与 `tpl/u-boot.bin`。\n")
         if run(t):
@@ -240,7 +257,7 @@ def selftest():
         print("✗ " + f, file=sys.stderr)
     if fails:
         return 1
-    print("✓ doc-path-lint 自测通过（正例 3 / 负例 1 / 不误判 1 / allowlist 2 / 留档豁免 1）")
+    print("✓ doc-path-lint 自测通过（正例 3 / 负例 1 / 不误判 1 / allowlist 2 / 留档豁免 1 / 省略号谓词 3）")
     return 0
 
 
