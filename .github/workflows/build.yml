@@ -340,9 +340,11 @@ jobs:
           [ -n "$img" ] || { echo "::error::没有产出 .img"; exit 1; }
           ls -lh "$img"
           # GATE_RKBIN_DIR：让门禁能比对「引导区里的 DDR blob 是否来自框架 rkbin」。
-          # 不给这个变量门禁只打 info（明确跳过），给了才真判 —— 不给假绿。
+          # GATE_BUILD_TREE：让门禁能跑包集合对等（多出的包必须能回溯来源）。
+          # 两个都不给时门禁只打 info（明确跳过），给了才真判 —— 不给假绿。
           BOARD_ID="${{ matrix.board }}" \
             GATE_RKBIN_DIR="$PWD/build/cache/sources/rkbin-tools/rk35" \
+            GATE_BUILD_TREE="$PWD/build" \
             sudo -E bash tools/verify-image-gate.sh "$img"
 
       - name: 上传镜像

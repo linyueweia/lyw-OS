@@ -64,11 +64,12 @@ print(
     b.get("networking_stack", "-"),
     ",".join(b.get("extensions", [])) or "-",
     w.get("board", {}).get("soc", "-"),
+    b.get("release", "-"),
 )
 PY
 )
 read -r FDT_REL ETH_ORDER ADMIN_IP ADMIN_IF ADMIN_MASK DEFAULT_IF BLACKLIST ROCEOS_EN \
-	MINIMAL NETSTACK EXTS SOC <<<"$CONTRACT"
+	MINIMAL NETSTACK EXTS SOC RELEASE <<<"$CONTRACT"
 [[ "$FDT_REL" == "-" ]] && { echo "  ❌ board.toml 缺 [build].boot_fdt_file"; exit 2; }
 
 FAIL=0
@@ -520,6 +521,33 @@ if [[ -e "$M2/etc/systemd/system/multi-user.target.wants/smartmontools.service" 
 	bad "smartmontools.service 被启用（eMMC 不支持 SMART ⇒ systemctl --failed 长期挂红）"
 else
 	ok "smartmontools 未启用（包在、不启用）"
+fi
+
+# ⑪f 包集合对等（可选：给了 GATE_BUILD_TREE 才判）
+# 比「镜像名含 _minimal」精确：不只判文件名，而是把镜像里**每一个多出来的包**
+# 逐一回溯来源（框架 rootfs 清单 / 扩展 add_packages_to_image / 依赖闭包 /
+# apt auto-installed），任何无来源的都判红。判据实现在 packages-parity-check.py，
+# 它自己的 --selftest 由 verify-all 每轮跑。
+# 必须传 --extension：不传就会把扩展带入的包（git/unzip/smartmontools…）当成多余。
+if [[ -n "${GATE_BUILD_TREE:-}" && -d "${GATE_BUILD_TREE}" ]] \
+	&& [[ -f "$(dirname "$0")/packages-parity-check.py" ]]; then
+	_ext_args=()
+	for _ef in "${GATE_BUILD_TREE}"/extensions/*.sh \
+		"${GATE_BUILD_TREE}"/userpatches/extensions/*.sh; do
+		[[ -f "$_ef" ]] && _ext_args+=(--extension "$_ef")
+	done
+	_plog="${TMPDIR:-/tmp}/pkg-parity.$$.log"
+	if python3 "$(dirname "$0")/packages-parity-check.py" \
+		--root "$M2" --build-tree "$GATE_BUILD_TREE" --release "$RELEASE" \
+		--arch arm64 ${_ext_args[@]+"${_ext_args[@]}"} >"$_plog" 2>&1; then
+		ok "包集合与官方 minimal 口径对等（多出的包都有合法来源）"
+	else
+		bad "包集合与官方 minimal 口径不一致（多出的包无任何合法来源）"
+		grep -E '❌|✗|违规' "$_plog" 2>/dev/null | head -12 | sed 's/^/      /'
+	fi
+	rm -f "$_plog"
+else
+	info "未给 GATE_BUILD_TREE，跳过包集合对等检查（判据自身的 selftest 仍由 verify-all 跑）"
 fi
 
 echo
