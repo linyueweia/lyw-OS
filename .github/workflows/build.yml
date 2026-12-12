@@ -66,7 +66,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # fetch-depth: 0 不是「顺手拉全历史」，而是 push 分片的硬前提：
+      # 默认深度 1 时 `git diff $GITHUB_BEFORE $GITHUB_SHA` 拿不到前一个 commit，
+      # 必然 exit 128 → 策划器拿不到改动清单 → count=0 → 六块板静默跳过而 run 报绿。
+      # tools/workflow-plan-lint.py 会检查这一行，删了即红。
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Python 版本（contract-gate 需要 tomllib / 3.11+）
         run: python3 -V

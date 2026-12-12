@@ -153,6 +153,9 @@ git add -A && git commit
 - `push` 只跑**改动涉及**的板（只改了 `boards/lyt-t68m/` → 只跑 T68M）；只有改
   `common/` / `tools/` / `templates/` / `.github/` 这些**共用层**才全量 —— 共用层出问题
   是六块板一起出问题，漏跑等于放过；
+- `gate` 的 checkout 固定 `fetch-depth: 0`：分片靠 `git diff $GITHUB_BEFORE $GITHUB_SHA`，
+  浅克隆下这条命令必然 128，策划器就会把「不知道改了什么」当成「只改了文档」→ 0 块板 →
+  整发 run 40 秒绿、什么都没验（详见 `docs/pitfalls/06-CI与门禁.md` §06.7）；
 - 手动触发 `board=` 支持 `all`｜单块 `ai-733`｜多块 `ai-733,dc-a588`，**默认不再是"点了就跑六块"**；
 - **并发组按板**（`image-<board>` / `dtb-<board>`）：单板 dispatch 不会被另一块板的 run
   堵住，也不会像 workflow 级并发那样把排队中的单板 run 顶掉；

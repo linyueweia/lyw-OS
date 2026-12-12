@@ -157,9 +157,48 @@ def has_board_matrix(doc: dict) -> bool:
     return False
 
 
+def check_checkout_depth(doc: dict) -> list[str]:
+    """gate 作业的 checkout 必须 fetch-depth: 0 —— push 分片的硬前提。
+
+    2026-12 真事：checkout 默认深度 1，`git diff $GITHUB_BEFORE $GITHUB_SHA` 拿不到
+    前一个 commit，必然 exit 128。策划器于是拿不到改动清单、count=0，六块板的 DTB 与
+    整机构建全部 skipped，而 run 结论是 success —— 连着三发 push 都是这么绿的。
+
+    这不是「拉全历史有点慢」的性能问题，而是**分片能不能工作**的正确性问题：
+    删掉这一行不会让任何东西报错，只会让 CI 安静地什么都不做。
+    """
+    gate = (doc.get("jobs") or {}).get("gate") or {}
+    steps = gate.get("steps") or []
+    if not steps:
+        return []                    # 夹具里的 gate 是空壳，不适用
+    # 只有「gate 里把策划器当策划器跑」的工作流才吃这条判据：每板工作流的板是写死的，
+    # 不需要 git diff；它 gate 里只跑 `plan-boards.py --selftest`（自测），别误伤。
+    def _plans(steps) -> bool:
+        for st in steps:
+            for line in str(st.get("run") or "").splitlines():
+                line = line.strip()
+                if line.startswith("#"):
+                    continue
+                if "plan-boards.py" in line and "--selftest" not in line:
+                    return True
+        return False
+
+    if not _plans(steps):
+        return []
+    for st in steps:
+        if not str(st.get("uses") or "").startswith("actions/checkout"):
+            continue
+        depth = str((st.get("with") or {}).get("fetch-depth", ""))
+        if depth != "0":
+            return [f"gate 的 checkout 没有 fetch-depth: 0（现值 {depth or '默认 1'}）"
+                    f" —— 浅克隆下 git diff 必然失败，push 分片会静默变成 count=0"]
+        return []
+    return ["gate 作业里没有 checkout 步骤 —— 策划器根本算不出改动分片"]
+
+
 def lint(doc: dict) -> list[str]:
     jobs = doc.get("jobs") or {}
-    fails: list[str] = []
+    fails: list[str] = list(check_checkout_depth(doc))
     events, tasks, counts = dims(doc)
 
     # workflow 级 concurrency = 整个 run 串行，且 GitHub 只保留一个 pending run：
@@ -339,6 +378,25 @@ jobs:
 """)
     if lint(single):
         fails.append("单板工作流（无 count / 无 board 输入）被误判：" + "; ".join(lint(single)[:2]))
+
+    # 第五负例：gate 的 checkout 少了 fetch-depth: 0（浅克隆 → 分片静默变 0 板）。
+    # 正例必须先确认不假红，否则这条判据只是噪声。
+    shallow = yaml.safe_load(SELFTEST_FIXED)
+    shallow["jobs"]["gate"] = {"steps": [{"uses": "actions/checkout@v4"},
+                                         {"run": "python3 tools/plan-boards.py"}]}
+    if not any("fetch-depth" in f for f in lint(shallow)):
+        fails.append("负例（checkout 默认深度 → 分片静默 0 板）没被抓到")
+    deep = yaml.safe_load(SELFTEST_FIXED)
+    deep["jobs"]["gate"] = {"steps": [{"uses": "actions/checkout@v4",
+                                       "with": {"fetch-depth": 0}},
+                                      {"run": "python3 tools/plan-boards.py"}]}
+    if any("fetch-depth" in f for f in lint(deep)):
+        fails.append("正例（fetch-depth: 0）被误判为缺深度")
+    # 反向：不跑策划器的工作流（板写死）不该被要求拉全历史
+    hardcoded = yaml.safe_load(SELFTEST_FIXED)
+    hardcoded["jobs"]["gate"] = {"steps": [{"uses": "actions/checkout@v4"}]}
+    if any("fetch-depth" in f for f in lint(hardcoded)):
+        fails.append("不跑策划器的工作流被误判为缺 fetch-depth")
     # 第五负例：单板工作流把 !cancelled() 去掉 → dtb 一 skip，build 就被连带假绿
     single_bad = yaml.safe_load("""\
 on:

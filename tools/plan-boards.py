@@ -9,6 +9,8 @@
   * push                                 → 只看本次改动涉及的 boards/<id>/
                                            （common/ tools/ templates/ .github/ 改动 = 全部板，
                                             因为这些是六板共用层，漏跑等于放过共享层回归）
+                                           **拿不到改动清单（浅克隆/首推）= 全部板**：
+                                            未知绝不能被当成「改动为空」
   * schedule / 其它                       → 全部板
 
 「加了板但没被跑」是本文件负责防的头号静默失效：boards/ 下只要有目录不带
@@ -80,21 +82,34 @@ def select_push(changed: list[str], boards: list[str]) -> list[str]:
     return sorted(hit)
 
 
-def changed_paths() -> list[str]:
-    """本次改动的文件列表。PLAN_CHANGED_PATHS 是测试钩子（真实场景走 git diff）。"""
+def changed_paths() -> list[str] | None:
+    """本次改动的文件列表；**None = 拿不到 diff**（调用方必须按全量处理）。
+
+    这里的 None 与 [] 的区别是整套分片的生死线，2026-12 真事：
+      checkout 默认 fetch-depth=1，前一个 commit 不在克隆里，`git diff before sha`
+      必然 exit 128。旧代码在异常分支里 print 了一句「按全量处理」，却 `return []`，
+      于是 select_push([]) = []（看着像「只改了文档」），count=0，六块板的 DTB 与
+      整机构建全被跳过，而 run 结论是 success —— 三发 push 全是这么绿的。
+
+    教训：**「拿不到信息」和「信息为空」是两件事**，绝不能用同一个返回值表示。
+    拿不到 → None → 全量；真的改动了文档 → [] → 一块不跑。
+    """
     fake = os.environ.get("PLAN_CHANGED_PATHS")
     if fake is not None:
         return [x.strip() for x in fake.replace(",", "\n").splitlines() if x.strip()]
+    if os.environ.get("PLAN_DIFF_FAIL"):
+        return None                     # 测试钩子：模拟 git diff 失败
     before = os.environ.get("GITHUB_BEFORE", "")
     sha = os.environ.get("GITHUB_SHA", "HEAD")
     if not before or set(before) == {"0"}:
-        return []                       # 新分支/首推：调用方按全量处理
+        return None                     # 新分支/首推：没有 diff 起点
     try:
         out = subprocess.run(["git", "diff", "--name-only", before, sha],
                              cwd=ROOT, capture_output=True, text=True, check=True).stdout
     except Exception as e:
-        print(f"::warning::git diff 失败（{e}），按全量处理", file=sys.stderr)
-        return []
+        print(f"::warning::git diff 失败（{e}）—— 拿不到改动清单，本次按全量处理"
+              f"（若此处长期出现，说明 checkout 少了 fetch-depth: 0）", file=sys.stderr)
+        return None
     return [l.strip() for l in out.splitlines() if l.strip()]
 
 
@@ -112,11 +127,12 @@ def plan(event: str, want: str, boards: list[str]) -> list[str]:
     if event == "workflow_dispatch":
         return parse_want(want, boards)
     if event == "push":
-        before_ok = os.environ.get("PLAN_CHANGED_PATHS") is not None or (
-            os.environ.get("GITHUB_BEFORE") and set(os.environ["GITHUB_BEFORE"]) != {"0"})
-        if not before_ok:
-            return list(boards)          # 拿不到 diff 起点：宁愿全量，不能漏板
-        return select_push(changed_paths(), boards)
+        ch = changed_paths()
+        if ch is None:
+            print("::notice::拿不到本次改动清单（checkout 浅克隆或首推）→ 按全量构建，"
+                  "宁可多烧 runner 也不许漏板")
+            return list(boards)
+        return select_push(ch, boards)
     return list(boards)
 
 
@@ -174,6 +190,40 @@ def selftest() -> int:
         lambda: select_push(["tools/stage.py"], boards), boards)
     chk("push 只改文档 → 一块都不跑",
         lambda: select_push(["README.md", "docs/pitfalls/06-CI与门禁.md"], boards), [])
+
+    # ── 2026-12 真事：checkout 默认 fetch-depth=1 → git diff 必然 128 ─────────
+    # 旧实现异常分支 `return []`，于是「拿不到改动清单」被当成「只改了文档」，
+    # count=0，六块板全跳过，run 却报 success。这一组用例就是钉死这个区别。
+    def with_env(**kv):
+        old = {k: os.environ.get(k) for k in kv}
+        for k, v in kv.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        return old
+
+    def restore(old):
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    saved = with_env(PLAN_CHANGED_PATHS=None, PLAN_DIFF_FAIL="1",
+                     GITHUB_BEFORE="deadbeef", GITHUB_SHA="HEAD")
+    try:
+        chk("push 拿不到 diff（浅克隆 / git diff 失败）→ 必须全量，绝不能 0 板",
+            lambda: plan("push", "all", boards), boards)
+    finally:
+        restore(saved)
+
+    saved = with_env(PLAN_CHANGED_PATHS="boards/ai-733/board.toml", PLAN_DIFF_FAIL=None)
+    try:
+        chk("push 有真实改动清单 → 仍按分片（不被全量兜底污染）",
+            lambda: plan("push", "all", boards), ["ai-733"])
+    finally:
+        restore(saved)
 
     # 静默漏板：boards/ 下有目录没 board.toml
     import tempfile
