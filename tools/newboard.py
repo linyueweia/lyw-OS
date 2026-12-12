@@ -111,7 +111,55 @@ def scaffold(root: str, bid: str, donor: str, name: str | None = None) -> str:
         # 给了 --name 就先按它落，真值等取证后再校准。
         t = re.sub(r'^model\s*=.*$', f'model = "{name}"', t, count=1, flags=re.M)
     open(tp, "w", encoding="utf-8", newline="\n").write(t)
+
+    # 4) docs/README.md 与 truth/README.md 的**骨架**（不是母板原文）
+    #    以前这两件不生成，于是新板天生缺「板级入口」与「取证说明」——
+    #    实测本仓 6 块板里有 4 块至今没有 docs/README.md，正是这么来的。
+    #    这里只给空壳 + TODO：framework-lint ③ 会因为它缺四事实而红，
+    #    红到人把事实填进去为止（空壳不算入口，别让它静默过关）。
+    os.makedirs(os.path.join(dst, "docs"), exist_ok=True)
+    os.makedirs(os.path.join(dst, "truth"), exist_ok=True)
+    _write_if_absent(os.path.join(dst, "docs", "README.md"),
+                     "# {nm}（`{bid}`）· iNextOS 板级入口\n\n"
+                     "> TODO 这篇没写完之前，`python3 tools/framework-lint.py` 会一直红。\n\n"
+                     "| 项 | 值 |\n|---|---|\n"
+                     "| 板 id | `{bid}` |\n"
+                     "| SoC | TODO（rk3568 / rk3588） |\n"
+                     "| 板级设备树 | `dts/` 下的本板 DTS |\n"
+                     "| 编出的 DTB | TODO（`[build].boot_fdt_file` 的 basename） |\n"
+                     "| 内核 | vendor 6.1（`rk35xx-vendor-6.1`） |\n"
+                     "| 取证基线 | TODO（有：kind + 三件；没有：写「未取证」） |\n"
+                     "| 网口 | TODO（顺序 + 角色 + 管理口） |\n"
+                     "| 无线 | TODO（有/无都要写） |\n\n"
+                     "## 本板特有件（换了别的板就不存在）\n\n"
+                     "TODO：真正让这块板成立的那几件（关机帧 / 独占补丁 / 固件软链 / 灯…）。\n\n"
+                     "## 目录索引\n\n"
+                     "TODO：dts / extensions / extras / truth / docs 各自是什么。\n\n"
+                     "## 验收判据（实机）\n\n"
+                     "TODO：串口到 multi-user.target / 口序 / 打流 / 无线 / 电源行为。\n"
+                     .format(nm=name or bid, bid=bid))
+    _write_if_absent(os.path.join(dst, "truth", "README.md"),
+                     "# truth/ —— 本板取证状态\n\n"
+                     "`[truth].kind = \"none\"`（脚手架默认值，必须改成事实）\n\n"
+                     "## 为什么现在没有\n\n"
+                     "TODO：三种来路（厂方 BSP / 出厂固件提取 / 实机 `/proc/device-tree`）\n"
+                     "各自为什么没走通。没有就诚实写没有 —— 假装有比没有更糟。\n\n"
+                     "## 怎么补\n\n"
+                     "```bash\n"
+                     "# 在目标板上\n"
+                     "dtc -I fs -O dts /proc/device-tree > rk-{bid}-truth.dts\n"
+                     "dtc -I dts -O dtb rk-{bid}-truth.dts -o rk-{bid}-truth.dtb\n"
+                     "sha256sum rk-{bid}-truth.dtb > SHA256SUMS\n```\n\n"
+                     "放进本目录，改 `board.toml` 的 `[truth]`，`[gates].audit` 才能从 `none` 升上去。\n"
+                     .format(bid=bid))
     return dst
+
+
+def _write_if_absent(path: str, body: str) -> None:
+    """只补缺，不覆盖：重复 scaffold 到已有目录时不许把人写的说明冲掉。"""
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w", encoding="utf-8", newline="\n").write(body)
 
 
 def genboard(root: str) -> int:
@@ -147,15 +195,21 @@ def main() -> int:
     rc, out = gate_one(ROOT, bid)
     print(out.strip())
     print(f"""
-下一步（做完这些，push 上去 CI 就会自动带上 boards/{bid}/）：
-  1. boards/{bid}/dts/ 里放本板真实 DTS/DTSI（别留母板内容）；
-  2. 改 [network].order / admin_ip / admin_interface 为本板实测值；
-  3. 取到本板 DTB/DTS 后填回 [truth]（kind / dtb / dts / sha256sums），
-     并在 boards/{bid}/truth/SHA256SUMS 里落 hash；
-  4. 写 boards/{bid}/ 之外的判据：tools/board/{bid}-parity-check.py（带 --selftest），
-     填回 [gates].parity 与 [gates].audit；
-  5. 反复跑：python3 tools/contract-gate.py {bid} → 直到 0 条红。
-     现在还剩 {out.count('✗')} 条红，就是上面这些待办。
+下一步就是 docs/框架标准.md §4 的七步（第 1 步已完成）：
+  2. 填事实表 boards/{bid}/board.toml —— 对着 templates/board.toml.tmpl 逐项改实测值
+     （model / soc / bootconfig / order / wireless / kernel_patches 一个都不能继承母板）；
+  3. 放 DTS：boards/{bid}/dts/ 换成本板真实 DTS，文件头写清来源与重写原因；
+  4. 定取证：boards/{bid}/truth/ 放件并生成 SHA256SUMS，改 [truth] 的 kind/dtb/dts；
+     没有就保持 kind="none"，把 truth/README.md 的 TODO 写成"为什么没有、怎么补"；
+  5. 写判据：tools/boards/{bid}-parity-check.py（必须带可跑的 --selftest）；
+  6. 写入口：boards/{bid}/docs/README.md 的四事实（板 id / SoC / DTB / 取证状态）；
+  7. 四条判据全绿：
+       python3 tools/contract-gate.py {bid}    # 反复跑到 0 条红
+       python3 tools/framework-lint.py         # 骨架八条
+       python3 tools/doc-path-lint.py          # 文档点名的件真在
+       python3 tools/genboard.py --check       # 生成物没漂
+       bash tools/verify-all.sh                # 全仓
+现在还剩 {out.count('✗')} 条红，就是上面这些待办。
 """)
     return 0
 
@@ -184,7 +238,13 @@ def selftest() -> int:
             ("生成 board.toml", os.path.isfile(os.path.join(dst, "board.toml"))),
             ("id 已换成新板", 'id = "zz-new"' in open(os.path.join(dst, "board.toml"),
                                                      encoding="utf-8").read()),
-            ("不继承母板 truth/", not os.path.exists(os.path.join(dst, "truth"))),
+            # 「不继承」= 不继承**取证件**，不是「不建目录」：目录与 README 必须有
+            # （否则新板天生缺板级入口与取证说明 —— 本仓 4/6 块板就是这么缺的），
+            # 但 truth/ 里一件母板的 DTB/DTS 都不许带过来。
+            ("不继承母板取证件", not [f for f in os.listdir(os.path.join(dst, "truth"))
+                                      if not f.endswith(".md")]),
+            ("truth/README.md 已生成", os.path.isfile(os.path.join(dst, "truth", "README.md"))),
+            ("docs/README.md 已生成", os.path.isfile(os.path.join(dst, "docs", "README.md"))),
             ("名字按 --name 落盘", 'name = "ZZ New Board"' in open(os.path.join(dst, "board.toml"),
                                                                encoding="utf-8").read()),
         ]

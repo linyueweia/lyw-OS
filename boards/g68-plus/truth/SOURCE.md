@@ -8,7 +8,7 @@
 | 文件 | 来源 | 角色 | 可信度 |
 |---|---|---|---|
 | `rk3568-nsy-g68-plus.dts.vendor-mainline-6.6` | `zhoufuli/immortalwrt-rk356x@main`，路径 `target/linux/rockchip/files/arch/arm64/boot/dts/rockchip/rk3568-nsy-g68-plus.dts`，SHA256 见 SHA256SUMS | **硬件事实**（引脚/供电/接口/时序） | 原厂型号 `model="NSY-G68 AX3000 Router"`, `compatible="nsy,g68-plus", "rockchip,rk3568"` —— 板型对；但内核是**主线 6.6**（ImmortalWrt），属另一系统 |
-| `rk3568-roc-k40pro.dtsi.inextos-vendor-6.1` | `jjm2473/armbian-easepi@easepi-v26.02`，路径 `patch/kernel/rk35xx-vendor-6.1/dt/rk3568-roc-k40pro.dtsi` | **DTS 骨架真值**（同内核树官方完整基线：VPU/RGA/IEP/JPEG/NPU/mpp_srv/PCIe bifurcation 全在这里） | 同是 rk35xx-vendor 6.1 树，写法可直接继承 |
+| `rk3568-roc-k40pro.dtsi.inextos-vendor-6.1` | `jjm2473/armbian-easepi@easepi-v26.02`，路径 `jjm2473/armbian-easepi:patch/kernel/rk35xx-vendor-6.1/dt/rk3568-roc-k40pro.dtsi` | **DTS 骨架真值**（同内核树官方完整基线：VPU/RGA/IEP/JPEG/NPU/mpp_srv/PCIe bifurcation 全在这里） | 同是 rk35xx-vendor 6.1 树，写法可直接继承 |
 | `rk3568-roc-k40pro.dts.inextos-vendor-6.1` | 同上目录的 `.dts` 子件 | 板级子件写法参考（model/compatible + WiFi + PCIe 网卡声明） | 同树官方件 |
 
 ## 为什么这样分（不能跨内核抄）

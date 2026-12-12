@@ -114,6 +114,15 @@ jobs:
       - name: 文档相对链接（合仓后 ../tools ../.github 会静默失效）
         run: python3 tools/link-audit.py
 
+      # link-audit 只管 ./ ../ 这类相对写法。文档里"仓根相对"的行内代码路径是另一类，
+      # 飞牛仓当初一次就查出 60+ 处指空（`tools/x.sh` 早改了名、文档还在指）。
+      - name: 文档点名件在位 + 标准板骨架（八条，六板一致）
+        run: |
+          python3 tools/doc-path-lint.py --selftest
+          python3 tools/doc-path-lint.py
+          python3 tools/framework-lint.py --selftest
+          python3 tools/framework-lint.py
+
       # 布局一改，凡是读了某个路径的东西都是消费者 —— 包括只为打印的那一行。
       # 2026-12 就是这样挂的：stage.py 改到 userpatches/kernel/<dir>，workflow 里
       # 一行 find userpatches/patch 让六块板在 9 秒内全部失败。真铺一棵树再核对。

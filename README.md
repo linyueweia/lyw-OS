@@ -185,26 +185,58 @@ git add -A && git commit
 2. **三个校验件齐全**（`.img.xz.sha` 必带，`.img.sha` 留档用于排障）；
 3. 压缩后 **≥500MiB** —— 小于它说明框架没铺全（空流程也能吐个 `.img`）。
 
-### 5.1 新增一块板：加配置就能进 CI
+### 5.1 新增一块板：照骨架填（七步）
+
+完整字段表与每一步的"为什么"见 **[`docs/框架标准.md`](docs/框架标准.md)**；逐字段说明
+见 [`templates/board.toml.tmpl`](templates/board.toml.tmpl)。骨架是固定的：
+
+```
+boards/<id>/
+├── board.toml            唯一事实源
+├── dts/                  板级设备树
+├── config/boards/        生成物（genboard 出，禁止手改）
+├── extensions/           扩展薄壳（逻辑在 common/*.inc）
+├── docs/README.md        板级入口（板 id / SoC / DTB / 取证状态 四事实必须写）
+├── truth/                取证基线 + README.md（没有基线也要有，写"为什么没有"）
+└── LEGACY-README.md      迁移前旧仓原文（删库后唯一追溯）
+```
+
+七步：
+
+```bash
+# 1) 起骨架（目录 + 生成物 + 门禁 TODO；不继承母板的取证与说明）
+python3 tools/newboard.py <新板id> --from dc-a588 --name "厂商 型号"
+
+# 2) 填事实表（对着 templates/board.toml.tmpl 逐项改实测值，硬件事实一个都不许继承）
+# 3) 放 DTS 到 boards/<id>/dts/，文件头写清来源与重写原因
+# 4) 定取证：truth/ 放件 + SHA256SUMS，或保持 kind="none" 并在 truth/README.md 写清原因
+# 5) 写判据 tools/boards/<id>-parity-check.py（必须能跑 --selftest，负例真会红）
+# 6) 写入口 boards/<id>/docs/README.md（四事实 + 本板特有件 + 验收判据）
+
+# 7) 四条判据全绿
+python3 tools/contract-gate.py <新板id>   # 反复跑到 0 条红，它会逐条说还差什么
+python3 tools/framework-lint.py           # 骨架八条，六板一致
+python3 tools/doc-path-lint.py            # 文档点名的仓内件真在
+python3 tools/genboard.py --check         # 生成物没漂
+bash tools/verify-all.sh                  # 全仓
+```
 
 不需要改 workflow、不需要改脚本 —— 策划器按 `boards/*/board.toml` 发现板，
 `dtb`/`build` 的 matrix 由它驱动；`genboard.py` 还会顺带生成
-`.github/workflows/board-<id>.yml`，侧栏里立刻多一个能点的板名。
-一条命令起骨架：
+`.github/workflows/board-<id>.yml`，Actions 侧栏里立刻多一个能点的板名。
 
-```bash
-python3 tools/newboard.py <新板id> --from dc-a588 --name "厂商 型号"
-python3 tools/contract-gate.py <新板id>     # 反复跑到 0 条红，它会逐条说还差什么
-```
-
-脚手架**故意不继承母板的东西**：`truth/`（取证基线）、`config/`、`extensions/`（生成物）、
-`docs/` 一律不拷 —— 继承别人的取证就是两块板共用一份证据，是最危险的假绿。
-新板的 `truth.kind` 先落 `none`、`gates.parity` 先留空，门禁会红着催你补齐，
+脚手架**故意不继承母板的取证件与生成物**：`truth/`、`config/`、`extensions/` 不拷
+—— 继承别人的取证就是两块板共用一份证据，是最危险的假绿；`docs/` 也不拷（别人的
+说明不是你的说明），但**会生成空壳**，`framework-lint` 会因为它缺四事实一直红。
+新板的 `truth.kind` 先落 `none`、`gates.parity` 先留空，门禁红着催你补齐，
 而不像"复制粘贴一块板"那样**全绿但全是母板的伪影**。
 
 这条链本身有自证：`tools/newboard.py --selftest` 在临时仓里真造一块板，断言
-「生成物出现 → 契约门禁认这块板 → 策划器把它纳入 CI」。另有一道克隆判据：
-两块板的 `[board].model` 逐字相同 → 直接红（复制母板只改 id 会被当场抓住）。
+「生成物出现 → 契约门禁认这块板 → 策划器把它纳入 CI」。另有两道克隆判据：
+两块板的 `[board].model` 逐字相同 → 直接红；`truth/` 里出现别的板 id 的件 → 直接红。
+
+**「全绿」不等于「实机能起」**：本仓唯一的实机判据是插卡烧录后串口到
+`Reached target multi-user.target`；DTB 判据绿只证明语义自洽。
 
 ## 六、迁移进度（诚实标注）
 
@@ -215,6 +247,7 @@ python3 tools/contract-gate.py <新板id>     # 反复跑到 0 条红，它会�
 | B3 | roceos 扩展 6 份收敛为「公共实现 + 薄壳」 | ✅ 完成（`common/roceos-standard.inc`） |
 | B4 | 管理地址守护（每 20s 补 192.168.100.1，跟随桥）收敛为公共逻辑 | ✅ 完成（`std_admin_ip_watchdog`） |
 | B5 | 构建树铺盘通道（DTS / 内核补丁 / 扩展 / overlay 真的进框架目录） | ✅ 完成（`tools/stage.py`，6 负例自测） |
+| B6 | **框架层固化**：骨架八条判据 + 文档路径判据 + 字段表模板 + 七步流程 + 六板矩阵 | ✅ 完成（`tools/framework-lint.py` / `tools/doc-path-lint.py` / `docs/框架标准.md`） |
 
 **行为等价性不靠实机证明**：B4 的搬迁用 `tools/hooks-sim.py` 在假 SDCARD 上把公共钩子
 真跑一遍（6 板 × 8 项：四文件内容、守护脚本接线、`sh -n`、wants 链接、驱动黑名单、

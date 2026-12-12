@@ -75,6 +75,17 @@ run "import-smoke（全部脚本可加载）" python3 tools/import-smoke.py
 # 合仓后每个板目录多了一层（boards/<id>/），文档里 ../tools/ ../.github 这类
 # 相对引用会静默指向不存在的路径 —— 机械扫一遍，不靠人看。
 run "文档相对链接（无断链）" python3 tools/link-audit.py
+# link-audit 只管 ./ ../ 这类**相对**写法；文档里"仓根相对"的行内代码路径
+# （`tools/verify-image.sh`、`patch/kernel/.../dt/`）是另一类，当年在飞牛仓
+# 一次就暴露 60+ 处指空。两条判据各管一半，别指望一条覆盖另一条。
+run "文档点名件在位（仓根相对路径）" python3 tools/doc-path-lint.py
+run "文档点名件自测（负例不响 = 判据没在干活）" python3 tools/doc-path-lint.py --selftest
+
+# 本仓的目的是「加一块板 = 照骨架填」，所以必须有一条判据判「每块板长得是不是同一副
+# 样子」：目录五件套 / 四份说明件 / 文档四事实 / 五个必表态键 / 取证自洽 /
+# 不继承别人取证 / 判据真能自测。contract-gate 判字段取值，这条判骨架形态，不重叠。
+run "标准板骨架（八条，六板一致）" python3 tools/framework-lint.py
+run "标准板骨架自测（负例不响 = 判据没在干活）" python3 tools/framework-lint.py --selftest
 
 # 2026-12 真事：dispatch task=build 时 dtb 被自己的 if 跳过，下游 6 个整机构建
 # 被连带 skipped，run 却报 success —— 流水线什么都没干而结论是绿。按 GHA 真实
@@ -203,9 +214,12 @@ runs "CI 整机构建前先 stage 铺树"      "grep -q 'tools/stage.py' '$WF'"
 runs "CI 传 ENABLE_EXTENSIONS（不串板）" "grep -q 'ENABLE_EXTENSIONS' '$WF'"
 runs "CI 编译后跑镜像自证"             "grep -q 'verify-image-gate.sh' '$WF'"
 runs "CI 有发布环节（gh release create）" "grep -q 'gh release create' '$WF'"
-runs "CI 发布前先压 xz + 双 sha"        "grep -q 'xz -T0' '$WF' && grep -q 'img.xz.sha' '$WF'"
+runs "CI 发布前先压 xz + 双 sha"        "grep -q 'xz -T0' '$WF' && grep -q '\.xz\.sha' '$WF'"
+# 注意下面这条的引号层级：外层是双引号，写 \"\$f\" 会被外层**先展开成空串**，
+# 于是判据变成 `grep -q 'gh release create' ""`，任何仓都必然红 ——
+# 「判据永远红」和「判据永远绿」一样坏，都会训练人忽略它。用单引号，让 $f 活到内层。
 runs "每板工作流也带发布（不是只有 build.yml 有）" \
-	"for f in .github/workflows/board-*.yml; do grep -q 'gh release create' \"$f\" || exit 1; done"
+	'for f in .github/workflows/board-*.yml; do grep -q "gh release create" "$f" || exit 1; done'
 runs "CI matrix 按板展开"             "grep -q 'matrix:' '$WF' && grep -q 'fromJSON' '$WF'"
 runs "CI plan 传 GITHUB_BEFORE（push 只构改动板）" "grep -q 'GITHUB_BEFORE' '$WF'"
 runs "无任何 actions/cache（worktree 指针会悬空）" "! grep -q 'actions/cache' '$WF'"

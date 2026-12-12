@@ -1,0 +1,141 @@
+# ============================================================================
+# templates/board.toml.tmpl —— 板级事实表的**字段表**（每行都在教你填什么）
+#
+# 这不是"复制过去就能用"的样板：下面所有取值都是 dc-a588（规范蓝本）的示例值，
+# 照抄到新板 = 克隆一块别人的板（contract-gate 的「克隆板」判据会因为 model 逐字相同
+# 直接红出来，但那只是最后一道网）。
+#
+# 正确用法（七步里的第 2~3 步）：
+#   1) python3 tools/newboard.py <新板id> --from <母板> --name "厂商 型号"
+#      —— 起骨架（目录 + 生成物 + 门禁 TODO），**不继承**母板的 truth/；
+#   2) 打开生成的 boards/<新板id>/board.toml，对着**本文件的字段表**逐项改成实测值；
+#   3) python3 tools/contract-gate.py <新板id>，反复跑到 0 条红。
+#
+# 为什么先克隆再改、而不是直接复制本文件：
+#   dts/ 与 extras/ 的文件**形状**（include 链、钩子被 csc 内联后的取件路径）
+#   只在真板里才正确；凭空写一份空的会编不出来，且错误信息指向编译而不是指向"你没填"。
+#   但**硬件事实一个都不能继承** —— 那些是"这台机器到底是谁"。
+# ============================================================================
+
+# 事实表版本。结构变更才加，填错不会有人替你发现。
+schema = 1
+
+# ────────────────────────────────────────────────────────────────────────────
+# [board] 这台机器是谁 —— 唯一人读标识。六块板之间这三项**不允许有任何相同**。
+# ────────────────────────────────────────────────────────────────────────────
+[board]
+id = "new-board"                       # 必须 == 目录名（小写字母/数字/连字符）
+name = "厂商 型号"                      # 人读名，用于工作流标题与 Release notes
+vendor = "vendor"                      # 厂商/品牌（小写）
+model = "VENDOR MODEL STRING"          # 板上丝印或 DTS 根节点 model 的**原文**
+                                       # —— 两块板逐字相同 = 克隆板，门禁直接红
+compatible = ["vendor,model", "rockchip,rk3568"]   # 与 DTS 根节点 compatible 一致
+soc = "rk3568"                         # rk3568 | rk3588（判据按它选基线）
+family = "rk35xx"                      # rockchip-rk3588 | rk35xx
+maintainer = "linyueweia"
+# 迁移前旧仓（删库后唯一追溯线索）。没有旧仓就写 ""，**不要删掉这一行** ——
+# 「没表态」和「不适用」是两件事，门禁只认显式表态。
+legacy_repo = ""
+
+# ────────────────────────────────────────────────────────────────────────────
+# [build] 怎么编 —— 内核树、defconfig、DTB 名、分区表、扩展清单
+# ────────────────────────────────────────────────────────────────────────────
+[build]
+kernel_target = "vendor"               # 只能 vendor（本仓只做 vendor 6.1 线）
+kernel_patch_dir = "rk35xx-vendor-6.1" # 内核补丁目录；六板共用一棵 patch 树
+bootconfig = "radxa-e25-rk3568_defconfig"   # 实测能起来的那份 defconfig
+boot_fdt_file = "rockchip/rk3568-new-board.dtb"   # basename 必须与 dts 文件名对应
+boot_scenario = "spl-blobs"
+release = "trixie"
+minimal = true                         # 必须 true：false 会让固件名少 _minimal，
+                                       # 与整合前发布件对不上，且多装一批官方没有的包
+desktop = false
+firmware = ""                          # 空 = 精简 armbian-firmware（-full 多 1.2G）
+dtb_pkg = "linux-dtb-vendor-rk35xx"
+# 内核补丁：逐板声明，禁止按目录通配（写进别的板会改掉别人的内核行为）
+kernel_patches = []
+# 扩展清单：istorenext 由框架自带；其余每个都必须有 extensions/<name>.sh
+extensions = ["istorenext", "new-board-roceos"]
+
+partition_table = "msdos"              # 全仓唯一允许值（MBR）
+bootfs_type = "fat"
+networking_stack = "none"              # 本仓由 NetworkManager + roceos 管网
+
+# ────────────────────────────────────────────────────────────────────────────
+# [network] 网口身份 —— 顺序即身份，写错就是"插对了线也不通"
+# ────────────────────────────────────────────────────────────────────────────
+[network]
+admin_ip = "192.168.100.1"             # 全仓统一管理地址
+admin_netmask = "255.255.255.0"
+admin_interface = "eth0"               # 管理口必须是 order 里的某一号
+default_interface = "eth0"
+# 元素形态只有两种：<基址>.ethernet 或 PCI BDF（dddd:bb:dd.f）。
+# 顺序决定 eth0/eth1/... —— 实机 `ip -br link` 对着填，别按直觉。
+order = ["fe2a0000.ethernet", "fe010000.ethernet"]
+roles = ["lan", "auto"]                # 长度必须与 order 一致
+blacklist_modules = []                 # 有驱动抢同一颗 PHY 时在这里禁（如 r8168）
+note = "口序来源与实测日期写在这里"
+
+# PCI BDF → DTS 节点（通用判据用它断言该口 status=okay；没有 PCIe 网卡就整段删掉）
+[network.pcie_map]
+# "0003:31:00.0" = "/pcie@fe180000"
+
+# ────────────────────────────────────────────────────────────────────────────
+# [wireless] 有没有无线都必须写 —— 沉默不是"没有"，是"没人登记"
+# ────────────────────────────────────────────────────────────────────────────
+[wireless]
+enabled = false
+bus = "none"                           # sdio | pcie | none（enabled=false 时必须 none）
+# 有无线时这四项必填：
+# chip = "ap6275p"
+# driver = "bcmdhd"
+# iface = "wlan0"                      # 无线接口不参与 order
+# verified = false                     # 实机连上过才改 true（别用"驱动加载了"当证据）
+note = "无无线也要写原因（例如模组支持已移除）"
+
+# ────────────────────────────────────────────────────────────────────────────
+# [roceos] 板级 roceos 薄壳 —— 逻辑在 common/roceos-standard.inc，这里只写事实
+# ────────────────────────────────────────────────────────────────────────────
+[roceos]
+extension = "new-board-roceos"         # 必须在 build.extensions 里
+label = "New Board"
+wireless_kind = "none"                 # ap6275p | aic8800 | brcm | mt7916 | none
+# final_mount = "SDCARD"               # SDCARD | MOUNT（拿错会把 ln 建到宿主机上）
+# use_overlay_ai = false               # 需要官方新版 roceos-ai 时置 true（配 [overlay]）
+note = """
+板级特有说明：无线驱动走哪条路、固件缺了会怎样、哪些历史修补件**不得回流**。
+"""
+
+# ────────────────────────────────────────────────────────────────────────────
+# [truth] 取证基线 —— 没有就写 none（诚实标注），不要删段
+#   kind 语义：none | run-capture | firmware-extract | bsp-source | bsp-source+official-fw
+#   · run-capture / firmware-extract / bsp-source+official-fw → dtb 必须给
+#   · bsp-source（只有源码件）→ 只要 sha256sums
+#   · none → dtb/dts 一个都不许声明
+#   同源的 DTB 当基线只能防回归，不能证明硬件真值（source 里必须写明）
+# ────────────────────────────────────────────────────────────────────────────
+[truth]
+kind = "none"
+source = "-"
+# dtb = "truth/rk3568-new-board-truth.dtb"
+# dts = "truth/rk3568-new-board-truth.dts"
+# sha256sums = "truth/SHA256SUMS"
+
+# ────────────────────────────────────────────────────────────────────────────
+# [dts] 板级设备树清单
+# ────────────────────────────────────────────────────────────────────────────
+[dts]
+files = ["dts/rk3568-new-board.dts"]
+
+# ────────────────────────────────────────────────────────────────────────────
+# [gates] 门禁口径 —— 三个值都必须写
+#   audit：factory-parity | hardware-truth | none（none 不代表"不用管"，代表"没基线"）
+#   parity：tools/boards/<id>-parity-check.py，必须带可跑的 --selftest
+#   min_nodes：防 dtc 漏 -@ 把 /pinctrl/* 整段丢掉（RK3588≈1500，RK3568≈980）
+# ────────────────────────────────────────────────────────────────────────────
+[gates]
+audit = "none"
+min_nodes = 900
+parity = "tools/boards/new-board-parity-check.py"
+console_rootfs = true
+image_gate = true

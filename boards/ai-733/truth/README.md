@@ -11,7 +11,7 @@
 ## 清理记录（2026-12-11）
 
 原 `linyueweia/ai` 仓库的取证件（`rk3588-ai-733.dtb/.dts`、`rk3588-ai-733-vendor.dtb/.dts`、
-`official-fw/` 的 idbloader/u-boot、`ohos-crosscheck/`、`docs/extracted.dts`）已从本仓**删除**：
+`official-fw/` 的 idbloader/u-boot、`ohos-crosscheck/`、EVB7 反编译件 docs/extracted.dts）已从本仓**删除**：
 
 - 那套 EVB7 反编译树资料有问题；
 - 它的 PCIe 节点只有 `pcie-apb`/`pcie-dbi` 两段 reg、缺第 3 段 `config`，是实机
