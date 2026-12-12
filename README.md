@@ -146,7 +146,8 @@ git add -A && git commit
 | `gate` | 全仓一次 | `genboard --check` + `contract-gate --selftest/--` + dts-lint 自测 + 编排推演 + 策划器自测 + 新板接入自测 + 布局消费者 + 规划矩阵 |
 | `upstream` | 全仓一次 | `last-upstream-sha` ↔ `jjm2473/armbian-easepi@easepi-v26.02` HEAD |
 | `dtb` | **按板 matrix** | 抓 include 链 → cpp+dtc `-@` → 通用判据 + 板级判据 + 控制台门禁 + 取证全树审计 |
-| `build` | **按板 matrix** | `stage` 铺树 → 取框架 → 编译 → 镜像自证（仅 `task=auto|build` 手动触发） |
+| `build` | **按板 matrix** | `stage` 铺树 → 取框架 → 编译 → 镜像自证 → 压缩 `xz` + 双 sha（仅 `task=auto|build` 手动触发） |
+| `publish` | **按板 matrix** | 下载本板 artifact → `tools/mk-release.py` 算 tag/正文 → `gh release create`。**每板一个 Release**，tag = `<板>-<YYYYMMDD>-r<run号>` |
 
 **跑哪几块板由 `tools/plan-boards.py` 决定，不是"每次都全量"**：
 
@@ -163,6 +164,26 @@ git add -A && git commit
   未知板即报错 / `boards/` 下有目录没 `board.toml` 即报错）。
 - **零 `actions/cache`**：框架源码目录是 git worktree，缓存 `sources` 而不缓存 `git-bare`
   会让指针悬空（`exit 43: Bare repo worktree gitdir not found`），增量收益≈0、失败率 100%。
+
+### 5.0 产物在哪：artifact 与 Release 不是一回事
+
+| | workflow artifact | GitHub Release |
+|---|---|---|
+| 位置 | 该 run 页面最底部的 **Artifacts** 区 | 仓库首页右侧 **Releases** |
+| 有效期 | 14 天，过期自动删 | 长期 |
+| 下载 | 需登录，且必须进对应 run 才找得到 | 直接链接，可给别人 |
+| 用途 | 排障、比对、临时取件 | **刷机取件** |
+
+今天六块板的整机构建全绿、镜像也都在 artifacts 里，但 Releases 页面停在旧格式的
+`t68m-20261209-r139` —— 原因不是构建失败，是**合仓重写工作流时 `gh release create`
+那一段没被搬过来**。现在由 `publish` 作业负责，判据在 `tools/verify-all.sh` 的骨架自证里
+（`CI 有发布环节` / `每板工作流也带发布`），删掉或漏掉会直接红。
+
+发布件的三条硬约束（`tools/mk-release.py`，`--selftest` 8 例）：
+
+1. dist 里**恰好一份** `*.img.xz` —— 两份就是混了两次构建，发出去刷错镜像没人能分辨；
+2. **三个校验件齐全**（`.img.xz.sha` 必带，`.img.sha` 留档用于排障）；
+3. 压缩后 **≥500MiB** —— 小于它说明框架没铺全（空流程也能吐个 `.img`）。
 
 ### 5.1 新增一块板：加配置就能进 CI
 

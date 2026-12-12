@@ -381,12 +381,93 @@ jobs:
             GATE_BUILD_TREE="$PWD/build" \
             bash tools/verify-image-gate.sh "$img"
 
+      - name: 压缩发布件（唯一一次 xz + 双 sha）
+        run: |
+          set -eu
+          img=$(ls build/output/images/*.img | head -1)
+          [ -n "$img" ] || { echo "::error::没有产出 .img"; exit 1; }
+          imgdir="$(dirname "$img")"; imgbase="$(basename "$img")"
+          # 顺序不能换：先算 .img 校验 → 再压缩（xz 成功后原 .img 会被删）→ 最后算 .xz 校验。
+          # 上一代工作流把 .img 的 sha 放在压缩之后，报过 "No such file or directory"。
+          sudo sh -c "cd '$imgdir' && sha256sum '$imgbase' > '$imgbase.sha'"
+          sudo rm -f "$img.xz"
+          echo "compressing (唯一一次)..."; sudo xz -T0 "$img"; ls -lh "$img.xz"
+          sudo sh -c "cd '$imgdir' && sha256sum '$imgbase.xz' > '$imgbase.xz.sha'"
+          sz=$(stat -c%s "$img.xz")
+          # 体积下限 500MiB：真镜像不可能更小。小于它说明框架没铺全（空流程也能吐个 .img），
+          # 这种件一旦发布出去，用户是刷完才发现的，且下载时无法分辨。
+          [ "$sz" -ge $((500 * 1024 * 1024)) ] || { echo "::error::压缩后仅 $sz 字节（<500MiB），镜像不完整"; exit 1; }
+          echo "xz=$sz 字节"
+          sudo sh -c "cat '$imgdir/$imgbase.sha' '$imgdir/$imgbase.xz.sha'"
       - name: 上传镜像
         uses: actions/upload-artifact@v4
         with:
           name: image-kickpi-k1
+          # 只传压缩版：raw .img 与 .img.xz 内容等价（raw 里全是零字节区，zip 再压一遍纯属
+          # 浪费带宽/存储/下载时间）；刷机也只用 .xz。旧路径是 *.img，改为 *.img.xz。
           path: |
-            build/output/images/*.img
+            build/output/images/*.img.xz
             build/output/images/*.sha
           if-no-files-found: error
           retention-days: 14
+
+  # ── 发布：每板一个 Release（tag = <板>-<YYYYMMDD>-r<run号>）──────────────────
+  # 为什么必须有这一步：artifact 是 14 天过期、需登录、藏在 run 页面深处的调试件；
+  # 用户要的是「下载页」。合仓重写工作流时 gh release create 那一段被漏掉，
+  # 于是六块板天天构建成功、Releases 页面却停在旧格式的 t68m-20261209-r139。
+  publish:
+    name: "发布 Release · kickpi-k1"
+    needs: [build]
+    # 只有整机构建真成功才发。失败/跳过的构建绝不能产出「看起来能用」的件 ——
+    # Release 是用户直接下载去刷机的东西，没有第二次人工审核。
+    if: "!cancelled() && needs.build.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.gate.outputs.boards) }}
+    # 同一块板的两次发布串行：并发给同一个 tag 传附件会互相覆盖（--clobber 也救不了并发）
+    concurrency:
+      group: publish-kickpi-k1
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-kickpi-k1
+          path: dist
+
+      - name: 生成 Release 元信息（tag / 标题 / 正文 / 附件）
+        id: rel
+        run: |
+          set -e
+          python3 tools/mk-release.py \
+            --board "kickpi-k1" \
+            --dist dist \
+            --run-number "${{ github.run_number }}" \
+            --date "$(date -u +%Y%m%d)" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --out-env "$GITHUB_OUTPUT"
+
+      - name: 建/更新 Release（每板一个 tag）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="${{ steps.rel.outputs.TAG }}"
+          # 同一 run 重跑会打到同一个 tag（tag 含 run_number）→ 覆盖附件，不新建第二个 release。
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "tag $TAG 已存在 → 覆盖附件（重跑场景）"
+            # shellcheck disable=SC2086
+            gh release upload "$TAG" ${{ steps.rel.outputs.ASSETS }} --clobber
+          else
+            # shellcheck disable=SC2086
+            gh release create "$TAG" ${{ steps.rel.outputs.ASSETS }} \
+              --title "${{ steps.rel.outputs.TITLE }}" \
+              --notes-file "${{ steps.rel.outputs.BODY_FILE }}"
+          fi
+          gh release view "$TAG" --json url,assets --jq '.url, (.assets[] | "  \(.name) \(.size)")'

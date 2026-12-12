@@ -146,7 +146,7 @@ echo
 echo "==== 3) 门禁自测（负例不响 = 判据没在干活）===="
 for t in dts-lint console-rootfs-gate hardware-truth-gate gpt-fix \
          packages-parity-check factory-parity-audit pin-map-audit \
-         spec-pins-crosscheck reverify-factory; do
+         spec-pins-crosscheck reverify-factory mk-release; do
 	[[ -f "tools/$t.py" ]] || continue
 	if grep -q -- "--selftest" "tools/$t.py"; then
 		run "$t --selftest" python3 "tools/$t.py" --selftest
@@ -187,7 +187,7 @@ WF=".github/workflows/build.yml"
 # 一个坏文件上"部分通过"，把解析错误伪装成别的毛病。顺序不能颠倒。
 runs "CI 文件可被 YAML 解析（否则 GitHub 侧 0 个 job）" \
 	"python3 -c 'import yaml,sys;yaml.safe_load(sys.stdin)' < '$WF'"
-for j in gate upstream dtb build; do
+for j in gate upstream dtb build publish; do
 	runs "CI 含 job: $j" "grep -qE '^  ${j}:' '$WF'"
 done
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
@@ -202,6 +202,10 @@ runs "CI 用 fetch_dts_chain（不拉 250MB 全仓）" "grep -q 'fetch_dts_chain
 runs "CI 整机构建前先 stage 铺树"      "grep -q 'tools/stage.py' '$WF'"
 runs "CI 传 ENABLE_EXTENSIONS（不串板）" "grep -q 'ENABLE_EXTENSIONS' '$WF'"
 runs "CI 编译后跑镜像自证"             "grep -q 'verify-image-gate.sh' '$WF'"
+runs "CI 有发布环节（gh release create）" "grep -q 'gh release create' '$WF'"
+runs "CI 发布前先压 xz + 双 sha"        "grep -q 'xz -T0' '$WF' && grep -q 'img.xz.sha' '$WF'"
+runs "每板工作流也带发布（不是只有 build.yml 有）" \
+	"for f in .github/workflows/board-*.yml; do grep -q 'gh release create' \"$f\" || exit 1; done"
 runs "CI matrix 按板展开"             "grep -q 'matrix:' '$WF' && grep -q 'fromJSON' '$WF'"
 runs "CI plan 传 GITHUB_BEFORE（push 只构改动板）" "grep -q 'GITHUB_BEFORE' '$WF'"
 runs "无任何 actions/cache（worktree 指针会悬空）" "! grep -q 'actions/cache' '$WF'"

@@ -268,7 +268,9 @@ def _steps(job: dict) -> list:
 def parity(build_doc: dict, board_doc: dict, bid: str) -> list[str]:
     fails: list[str] = []
     bjobs, gjobs = build_doc.get("jobs") or {}, board_doc.get("jobs") or {}
-    for jname in ("dtb", "build"):
+    # publish 也要纳入：板级工作流漏了 publish，照样是「构建绿、没有下载页」，
+    # 与漏 steps 的假绿同源，不能只比 dtb/build。
+    for jname in ("dtb", "build", "publish"):
         if jname not in gjobs:
             fails.append(f"每板工作流缺作业「{jname}」——镜像版落后于 build.yml")
             continue
@@ -457,7 +459,7 @@ def main() -> int:
         if fails:
             return 1
         n = len(glob.glob(os.path.join(ROOT, ".github", "workflows", "board-*.yml")))
-        print(f"✓ 生成版一致性：{n} 个每板工作流与 build.yml 的 dtb/build 步骤逐条相同")
+        print(f"✓ 生成版一致性：{n} 个每板工作流与 build.yml 的 dtb/build/publish 步骤逐条相同")
         return 0
 
     paths = ([args.workflow] if args.workflow
