@@ -124,15 +124,42 @@ git add -A && git commit
 
 | job | 粒度 | 做什么 |
 |---|---|---|
-| `gate` | 全仓一次 | `genboard --check` + `contract-gate --selftest/--` + dts-lint 自测 + 编排推演 + 规划矩阵 |
+| `gate` | 全仓一次 | `genboard --check` + `contract-gate --selftest/--` + dts-lint 自测 + 编排推演 + 策划器自测 + 新板接入自测 + 规划矩阵 |
 | `upstream` | 全仓一次 | `last-upstream-sha` ↔ `jjm2473/armbian-easepi@easepi-v26.02` HEAD |
 | `dtb` | **按板 matrix** | 抓 include 链 → cpp+dtc `-@` → 通用判据 + 板级判据 + 控制台门禁 + 取证全树审计 |
 | `build` | **按板 matrix** | `stage` 铺树 → 取框架 → 编译 → 镜像自证（仅 `task=auto|build` 手动触发） |
 
-- `push` 只构**改动涉及**的板；改 `common/` / `tools/` / `templates/` 则全部板；
-- 手动触发：`board=all|ai-733|...`；
+**跑哪几块板由 `tools/plan-boards.py` 决定，不是"每次都全量"**：
+
+- `push` 只跑**改动涉及**的板（只改了 `boards/lyt-t68m/` → 只跑 T68M）；只有改
+  `common/` / `tools/` / `templates/` / `.github/` 这些**共用层**才全量 —— 共用层出问题
+  是六块板一起出问题，漏跑等于放过；
+- 手动触发 `board=` 支持 `all`｜单块 `ai-733`｜多块 `ai-733,dc-a588`，**默认不再是"点了就跑六块"**；
+- **并发组按板**（`image-<board>` / `dtb-<board>`）：单板 dispatch 不会被另一块板的 run
+  堵住，也不会像 workflow 级并发那样把排队中的单板 run 顶掉；
+- 这些语义由 `plan-boards.py --selftest` 钉住（单板分片 / 共享层全量 / 文档改动 → 0 块 /
+  未知板即报错 / `boards/` 下有目录没 `board.toml` 即报错）。
 - **零 `actions/cache`**：框架源码目录是 git worktree，缓存 `sources` 而不缓存 `git-bare`
   会让指针悬空（`exit 43: Bare repo worktree gitdir not found`），增量收益≈0、失败率 100%。
+
+### 5.1 新增一块板：加配置就能进 CI
+
+不需要改 workflow、不需要改脚本 —— 策划器按 `boards/*/board.toml` 发现板，
+`dtb`/`build` 的 matrix 由它驱动。一条命令起骨架：
+
+```bash
+python3 tools/newboard.py <新板id> --from dc-a588 --name "厂商 型号"
+python3 tools/contract-gate.py <新板id>     # 反复跑到 0 条红，它会逐条说还差什么
+```
+
+脚手架**故意不继承母板的东西**：`truth/`（取证基线）、`config/`、`extensions/`（生成物）、
+`docs/` 一律不拷 —— 继承别人的取证就是两块板共用一份证据，是最危险的假绿。
+新板的 `truth.kind` 先落 `none`、`gates.parity` 先留空，门禁会红着催你补齐，
+而不像"复制粘贴一块板"那样**全绿但全是母板的伪影**。
+
+这条链本身有自证：`tools/newboard.py --selftest` 在临时仓里真造一块板，断言
+「生成物出现 → 契约门禁认这块板 → 策划器把它纳入 CI」。另有一道克隆判据：
+两块板的 `[board].model` 逐字相同 → 直接红（复制母板只改 id 会被当场抓住）。
 
 ## 六、迁移进度（诚实标注）
 

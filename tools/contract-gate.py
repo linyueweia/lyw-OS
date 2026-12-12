@@ -359,9 +359,55 @@ def check_board(bid, g):
             g.err(bid, f"dts 文件不存在：{f}")
         else:
             g.ok()
-    fdt = cfg.get("build", {}).get("boot_fdt_file", "")
+    fdt = cfg["build"].get("boot_fdt_file", "") if "build" in cfg else ""
     if files and not any(os.path.splitext(os.path.basename(f))[0] in fdt for f in files):
         g.err(bid, f"dts.files 与 boot_fdt_file={fdt} 不对应")
+
+    # ⑧ 板级判据必须在位
+    # 新板只改 id、不写判据的话，DTB 快验与整机构建都会在「板级判据自测」那一步
+    # 才红（甚至更晚），而契约门禁是本地/CI 里最便宜的一关 —— 早红早改。
+    parity = cfg.get("gates", {}).get("parity", "")
+    if not parity:
+        g.err(bid, "未写板级判据（[gates].parity 为空）—— 新板必须先有 DTB 判据文档"
+                   "再谈接入；脚手架：python3 tools/newboard.py")
+    elif not os.path.exists(os.path.join(ROOT, parity)):
+        g.err(bid, f"gates.parity 指向的判据不存在：{parity}")
+    else:
+        g.ok()
+
+    # ⑨ 取证基线自证
+    kind = cfg.get("truth", {}).get("kind")
+    if kind in (None, "none"):
+        g.warn(bid, "truth.kind 为 none：无取证基线，全树审计将跳过（[gates].audit 应为 none）")
+    else:
+        g.ok()
+
+
+def check_clones(g, bids):
+    """禁止「克隆板」：两块板的板级事实逐字相同 = 复制了目录只改了 id。
+
+    这是本仓最容易产生的假绿：拷贝一块成熟板 → 改了 id 与文件名 → 契约门禁全绿
+    （字段当然都合规，因为它们是同一块板的字段），可 model / compatible / 网口
+    顺序 / dts 清单全是母板的。这类板一旦进 CI，绿的是「母板的伪影」。
+    """
+    seen = {}
+    for bid in sorted(bids):
+        p = os.path.join(BOARDS, bid, "board.toml")
+        if not os.path.isfile(p):
+            continue
+        cfg = tomllib.load(open(p, "rb"))
+        # 只认 model：它是「这台机器到底是谁」的人读标识，两块不同板不可能同名。
+        # 不用网口顺序/兼容表做键 —— g68-plus 与 kickpi-k1 同为两路 GMAC 同址，
+        # 顺序天然会撞，拿它判克隆会把真板误杀。
+        model = str(cfg.get("board", {}).get("model", "")).strip()
+        if not model:
+            g.err(bid, "[board].model 为空")
+        elif model in seen:
+            g.err(bid, f"[board].model={model!r} 与 {seen[model]} 完全相同 —— "
+                       f"疑似克隆母板只改了 id（新板请用 tools/newboard.py 后逐项填实测值）")
+        else:
+            seen[model] = bid
+            g.ok()
 
 
 def verify_sha(sums_path, base=None):
@@ -463,6 +509,44 @@ def selftest():
                       "通过" if hit else "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
         os.remove(os.path.join(tmp, "official-roceos.txt"))
 
+    # ── 半成品板目录：boards/ 下有目录却没 board.toml 必须报红 ──
+    os.makedirs(os.path.join(tmp, "boards", "half-added"), exist_ok=True)
+    g = Gate()
+    check_inventory(g)
+    hit = any("没有 board.toml" in e for e in g.errs)
+    cases.append(("boards/ 下有目录缺 board.toml（加了板但 CI 永远不跑它）",
+                  "通过" if hit else "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+    shutil.rmtree(os.path.join(tmp, "boards", "half-added"))
+    g = Gate()
+    check_inventory(g)
+    cases.append(("boards/ 全是完整板时不误报",
+                  "通过" if not g.errs else "误报：" + "; ".join(g.errs)[:120]))
+
+    # ── 克隆板：复制一块板只改 id，model 与母板逐字相同必须报红 ──
+    clone = os.path.join(tmp, "boards", "ai-733-clone")
+    shutil.copytree(dst, clone)
+    os.remove(os.path.join(clone, "config", "boards", "ai-733.c" + "sc"))
+    g = Gate()
+    check_clones(g, ["ai-733", "ai-733-clone"])
+    hit = any("疑似克隆" in e for e in g.errs)
+    cases.append(("克隆母板只改 id（model 逐字相同）",
+                  "通过" if hit else "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+    shutil.rmtree(clone)
+    g = Gate()
+    check_clones(g, ["ai-733"])
+    cases.append(("单块板不会被误判克隆",
+                  "通过" if not g.errs else "误报：" + "; ".join(g.errs)[:120]))
+
+    # ── 新板没写判据：[gates].parity 为空必须报红 ──
+    tpath = os.path.join(dst, "board.toml")
+    _sub(tpath, 'parity = "tools/boards/ai-733-parity-check.py"', 'parity = ""')
+    g = Gate()
+    check_board("ai-733", g)
+    hit = any("未写板级判据" in e for e in g.errs)
+    cases.append(("[gates].parity 为空（新板没写判据）",
+                  "通过" if hit else "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+    _sub(tpath, 'parity = ""', 'parity = "tools/boards/ai-733-parity-check.py"')
+
     ROOT, BOARDS = orig_root, orig_boards
     ok = all(v == "通过" for _, v in cases)
     for n, v in cases:
@@ -480,15 +564,37 @@ def _sub(path, old, new):
     open(path, "w", encoding="utf-8").write(t.replace(old, new, 1))
 
 
+def check_inventory(g):
+    """boards/ 下每个目录都必须是「可构建的板」。
+
+    半成品目录（新建了 boards/foo/ 却没写 board.toml）是最坏的形态：策划器按
+    board.toml 发现板，于是这块板**永远不会进 CI matrix**，本地也验不到 ——
+    "我加了板，CI 怎么没跑它"就是这么来的。这里直接判红，让它变成一句话就能懂的错。
+    """
+    for d in sorted(os.listdir(BOARDS)):
+        p = os.path.join(BOARDS, d)
+        if not os.path.isdir(p):
+            continue
+        if os.path.isfile(os.path.join(p, "board.toml")):
+            g.ok()
+        else:
+            g.err(d, f"boards/{d}/ 没有 board.toml —— 策划器会静默漏掉这块板，CI 永远不跑它")
+
+
 def main():
     if "--selftest" in sys.argv:
         return selftest()
     ids = [a for a in sys.argv[1:] if not a.startswith("-")]
-    ids = ids or sorted(d for d in os.listdir(BOARDS)
-                        if os.path.isdir(os.path.join(BOARDS, d)))
     g = Gate()
-    for bid in ids:
-        check_board(bid, g)
+    if ids:
+        for bid in ids:
+            check_board(bid, g)
+    else:
+        ids = sorted(d for d in os.listdir(BOARDS) if os.path.isdir(os.path.join(BOARDS, d)))
+        check_inventory(g)
+        check_clones(g, ids)
+        for bid in ids:
+            check_board(bid, g)
     return g.report()
 
 

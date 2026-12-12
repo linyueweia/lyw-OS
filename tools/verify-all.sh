@@ -81,6 +81,11 @@ run "文档相对链接（无断链）" python3 tools/link-audit.py
 # 语义把场景全推演一遍，这类「假成功」在本地/CI 都得红。
 run "编排推演（依赖 skipped 会静默连带跳过下游）" python3 tools/workflow-plan-lint.py
 run "编排推演自测（负例不响 = 判据没在干活）" python3 tools/workflow-plan-lint.py --selftest
+
+# 策划器决定「跑哪几块板」：单板分片、共享层才全量、boards/ 下漏 board.toml 即红。
+run "策划器自测（单板分片/共享层全量/漏板即红）" python3 tools/plan-boards.py --selftest
+# 新板接入必须「加配置就能进 CI」：造一块板 → 生成 → 门禁识别 → 策划器纳入。
+run "新板接入自测（造板→生成→门禁→策划器）" python3 tools/newboard.py --selftest
 # 镜像门禁是「最后一公里」判据：造两棵假树证明 ④/⑨/⑩ 真的会红。
 run "镜像门禁自测（含 7 负例）" python3 tools/verify-image-gate-selftest.py
 

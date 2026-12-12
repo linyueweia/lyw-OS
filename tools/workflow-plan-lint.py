@@ -41,10 +41,9 @@ TASKS = ["auto", "check", "dtb", "build"]
 COUNTS = ["6", "0"]
 
 
-def load_jobs(path: str) -> dict:
+def load_doc(path: str) -> dict:
     with open(path, encoding="utf-8") as fh:
-        doc = yaml.safe_load(fh)
-    return doc.get("jobs") or {}
+        return yaml.safe_load(fh) or {}
 
 
 def to_python(expr: str) -> str:
@@ -121,8 +120,19 @@ def simulate(jobs: dict, event: str, task: str, count: str) -> dict:
     return state
 
 
-def lint(jobs: dict) -> list[str]:
+def lint(doc: dict) -> list[str]:
+    jobs = doc.get("jobs") or {}
     fails: list[str] = []
+
+    # workflow 级 concurrency = 整个 run 串行，且 GitHub 只保留一个 pending run：
+    # dispatch 一块板时，会把排在后面的另一块板的 run 直接顶掉。要按板隔离，
+    # 并发组必须写到作业上（group 里含 matrix.board）。
+    conc = doc.get("concurrency")
+    if conc:
+        grp = conc.get("group", "") if isinstance(conc, dict) else str(conc)
+        if "board" not in grp:
+            fails.append(f"workflow 级 concurrency（group={grp!r}）会把单板 run 互相顶掉 —— "
+                         f"并发组要下移到 dtb/build 作业上，并按 matrix.board 分组")
     for event, task, count in itertools.product(EVENTS, TASKS, COUNTS):
         if event != "workflow_dispatch" and task != "auto":
             continue  # push/schedule 看不到 inputs
@@ -178,8 +188,8 @@ jobs:
 
 
 def selftest() -> int:
-    bad = yaml.safe_load(SELFTEST_BAD)["jobs"]
-    fixed = yaml.safe_load(SELFTEST_FIXED)["jobs"]
+    bad = yaml.safe_load(SELFTEST_BAD)
+    fixed = yaml.safe_load(SELFTEST_FIXED)
     fails: list[str] = []
     got_bad = lint(bad)
     if not any("连带按住" in f for f in got_bad):
@@ -188,10 +198,15 @@ def selftest() -> int:
     if got_fixed:
         fails.append("正例被误判：" + "; ".join(got_fixed[:3]))
     # 第二负例：if 有状态函数但 count=0 时仍然放行
-    leaky = yaml.safe_load(SELFTEST_FIXED)["jobs"]
-    leaky["build"]["if"] = '!cancelled() && github.event_name == \'workflow_dispatch\' && inputs.task == \'build\''
+    leaky = yaml.safe_load(SELFTEST_FIXED)
+    leaky["jobs"]["build"]["if"] = '!cancelled() && github.event_name == \'workflow_dispatch\' && inputs.task == \'build\''
     if not any("count=0" in f for f in lint(leaky)):
         fails.append("负例（count=0 仍运行）没被抓到")
+    # 第三负例：workflow 级 concurrency（单板 run 会互相顶掉）
+    serial = yaml.safe_load(SELFTEST_FIXED)
+    serial["concurrency"] = {"group": "build-${{ github.ref }}", "cancel-in-progress": False}
+    if not any("concurrency" in f for f in lint(serial)):
+        fails.append("负例（workflow 级 concurrency）没被抓到")
 
     for f in fails:
         print("✗ " + f)
@@ -209,11 +224,12 @@ def main() -> int:
     if args.selftest:
         return selftest()
 
-    jobs = load_jobs(args.workflow)
+    doc = load_doc(args.workflow)
+    jobs = doc.get("jobs") or {}
     if not jobs:
         print(f"::error::{args.workflow} 里没有 jobs", file=sys.stderr)
         return 1
-    fails = lint(jobs)
+    fails = lint(doc)
     if fails:
         for f in fails:
             print("✗ " + f)

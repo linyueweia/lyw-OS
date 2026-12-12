@@ -14,13 +14,18 @@ name: build
 #
 # 为什么 upstream/roceos 不按板拆：7 个兄弟仓时代，official-roceos.txt 出现了 6 个
 # 不同版本（同一网络后台三个行为），根因就是「每个仓各自跟版」。pin 必须全仓唯一。
+#
+# 为什么并发组按【板】而不是按 ref：workflow 级 concurrency 是「整个 run 串行」，
+# 而且 GitHub 只保留一个 pending run —— dispatch 一块板时会把排在后面的另一块板
+# 的 run 直接顶掉。所以这里不写 workflow 级 group，改成 dtb/build 各自按
+# matrix.board 分组：不同板互不排队，同一块板两次构建才串行。
 # =============================================================================
 
 on:
   workflow_dispatch:
     inputs:
       board:
-        description: "目标板（all = 全部；或填 boards/ 下的目录名）"
+        description: "目标板：all=全部｜单块如 ai-733｜多块用逗号 ai-733,dc-a588"
         required: false
         default: all
       task:
@@ -39,10 +44,6 @@ on:
 
 permissions:
   contents: write
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: false
 
 env:
   UPSTREAM_REPO: jjm2473/armbian-easepi
@@ -110,13 +111,22 @@ jobs:
       - name: 镜像门禁自测（假树验证 ④/⑨/⑩/⑪ 判据真会红）
         run: python3 tools/verify-image-gate-selftest.py
 
+      # 策划器决定「本次跑哪几块板」，它错了就是「要么全量白烧，要么某块板永远
+      # 不被跑」。单板分片、共享层全量、漏板即红，三条都得先证明会红再信它。
+      - name: 策划器自测（单板分片 / 共享层全量 / 漏板即红）
+        run: python3 tools/plan-boards.py --selftest
+
+      # 新板接入的唯一入口：加 boards/<id>/board.toml 就该自动进 CI。这里在临时仓
+      # 里真造一块板跑全链（造板→生成→门禁→策划器纳入），证明不是嘴上说说。
+      - name: 新板接入自测（造板 → 生成 → 门禁 → 策划器纳入）
+        run: python3 tools/newboard.py --selftest
+
       - name: '规划本次构建的板（写 GITHUB_OUTPUT: boards/count）'
         id: plan
         env:
           INPUT_BOARD: ${{ inputs.board }}
           GITHUB_BEFORE: ${{ github.event.before }}
         run: python3 tools/plan-boards.py
-
     outputs:
       boards: ${{ steps.plan.outputs.boards }}
       count: ${{ steps.plan.outputs.count }}
@@ -151,6 +161,10 @@ jobs:
     if: needs.gate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'check' || inputs.task == 'dtb' || inputs.task == 'build')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # 按板分组：ai-733 的 DTB 快验不会被 dc-a588 的排队卡住。
+    concurrency:
+      group: dtb-${{ matrix.board }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
@@ -276,6 +290,11 @@ jobs:
     if: "!cancelled() && needs.gate.outputs.count != '0' && github.event_name == 'workflow_dispatch' && (inputs.task == 'auto' || inputs.task == 'build')"
     runs-on: ubuntu-24.04
     timeout-minutes: 300
+    # 按板分组：单板 dispatch 不再等全量 run 跑完，6 块板也不再互相排队；
+    # 同一块板的两次构建仍然串行（同一块板并发编没有意义，只会互相踩缓存）。
+    concurrency:
+      group: image-${{ matrix.board }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
