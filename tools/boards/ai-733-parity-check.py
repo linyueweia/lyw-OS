@@ -335,6 +335,52 @@ def verify(nodes):
         _got = cellget(nodes, _p, "gpios", 0)
         check(nodes, _got == _pin, "%s 引脚=%d" % (_ln, _pin),
               "%s 引脚=%s（应 %d）—— 真值树对照" % (_ln, _got, _pin))
+
+    # ⑬ 面板指示灯（真值树 gpio-leds）
+    #   实机反馈：开机红灯，系统起来还是红灯，绿灯不亮。根因是本 DTS 里根本没有
+    #   leds 节点 —— 内核从未接管这两颗灯，红灯由 u-boot 点亮后无人熄灭。
+    #   判据必须钉住「内核接管得到」这件事：节点在、label 对、引脚对、绿灯会闪、红灯灭。
+    print("--- ⑬ 面板指示灯（gpio-leds）")
+    _led = next((p for p, pr in nodes.items()
+                 if "gpio-leds" in " ".join(_strings(pr.get("compatible", b"")))), None)
+    check(nodes, bool(_led), "gpio-leds 节点在位",
+          "缺 gpio-leds 节点 —— 内核接管不到面板灯（红灯长亮 / 绿灯不亮）")
+    if _led:
+        def _gpio_of(path):
+            ph = cellget(nodes, path, "gpios", 0)
+            pin = cellget(nodes, path, "gpios", 1)
+            ctrl = None
+            for q, qp in nodes.items():
+                for k in ("phandle", "linux,phandle"):
+                    hv = qp.get(k)
+                    if hv and len(hv) == 4 and struct.unpack(">I", hv)[0] == ph:
+                        ctrl = q
+            return ctrl, pin
+
+        for _n, _label, _bank, _pin, _what in (
+                ("led-green", "LIGHT_BOARD_BLUE", "fec30000", 14, "绿灯（GPIO2_B6）"),
+                ("led-red", "LIGHT_BOARD_YELLOW", "fd8a0000", 21, "红灯（GPIO0_C5）")):
+            _p = _led + "/" + _n
+            check(nodes, _p in nodes, "%s 节点在位（%s）" % (_n, _what),
+                  "缺 %s 节点 —— %s 不受内核控制" % (_n, _what))
+            if _p not in nodes:
+                continue
+            check(nodes, sget(nodes, _p, "label") == _label,
+                  "%s label=%s" % (_n, _label),
+                  "%s label=%r（应 %s，sysfs 名按它走）" % (_n, sget(nodes, _p, "label"), _label))
+            _ctrl, _pgot = _gpio_of(_p)
+            check(nodes, bool(_ctrl) and _ctrl.endswith("gpio@" + _bank) and _pgot == _pin,
+                  "%s 引脚=gpio@%s/%d" % (_n, _bank, _pin),
+                  "%s 引脚=%s/%s（应 gpio@%s/%d）—— 真值树对照"
+                  % (_n, _ctrl, _pgot, _bank, _pin))
+        check(nodes, sget(nodes, _led + "/led-green", "linux,default-trigger") == "heartbeat",
+              "绿灯 heartbeat 闪（与飞牛一致：启动成功后绿灯闪）",
+              "绿灯 trigger=%r（应 heartbeat —— 常亮看不出卡死）"
+              % sget(nodes, _led + "/led-green", "linux,default-trigger"))
+        check(nodes, sget(nodes, _led + "/led-red", "default-state") == "off",
+              "红灯 default-state=off（内核接管后熄灭）",
+              "红灯 default-state=%r（应 off —— 不然红灯一直亮着）"
+              % sget(nodes, _led + "/led-red", "default-state"))
     return len(FAILS)
 
 
@@ -401,9 +447,18 @@ def selftest():
     verify(bad_d)
     got_wdt = any("wdt_timeout" in f for f in FAILS)
 
-    if got_pcie and got_vsel and got_i2c4 and got_wdt:
+    # 负例 E：删掉 gpio-leds —— 等价于本 DTS 打灯之前的状态（红灯长亮、绿灯不亮）。
+    #   这条负例是实机反馈换来的：用户看到「起来了还是红灯」，而当时的门禁一条不问灯。
+    _led = next((q for q, pr in t.items()
+                 if "gpio-leds" in " ".join(_strings(pr.get("compatible", b"")))), None)
+    bad_e = {q: v for q, v in t.items()
+             if not (_led and (q == _led or q.startswith(_led + "/")))}
+    verify(bad_e)
+    got_led = any("缺 gpio-leds" in f for f in FAILS)
+
+    if got_pcie and got_vsel and got_i2c4 and got_wdt and got_led:
         print("  ✅ 负例被精确拦下：缺 PCIe config / fcs, 属性名 / "
-              "i2c4 缺 m3 引脚组 / MCU 夹带 wdt_timeout")
+              "i2c4 缺 m3 引脚组 / MCU 夹带 wdt_timeout / 缺 gpio-leds")
         return 0
     if not got_pcie:
         print("  ❌ 负例（缺 PCIe config）未被拦下，门禁失效")

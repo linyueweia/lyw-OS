@@ -27,8 +27,10 @@
 #   ⑩ p2: roceos 收尾（ttyFIQ0 mask / 载荷 / 服务启用 / nginx 站点 / apt 防护 / 空壳包）
 #   ⑪ 发行件口径（镜像名 _minimal / rootfs 体积下限 / 8MiB FIT 魔数 / 引导区 DDR 来源 /
 #      无 NetworkManager / istorenext 挂接 / smartmontools 包在但不启用 / ethtool 在位）
+#   ⑫ p2: 关机路径（契约 [power]：hook 在位可执行 / 解释器在镜像内 / 断电帧逐字节一致 /
+#      覆盖 poweroff·halt 且明确排除 reboot）—— 判据空白会让「关机变重启」静默通过
 #
-# ⑨⑩⑪ 全部由 board.toml 驱动，本脚本内不出现任何一块板的名字。
+# ⑨⑩⑪⑫ 全部由 board.toml 驱动，本脚本内不出现任何一块板的名字。
 # ══════════════════════════════════════════════════════════════════════════
 set -uo pipefail
 
@@ -65,11 +67,16 @@ print(
     ",".join(b.get("extensions", [])) or "-",
     w.get("board", {}).get("soc", "-"),
     b.get("release", "-"),
+    # ⑫ 关机路径：契约声明了才判（本板 12V 由 MCU 掌权，必须用户态发断电帧）
+    w.get("power", {}).get("shutdown_hook", "-"),
+    w.get("power", {}).get("shutdown_frame", "-"),
+    ",".join(w.get("power", {}).get("shutdown_actions", [])) or "-",
 )
 PY
 )
 read -r FDT_REL ETH_ORDER ADMIN_IP ADMIN_IF ADMIN_MASK DEFAULT_IF BLACKLIST ROCEOS_EN \
-	MINIMAL NETSTACK EXTS SOC RELEASE <<<"$CONTRACT"
+	MINIMAL NETSTACK EXTS SOC RELEASE \
+	SHUTDOWN_HOOK SHUTDOWN_FRAME SHUTDOWN_ACTIONS <<<"$CONTRACT"
 [[ "$FDT_REL" == "-" ]] && { echo "  ❌ board.toml 缺 [build].boot_fdt_file"; exit 2; }
 
 FAIL=0
@@ -548,6 +555,75 @@ if [[ -n "${GATE_BUILD_TREE:-}" && -d "${GATE_BUILD_TREE}" ]] \
 	rm -f "$_plog"
 else
 	info "未给 GATE_BUILD_TREE，跳过包集合对等检查（判据自身的 selftest 仍由 verify-all 跑）"
+fi
+
+# ⑫ 关机路径（契约 [power]）：本板 12V 由 MCU 掌权，必须用户态发 i2c 断电帧
+#
+# 2026-12-12 实机反馈：刷了 ai-ii 最新件，点「关机」整机自己重新上电。查下来那份
+# 镜像里**连关机 hook 都没有**，而当时的镜像门禁一条也不看它 —— 判据空白，
+# 装漏了照样全绿。这条段的存在理由就是：关机能不能成立，必须由镜像自己证明。
+if [[ "$SHUTDOWN_HOOK" != "-" ]]; then
+	_hook="$M2/usr/lib/systemd/system-shutdown/$SHUTDOWN_HOOK"
+	if [[ ! -f "$_hook" ]]; then
+		bad "关机 hook 不在位（usr/lib/systemd/system-shutdown/$SHUTDOWN_HOOK）—— 「点关机」会变成自动重启"
+	elif [[ ! -x "$_hook" ]]; then
+		bad "关机 hook 不可执行（systemd 只执行可执行文件，权限丢了等于没装）"
+	else
+		ok "关机 hook 在位且可执行（$SHUTDOWN_HOOK）"
+		_shebang=$(head -1 "$_hook")
+		_interp=${_shebang#\#!}
+		_interp=${_interp%% *}
+		# 用 python 判可执行，而不是 [[ -x ]]：镜像里读的是 ext4，Linux 上两者等价；
+		# 但本地（Windows/NTFS）没有 POSIX 权限位，[[ -x ]] 恒假，会让正例假红。
+		if [[ -n "$_interp" ]] && python3 -c "import os,sys; sys.exit(0 if os.access(sys.argv[1], os.X_OK) else 1)" "$M2$_interp" 2>/dev/null; then
+			ok "关机 hook 的解释器在镜像内（$_interp）"
+		else
+			bad "关机 hook 的 shebang 指向 $_interp，但镜像里没有这个解释器 —— 关机时会静默不执行"
+		fi
+		# 帧必须逐字节一致（抄错一位 i2c 上就是另一个寄存器，照样没反应）
+		_fre=$(python3 - "$SHUTDOWN_FRAME" <<'PY'
+import re, sys
+toks = re.split(r"[,\s]+", sys.argv[1].strip())
+# 允许 0x01 / 0X1 / 01 等写法，但字节顺序与值必须完全一致。
+# 只比对"这一串帧"是否连续出现 —— 抄错一位 i2c 上就是另一个寄存器。
+out = []
+for t in toks:
+    h = t.lower()
+    if h.startswith("0x"):
+        h = h[2:]
+    h = h.lstrip("0") or "0"
+    out.append("0[xX]0*" + h)
+print("[^0-9a-fA-F]+".join(out))
+PY
+)
+		if grep -Eqi "$_fre" "$_hook"; then
+			ok "关机帧与契约一致（$SHUTDOWN_FRAME）"
+		else
+			bad "关机帧与契约不符（应为 $SHUTDOWN_FRAME）—— 帧错了 MCU 不会断轨"
+		fi
+		# reboot 绝不能发帧，否则「重启」会变成「断电」
+		if [[ "$SHUTDOWN_ACTIONS" != "-" ]]; then
+			_missing=""
+			IFS=',' read -ra _acts <<<"$SHUTDOWN_ACTIONS"
+			for _a in "${_acts[@]}"; do
+				[[ -n "$_a" ]] && ! grep -q "$_a" "$_hook" && _missing="$_missing $_a"
+			done
+			if [[ -n "$_missing" ]]; then
+				bad "关机 hook 没有覆盖契约要求的动作：$_missing"
+			else
+				ok "关机 hook 覆盖契约动作（$SHUTDOWN_ACTIONS）"
+			fi
+			# 只要 hook 关心 poweroff/halt，就必须同样显式拦掉 reboot/kexec：
+			# 少了这一步，reboot 也会被断轨。
+			if grep -q "reboot" "$_hook"; then
+				ok "关机 hook 明确排除了 reboot/kexec"
+			else
+				bad "关机 hook 没有提到 reboot —— 重启会被当成关机断轨"
+			fi
+		fi
+	fi
+else
+	info "契约未声明 [power].shutdown_hook，跳过关机路径检查"
 fi
 
 echo

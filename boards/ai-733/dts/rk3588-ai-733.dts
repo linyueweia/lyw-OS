@@ -732,3 +732,35 @@
 		line-name = "vcc5v0_host_en";
 	};
 };
+
+/*
+ * 面板指示灯 —— 真值树（fnOS 6.18 实机提取）里的 gpio-leds，引脚与标签逐字照抄：
+ *   led-green  label = LIGHT_BOARD_BLUE    gpios = <&gpio2 14>  = GPIO2_B6
+ *   led-red    label = LIGHT_BOARD_YELLOW  gpios = <&gpio0 21>  = GPIO0_C5
+ *
+ * 之前本 DTS 里**完全没有 leds 节点**，内核从没接管这两颗灯：红灯由 u-boot 点亮后
+ * 没人熄灭，所以「开机红灯、系统起来了还是红灯」，绿灯永远不亮。真机反馈即此。
+ *
+ * 接上之后的行为（与飞牛一致）：
+ *   上电～内核初始化：红灯亮（u-boot 点的，内核此时还没 probe）
+ *   内核 gpio-leds 接管：红灯灭（default-state = "off"），绿灯心跳闪
+ * 绿灯用 heartbeat 而不是 default-on：断电/卡死时心跳停，面板上就能看出来；
+ * 真值树里 fnOS 写的是 default-on（常亮），这里按「绿灯要闪」的需求改心跳。
+ */
+/ {
+	leds {
+		compatible = "gpio-leds";
+
+		led_green: led-green {
+			label = "LIGHT_BOARD_BLUE";
+			gpios = <&gpio2 RK_PB6 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "heartbeat";
+		};
+
+		led_red: led-red {
+			label = "LIGHT_BOARD_YELLOW";
+			gpios = <&gpio0 RK_PC5 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+};

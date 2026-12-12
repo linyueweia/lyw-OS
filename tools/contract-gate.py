@@ -329,6 +329,33 @@ def check_board(bid, g):
         else:
             g.err(bid, f"extras.assets 声明的 {rel} 不存在")
 
+    # ⑤h 面板指示灯：[leds] 声明的 label / trigger 必须真的写在 DTS 源里。
+    # 只写在契约里等于没写 —— 内核不认识 board.toml，它只认 dtb。
+    # 实机反馈（2026-12-12）：AI733「开机红灯、系统起来还是红灯，绿灯不亮」，
+    # 根因就是 DTS 里根本没有 leds 节点；当时契约层与判据层都不问这件事。
+    leds = cfg.get("leds", {})
+    if leds:
+        dbody = ""
+        for rel in cfg.get("dts", {}).get("files", []):
+            fp = os.path.join(bdir, rel)
+            if os.path.exists(fp):
+                dbody += open(fp, encoding="utf-8", errors="replace").read()
+        if "gpio-leds" not in dbody:
+            g.err(bid, "[leds] 已声明，但 DTS 里没有 gpio-leds 节点 —— "
+                       "内核接管不到面板灯（红灯长亮 / 绿灯不亮）")
+        else:
+            miss = [f"{k}={v}" for k, v in (("green", leds.get("green")),
+                                            ("red", leds.get("red")))
+                    if v and f'"{v}"' not in dbody]
+            if miss:
+                g.err(bid, "[leds] 声明的 label 在 DTS 里找不到：" + ", ".join(miss))
+            else:
+                g.ok()
+            trig = leds.get("green_trigger")
+            if trig and f'"{trig}"' not in dbody:
+                g.err(bid, f"[leds].green_trigger={trig!r} 在 DTS 里找不到"
+                           "（灯会常亮而不闪）")
+
     # ⑥ truth 件
     truth = cfg.get("truth", {})
     for key in ("dtb", "dts", "sha256sums"):
@@ -473,6 +500,27 @@ def selftest():
 
     run_case("分区表改回 gpt", lambda: _sub(gen, 'IMAGE_PARTITION_TABLE="msdos"',
                                             'IMAGE_PARTITION_TABLE="gpt"'), "全仓必须 msdos")
+    # ⑤h 负例：DTS 里删掉面板灯节点，契约仍然声明了 [leds] —— 必须红。
+    # 2026-12-12 实机就是这个状态：红灯由 u-boot 点亮后没人熄，绿灯不亮。
+    dts_p = os.path.join(dst, "dts", "rk3588-ai-733.dts")
+    _bak = open(dts_p, encoding="utf-8").read()
+    open(dts_p, "w", encoding="utf-8").write(_bak.split("/ {")[0])
+    g = Gate()
+    check_board("ai-733", g)
+    cases.append(("DTS 删掉 gpio-leds（开机红灯不灭 / 绿灯不亮）",
+                  "通过" if any("没有 gpio-leds" in e for e in g.errs) else
+                  "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+    # 绿灯不闪的负例：把 heartbeat 换成 default-on（= 真值树里 fnOS 的写法）。
+    # 常亮看不出一块卡死的板子，本仓口径是必须闪。
+    open(dts_p, "w", encoding="utf-8", newline=chr(10)).write(
+        _bak.replace('"heartbeat"', '"default-on"'))
+    g = Gate()
+    check_board("ai-733", g)
+    cases.append(("绿灯 trigger 写成 default-on（灯不闪）",
+                  "通过" if any("green_trigger" in e for e in g.errs) else
+                  "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+    open(dts_p, "w", encoding="utf-8", newline=chr(10)).write(_bak)
+
     run_case("NETWORKING_STACK 改成 network-manager",
              lambda: _sub(gen, 'NETWORKING_STACK="none"', 'NETWORKING_STACK="network-manager"'),
              "全仓统一值")

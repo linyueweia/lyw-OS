@@ -79,6 +79,31 @@ source = "linyueweia/ai-ff（fnOS 实机提取，硬件事实最高真值）"
 [dts]
 files = ["dts/rk3588-ai-733.dts"]
 
+# 关机路径（本板独有：12V 总轨由板载 MCU 掌权，不是 RK806 说了算）
+#
+# 内核 poweroff 只写 PMIC 的 DEVICE_OFF（SoC 掉电）；MCU 没收到「正常关机」帧，
+# 会把这次掉电判成异常、重新拉电 ⇒ 用户看到的是「点关机 → 自己又开机」。
+# vendor 6.1 内核没有 innohi 驱动，DTS 里写 mcu,system-power-controller / wdt_*
+# 没有任何代码消费；正解是 systemd 关机末段由用户态发 i2c 断电帧
+# （帧格式取自 Armbian 侧实证 `i2ctransfer -y 4 w7@0x40 01 00 00 00 ff 00 00`）。
+#
+# 写在这里的每一项都必须**能被镜像门禁验出来** —— 只写在 DTS 里、没人消费的属性
+# 会让后来人以为「关机已经配好了」；这正是 ai-ii 那份镜像的问题：一条判据都没有。
+# 面板指示灯（真值树 gpio-leds，引脚与 label 逐字照抄 fnOS 实机提取）
+#   之前 DTS 里没有 leds 节点 ⇒ 内核从未接管这两颗灯：红灯由 u-boot 点亮后没人熄灭，
+#   所以「开机红灯、系统起来了还是红灯」，绿灯不亮。
+#   契约声明后由两道判据钉住：contract-gate 查 DTS 源里有这些 label，
+#   ai-733-parity-check 查编译出的 DTB 里引脚/label/trigger 全对。
+[leds]
+green = "LIGHT_BOARD_BLUE"       # GPIO2_B6（gpio@fec30000）
+red = "LIGHT_BOARD_YELLOW"       # GPIO0_C5（gpio@fd8a0000）
+green_trigger = "heartbeat"      # 启动成功后绿灯闪；常亮看不出卡死
+
+[power]
+shutdown_hook = "ai733-mcu-poweroff"      # 装到 /usr/lib/systemd/system-shutdown/
+shutdown_frame = "01,00,00,00,ff,00,00"   # 逐字节比对；逗号分隔（不能有空格：契约走 read 分词）
+shutdown_actions = ["poweroff", "halt"]   # 只有这两种动作允许断轨；reboot 绝不发帧
+
 # 板级附加钩子（内联进生成的 csc）
 #   mcu-poweroff.sh：本板 12V 总轨由 MCU 掌权，必须在 systemd 关机末段发 i2c 断电帧，
 #   否则「点关机 → MCU 把 SoC 掉电当异常 → 自动重启」（2026-12-12 实机复现）。

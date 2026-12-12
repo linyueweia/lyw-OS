@@ -53,6 +53,7 @@ def contract(bid):
         "default": n.get("default_interface", "-"),
         "black": n.get("blacklist_modules", []),
         "roceos": bool(r.get("extension")),
+        "power": w.get("power", {}),
     }
 
 
@@ -127,6 +128,26 @@ def build(tmp, bid):
                    os.path.join(M2, "etc/systemd/system/serial-getty@ttyFIQ0.service"))
     except OSError:
         pass
+    # ── ⑫ 关机路径所需件（只有契约 [power] 声明了的板才造）──
+    # 内容必须与真钩子同构：shebang 指向镜像内解释器、帧字节一致、显式排除 reboot。
+    pw = c["power"]
+    if pw.get("shutdown_hook"):
+        os.makedirs(os.path.join(M2, "usr/lib/systemd/system-shutdown"), exist_ok=True)
+        os.makedirs(os.path.join(M2, "usr/bin"), exist_ok=True)
+        open(os.path.join(M2, "usr/bin/python3"), "w").write("x")
+        os.chmod(os.path.join(M2, "usr/bin/python3"), 0o755)
+        # 假解释器路径必须在镜像里"可执行"，所以 shebang 用 /usr/bin/python3
+        hook = os.path.join(M2, "usr/lib/systemd/system-shutdown",
+                            pw["shutdown_hook"])
+        toks = re.split(r"[,\s]+", pw.get("shutdown_frame", "").strip())
+        frame = ", ".join("0x" + t.upper() for t in toks)
+        with open(hook, "w") as f:
+            f.write("#!/usr/bin/python3\n")
+            f.write("FRAME = bytes([%s])\n" % frame)
+            f.write('if sys.argv[1] not in ("poweroff", "halt"):\n    return 0\n')
+            # reboot/kexec 绝不发帧（真钩子同款注释，判据按关键字找它）
+            f.write('# reboot 时不发帧\n')
+        os.chmod(hook, 0o755)
     return M1, M2
 
 
@@ -311,6 +332,66 @@ def main():
         run("ai-733", M1, M2, img=fake_img(tmp))
         ck("⑩ roceos 服务缺 wants 链接 ⇒ 红（开机不启动）",
            "❌ roceos.service 未启用" in OUT, OUT)
+
+        print("\n==== ⑫ 关机路径：hook 在位 / 可执行 / 解释器在镜像内 / 帧逐字节 / 排除 reboot ====")
+        M1, M2 = build(tmp, "ai-733")
+        run("ai-733", M1, M2)
+        ck("⑫ hook 在位且可执行", "关机 hook 在位且可执行" in OUT, OUT)
+        ck("⑫ 解释器在镜像内", "关机 hook 的解释器在镜像内" in OUT, OUT)
+        ck("⑫ 帧与契约一致", "关机帧与契约一致" in OUT, OUT)
+        ck("⑫ 覆盖 poweroff/halt", "关机 hook 覆盖契约动作" in OUT, OUT)
+        ck("⑫ 明确排除 reboot", "关机 hook 明确排除了 reboot" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        shutil.rmtree(os.path.join(M2, "usr/lib/systemd/system-shutdown"))
+        run("ai-733", M1, M2)
+        ck("⑫ hook 不在位 ⇒ 红（点关机变自动重启 —— 用户实测的就是这条）",
+           "❌ 关机 hook 不在位" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        # Windows/NTFS 没有 POSIX 权限位：chmod 644 之后 [[ -x ]] 依旧为真，
+        # 这条负例本地必然测不出来。CI 在 ext4 上照跑，这里显式跳过并说明原因 ——
+        # 假装它过了比不测更糟。
+        if os.name == "nt":
+            print("  ⤼ ⑫ hook 不可执行 ⇒ 红：跳过（Windows 无 POSIX 权限位，CI 上照测）")
+        else:
+            os.chmod(os.path.join(M2, "usr/lib/systemd/system-shutdown",
+                                  "ai733-mcu-poweroff"), 0o644)
+            run("ai-733", M1, M2)
+            ck("⑫ hook 不可执行 ⇒ 红（systemd 只跑可执行文件）",
+               "❌ 关机 hook 不可执行" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        os.remove(os.path.join(M2, "usr/bin/python3"))
+        run("ai-733", M1, M2)
+        ck("⑫ 解释器不在镜像 ⇒ 红（shebang 指不到，关机时静默不执行）",
+           "❌ 关机 hook 的 shebang 指向" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        hookp = os.path.join(M2, "usr/lib/systemd/system-shutdown", "ai733-mcu-poweroff")
+        body = open(hookp).read().replace("0xFF", "0xFE")
+        open(hookp, "w").write(body)
+        run("ai-733", M1, M2)
+        ck("⑫ 帧抄错一位 ⇒ 红（i2c 上是另一个寄存器，照样关不掉）",
+           "❌ 关机帧与契约不符" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        hookp = os.path.join(M2, "usr/lib/systemd/system-shutdown", "ai733-mcu-poweroff")
+        open(hookp, "w").write("#!/usr/bin/python3\nFRAME = bytes(["
+                               "0x01, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00])\n"
+                               "send(FRAME)\n")  # 无条件发帧：reboot 也会断电
+        run("ai-733", M1, M2)
+        ck("⑫ 没排除 reboot ⇒ 红（重启会变成断电）",
+           "❌ 关机 hook 没有提到 reboot" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        hookp = os.path.join(M2, "usr/lib/systemd/system-shutdown", "ai733-mcu-poweroff")
+        open(hookp, "w").write("#!/usr/bin/python3\nFRAME = bytes(["
+                               "0x01, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00])\n"
+                               'if a not in ("poweroff",):\n    return 0\n'
+                               "# reboot\n")
+        run("ai-733", M1, M2)
+        ck("⑫ 只覆盖 poweroff 缺 halt ⇒ 红", "❌ 关机 hook 没有覆盖契约要求的动作" in OUT, OUT)
 
         rc = run("", tmp, tmp)
         ck("无 BOARD_ID ⇒ rc=2 拒跑（不许静默跳过）",
