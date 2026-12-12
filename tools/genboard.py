@@ -5,6 +5,7 @@
 产物：
   boards/<id>/config/boards/<id>.<csc>   板级配置（框架 config/boards/）
   boards/<id>/extensions/<ext>.sh        roceos 扩展薄壳（逻辑在 common/roceos-standard.inc）
+  .github/workflows/board-<id>.yml       **每板一个手动工作流**（Actions 侧栏点名字即选板）
 
 用法：
   python3 tools/genboard.py                # 生成全部板
@@ -18,7 +19,10 @@
   * 分区表要「统一」，就必须有机器强制点：生成器只写 msdos，contract-gate 再验一遍；
   * roceos 扩展同理：6 份 165~251 行里公共骨架逐字相同，差异只是板名与两三段
     板级逻辑，而且已经漂移（G68 那份停在早期版本）。收敛成「公共实现 + 薄壳」后，
-    薄壳也由生成器出，板级事实只活在 board.toml。
+    薄壳也由生成器出，板级事实只活在 board.toml；
+  * 每板工作流同理：6 份 200 行编排手写必漂。生成的镜像版由
+    tools/workflow-plan-lint.py --parity 逐步骤对齐 build.yml（权威版），
+    漏跟一步就红 —— 生成物不是「趁手就手改」的东西。
 """
 import os
 import re
@@ -28,6 +32,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOARDS = os.path.join(ROOT, "boards")
 TMPL = os.path.join(ROOT, "templates", "board." + "c" + "sc.tmpl")
 TMPL_ROCEOS = os.path.join(ROOT, "templates", "roceos-extension.sh.tmpl")
+TMPL_WORKFLOW = os.path.join(ROOT, "templates", "workflow-board.yml.tmpl")
+WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 PIN_FILE = os.path.join(ROOT, "official-roceos.txt")
 
 try:
@@ -177,6 +183,25 @@ def render(bid, cfg):
     return out
 
 
+def render_workflow(bid, cfg):
+    """渲染每板手动工作流：板级事实只替换 id / 名字，编排逻辑镜像 build.yml。
+
+    这里刻意不从 board.toml 推任何「跑什么」：跑什么由 build.yml 与板级判据决定，
+    本文件只回答「谁来点它」。多推一个字段，就多一处和权威版走散的机会。
+    """
+    vals = {
+        "@WF_BOARD@": bid,
+        "@WF_BOARD_NAME@": cfg["board"]["name"],
+    }
+    out = open(TMPL_WORKFLOW, encoding="utf-8").read()
+    for k, v in vals.items():
+        out = out.replace(k, str(v))
+    left = re.findall(r"@WF_[A-Z_]+@", out)
+    if left:
+        raise SystemExit(f"[gen] ✗ {bid}: 工作流模板占位符未替换 {left}")
+    return os.path.join(WORKFLOWS, f"board-{bid}.yml"), out
+
+
 def validate(bid, cfg):
     errs = []
     for sec, keys in REQUIRED.items():
@@ -272,9 +297,11 @@ def main():
         except SystemExit as e:
             bad |= fail(str(e))
             continue
-        if rdst is None:
-            continue
-        if not emit(rdst, rout, check, f"{bid} roceos 扩展"):
+        if rdst is not None:
+            if not emit(rdst, rout, check, f"{bid} roceos 扩展"):
+                bad |= 1
+        wdst, wout = render_workflow(bid, cfg)
+        if not emit(wdst, wout, check, f"{bid} 工作流"):
             bad |= 1
     return 1 if bad else 0
 

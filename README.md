@@ -62,6 +62,7 @@ lyw-os/
 │                                     #   铺进构建树是 userpatches/kernel/<dir>/，别多写一层 patch/）
 ├── templates/board.csc.tmpl          # 生成模板（板级配置）
 ├── templates/roceos-extension.sh.tmpl # 生成模板（roceos 扩展薄壳）
+├── templates/workflow-board.yml.tmpl # 生成模板（每板手动工作流）
 ├── tools/                            # ★ 唯一一套自检（见 tools/README.md）
 │   ├── boards/<id>-parity-check.py   # 板级断言表（叠加在通用判据上）
 │   ├── stage.py                      # 铺构建树（--check 静态验证布局闭合）
@@ -70,8 +71,14 @@ lyw-os/
 ├── docs/pitfalls/                    # ★ 统一坑库（见索引）
 ├── official-roceos.txt               # roceos 载荷 pin 唯一真源（全仓一份）
 ├── last-upstream-sha                 # armbian-easepi 上游 pin（全仓一份）
-└── .github/workflows/build.yml       # gate → upstream → dtb(matrix)
+└── .github/workflows/
+    ├── build.yml                     # 全仓入口：push / 定时 / 一次编多块（gate → plan → dtb/build matrix）
+    └── board-<id>.yml                # 每板手动入口（生成物）：Actions 侧栏点板名即编这块板
 ```
+
+> **手动只编一块板**：别在 `build.yml` 的 `board` 下拉里挑，直接点侧栏里那块板的名字。
+> `board-<id>.yml` 由 `tools/genboard.py` 从 `templates/workflow-board.yml.tmpl` 生成，
+> 与 `build.yml` 的 `dtb`/`build` 步骤逐条一致（`workflow-plan-lint.py --parity` 钉着）。
 
 ## 三、两条硬规则
 
@@ -121,7 +128,18 @@ git add -A && git commit
 
 ## 五、CI
 
-`.github/workflows/build.yml` 分层：
+**两个入口，一套逻辑**：
+
+| 入口 | 触发 | 用途 |
+|---|---|---|
+| `.github/workflows/build.yml` | push / 每日定时 / 手动（`board` 下拉） | 全仓门禁 + 按改动分片的 DTB 快验；手动时可选 `all` 或多块 |
+| `.github/workflows/board-<id>.yml` | **仅手动** | 只编这一块板。Actions 侧栏点板名 = 选板，不必在下拉里挑 |
+
+单板入口是**生成物**（`genboard.py`），不是手抄的 6 份：`dtb`/`build` 的步骤与
+`build.yml` 逐条相同，`--parity` 判据比对，改一边忘另一边就红。它**不带 push/schedule** ——
+否则 push 一次会同时触发两份文件，同一块板的 DTB 验两遍。
+
+`build.yml` 分层：
 
 | job | 粒度 | 做什么 |
 |---|---|---|
@@ -146,7 +164,9 @@ git add -A && git commit
 ### 5.1 新增一块板：加配置就能进 CI
 
 不需要改 workflow、不需要改脚本 —— 策划器按 `boards/*/board.toml` 发现板，
-`dtb`/`build` 的 matrix 由它驱动。一条命令起骨架：
+`dtb`/`build` 的 matrix 由它驱动；`genboard.py` 还会顺带生成
+`.github/workflows/board-<id>.yml`，侧栏里立刻多一个能点的板名。
+一条命令起骨架：
 
 ```bash
 python3 tools/newboard.py <新板id> --from dc-a588 --name "厂商 型号"

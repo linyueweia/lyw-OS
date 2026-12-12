@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""workflow-plan-lint.py —— 构建编排的「连带 skipped」静默失效门禁。
+"""workflow-plan-lint.py —— 构建编排的「连带 skipped」静默失效门禁 + 生成版一致性。
 
 背景（真事，2026-12）：build 作业 `needs: [gate, upstream, dtb]`，而 `dtb` 的
 自己的 if 不包含 `task == 'build'`。dispatch `task=build` 时 dtb 被自己的条件
@@ -11,20 +11,28 @@ GHA 的真实语义（本工具要模拟的就是它）：
             ∧ 【if 里没有任何状态函数时】所有 needs 都没有被 skipped/failed
 needs 里只要有 skipped，即使 if 为真也一律 skipped。
 
-所以本门禁做两件事：
+所以本门禁做三件事：
   1) 穷举 (event × inputs.task × count) 场景，按真实语义推演每个作业跑不跑；
      凡是「if 为真但会被 needs 连带拖死」的组合一律报红（要修，不是要忍）。
-  2) count 为 0（本次没有要构建的板）时，任何作业都不许跑——空 matrix 会让
+  2) count 为 0（本次没有要构建的板）时，任何下游作业都不许跑——空 matrix 会让
      fromJSON('[]') 直接报错，而门禁应当明确「本次不构建」。
+     单板工作流没有 count 这个概念（板是写死的），维度按文件自动收窄。
+  3) --parity：每板工作流是 build.yml 的**生成镜像**（第 6 块板之后还要长得一样），
+     逐步骤比对「名字 / run / uses / with」——任何一步只改了权威版没重生成，
+     或生成器手改跑偏，都在这里红。生成物的价值就在于它不会偷偷走散。
 
 用法：
-  python3 tools/workflow-plan-lint.py [--workflow .github/workflows/build.yml]
+  python3 tools/workflow-plan-lint.py                    # 推演全部工作流
+  python3 tools/workflow-plan-lint.py --workflow a.yml    # 只推演一个
+  python3 tools/workflow-plan-lint.py --parity            # 生成版 vs 权威版
   python3 tools/workflow-plan-lint.py --selftest
 """
 from __future__ import annotations
 
 import argparse
-import itertools
+import glob
+import json
+import os
 import sys
 from types import SimpleNamespace
 
@@ -34,11 +42,10 @@ except ImportError:  # pragma: no cover
     print("需要 pyyaml：pip install pyyaml", file=sys.stderr)
     sys.exit(2)
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CANON_EVENTS = ["push", "schedule", "workflow_dispatch"]
+CANON_TASKS = ["auto", "check", "dtb", "build"]
 STATUS_FUNCS = ("always(", "!cancelled(", "cancelled(", "success(", "failure(")
-
-EVENTS = ["push", "schedule", "workflow_dispatch"]
-TASKS = ["auto", "check", "dtb", "build"]
-COUNTS = ["6", "0"]
 
 
 def load_doc(path: str) -> dict:
@@ -120,41 +127,145 @@ def simulate(jobs: dict, event: str, task: str, count: str) -> dict:
     return state
 
 
+def dims(doc: dict):
+    """按文件真实形态收窄推演维度。
+
+    合仓唯一入口（build.yml）有 push/schedule/dispatch 三入口、有 board 输入、
+    有 gate.outputs.count 分片；每板工作流只有 dispatch、没有 board 输入、也没有
+    count（板写死在文件里）。用同一组硬编码维度去套两种文件，会得到一堆
+    「inputs.board 不存在」的假红，或者反过来放过真正的假绿。
+    """
+    on = doc.get("on") or doc.get(True) or {}
+    if isinstance(on, str):
+        on = {on: {}}
+    events = [e for e in CANON_EVENTS if e in on] or ["workflow_dispatch"]
+    tasks = CANON_TASKS
+    wd = on.get("workflow_dispatch") or {}
+    opts = ((wd.get("inputs") or {}).get("task") or {}).get("options")
+    if opts:
+        tasks = [t for t in CANON_TASKS if t in opts] or CANON_TASKS
+    blob = json.dumps(doc.get("jobs") or {}, ensure_ascii=False)
+    counts = ["6", "0"] if "outputs.count" in blob else ["1"]
+    return events, tasks, counts
+
+
+def has_board_matrix(doc: dict) -> bool:
+    for job in (doc.get("jobs") or {}).values():
+        m = ((job or {}).get("strategy") or {}).get("matrix") or {}
+        if isinstance(m, dict) and "board" in m:
+            return True
+    return False
+
+
 def lint(doc: dict) -> list[str]:
     jobs = doc.get("jobs") or {}
     fails: list[str] = []
+    events, tasks, counts = dims(doc)
 
     # workflow 级 concurrency = 整个 run 串行，且 GitHub 只保留一个 pending run：
     # dispatch 一块板时，会把排在后面的另一块板的 run 直接顶掉。要按板隔离，
-    # 并发组必须写到作业上（group 里含 matrix.board）。
+    # 并发组必须写到作业上（group 里含 matrix.board）。单板工作流没有 matrix，
+    # 它的 run 天然只服务一块板，这条不适用。
     conc = doc.get("concurrency")
-    if conc:
+    if conc and has_board_matrix(doc):
         grp = conc.get("group", "") if isinstance(conc, dict) else str(conc)
         if "board" not in grp:
             fails.append(f"workflow 级 concurrency（group={grp!r}）会把单板 run 互相顶掉 —— "
                          f"并发组要下移到 dtb/build 作业上，并按 matrix.board 分组")
-    for event, task, count in itertools.product(EVENTS, TASKS, COUNTS):
-        if event != "workflow_dispatch" and task != "auto":
-            continue  # push/schedule 看不到 inputs
-        state = simulate(jobs, event, task, count)
-        tag = f"{event}/task={task}/count={count}"
-        for name, st in sorted(state.items()):
-            if st == "blocked":
-                needs = jobs[name].get("needs")
-                if isinstance(needs, str):
-                    needs = [needs]
-                dead = [n for n in (needs or []) if state.get(n) != "run"]
-                fails.append(
-                    f"{tag}: 作业「{name}」自己的 if 为真，却被 needs={dead} 的 "
-                    f"skipped 连带按住 —— if 里需要加状态函数（如 !cancelled()），"
-                    f"或让上游在该场景下真的运行"
-                )
-            # count=0 只在「下游作业」上要求不跑：gate 是全仓级的第一层、count 就是
-            # 它自己算出来的，它必须跑（跑完才知道没有板要构建）。判据取「有 needs
-            # 即下游」，不依赖 fixture 里是否声明了 matrix —— 依赖 matrix 的写法会
-            # 让少写 strategy 的作业漏判（本工具第一版就漏了）。
-            if count == "0" and st != "skip" and (jobs[name].get("needs")):
-                fails.append(f"{tag}: 没有板要构建（count=0）时下游「{name}」仍会运行，空 matrix 会报错")
+    for event in events:
+        for task in tasks:
+            if event != "workflow_dispatch" and task != "auto":
+                continue  # push/schedule 看不到 inputs
+            for count in counts:
+                state = simulate(jobs, event, task, count)
+                tag = f"{event}/task={task}/count={count}"
+                for name, st in sorted(state.items()):
+                    if st == "blocked":
+                        needs = jobs[name].get("needs")
+                        if isinstance(needs, str):
+                            needs = [needs]
+                        dead = [n for n in (needs or []) if state.get(n) != "run"]
+                        fails.append(
+                            f"{tag}: 作业「{name}」自己的 if 为真，却被 needs={dead} 的 "
+                            f"skipped 连带按住 —— if 里需要加状态函数（如 !cancelled()），"
+                            f"或让上游在该场景下真的运行"
+                        )
+                    # count=0 只在「下游作业」上要求不跑：gate 是全仓级的第一层、count 就是
+                    # 它自己算出来的，它必须跑（跑完才知道没有板要构建）。判据取「有 needs
+                    # 即下游」，不依赖 fixture 里是否声明了 matrix —— 依赖 matrix 的写法会
+                    # 让少写 strategy 的作业漏判（本工具第一版就漏了）。
+                    if count == "0" and st != "skip" and (jobs[name].get("needs")):
+                        fails.append(f"{tag}: 没有板要构建（count=0）时下游「{name}」仍会运行，空 matrix 会报错")
+    return fails
+
+
+# ────────────────────────────────────── 生成版（每板工作流）vs 权威版（build.yml）
+# build.yml 里只该它有的步骤（分片策划器）：单板工作流板是写死的，不需要算。
+PARITY_ONLY_IN_BUILD = ("plan",)
+
+
+def _norm(text: str, bid: str) -> str:
+    """把两块板的差异抹平：矩阵版 `${{ matrix.board }}` 与镜像版的具体板 id 等价。"""
+    t = text.replace("${{ matrix.board }}", "@@B@@")
+    if bid:
+        t = t.replace(bid, "@@B@@")
+    return t.replace("\r\n", "\n").strip()
+
+
+def _step_key(step: dict, bid: str):
+    with_ = {k: _norm(str(v), bid) for k, v in (step.get("with") or {}).items()}
+    return (
+        _norm(str(step.get("name", "")), bid),
+        _norm(str(step.get("uses", "")), bid),
+        json.dumps(with_, sort_keys=True, ensure_ascii=False),
+        _norm(str(step.get("run", "")), bid),
+    )
+
+
+def _steps(job: dict) -> list:
+    return [s for s in (job.get("steps") or []) if isinstance(s, dict)]
+
+
+def parity(build_doc: dict, board_doc: dict, bid: str) -> list[str]:
+    fails: list[str] = []
+    bjobs, gjobs = build_doc.get("jobs") or {}, board_doc.get("jobs") or {}
+    for jname in ("dtb", "build"):
+        if jname not in gjobs:
+            fails.append(f"每板工作流缺作业「{jname}」——镜像版落后于 build.yml")
+            continue
+        want = [_step_key(s, bid) for s in _steps(bjobs.get(jname) or {})
+                if s.get("id") not in PARITY_ONLY_IN_BUILD]
+        got = [_step_key(s, bid) for s in _steps(gjobs[jname])]
+        if want == got:
+            continue
+        for i in range(max(len(want), len(got))):
+            a = want[i] if i < len(want) else None
+            b = got[i] if i < len(got) else None
+            if a == b:
+                continue
+            an = (a[0] if a else "<无>")
+            bn = (b[0] if b else "<无>")
+            fails.append(
+                f"{bid} 的 {jname} 第 {i + 1} 步与 build.yml 不一致："
+                f"权威版={an!r} 镜像版={bn!r} —— 改了 build.yml 就要重跑 genboard.py，"
+                f"或反过来把模板改回去（生成物不许手改）"
+            )
+            break
+    return fails
+
+
+def parity_all(scan_root: str = ROOT) -> list[str]:
+    build = os.path.join(scan_root, ".github", "workflows", "build.yml")
+    if not os.path.exists(build):
+        return ["缺 .github/workflows/build.yml —— 权威版不在，无从比对"]
+    doc = load_doc(build)
+    fails: list[str] = []
+    files = sorted(glob.glob(os.path.join(scan_root, ".github", "workflows", "board-*.yml")))
+    if not files:
+        return ["没有任何 .github/workflows/board-*.yml —— 每板工作流没生成（跑 genboard.py）"]
+    for f in files:
+        bid = os.path.basename(f)[len("board-"):-len(".yml")]
+        fails += parity(doc, load_doc(f), bid)
     return fails
 
 
@@ -205,37 +316,121 @@ def selftest() -> int:
     # 第三负例：workflow 级 concurrency（单板 run 会互相顶掉）
     serial = yaml.safe_load(SELFTEST_FIXED)
     serial["concurrency"] = {"group": "build-${{ github.ref }}", "cancel-in-progress": False}
+    serial["jobs"]["dtb"]["strategy"] = {"matrix": {"board": "${{ fromJSON(needs.gate.outputs.boards) }}"}}
     if not any("concurrency" in f for f in lint(serial)):
         fails.append("负例（workflow 级 concurrency）没被抓到")
+    # 第四负例：单板工作流的维度要自动收窄 —— 没有 count、没有 board 输入时，
+    # 不能因为「缺 count 输出」就假红，也不能因为「没有 push 入口」就漏推演。
+    single = yaml.safe_load("""\
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        default: auto
+        options: [auto, check, dtb, build]
+jobs:
+  gate: {}
+  dtb:
+    needs: gate
+  build:
+    needs: [gate, dtb]
+    if: "!cancelled() && (inputs.task == 'auto' || inputs.task == 'build')"
+""")
+    if lint(single):
+        fails.append("单板工作流（无 count / 无 board 输入）被误判：" + "; ".join(lint(single)[:2]))
+    # 第五负例：单板工作流把 !cancelled() 去掉 → dtb 一 skip，build 就被连带假绿
+    single_bad = yaml.safe_load("""\
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        default: auto
+        options: [auto, check, dtb, build]
+jobs:
+  gate: {}
+  dtb:
+    needs: gate
+    if: inputs.task != 'auto'
+  build:
+    needs: [gate, dtb]
+    if: inputs.task == 'auto' || inputs.task == 'build'
+""")
+    if not any("连带按住" in f for f in lint(single_bad)):
+        fails.append("负例（单板工作流缺状态函数）没被抓到")
+
+    # 生成版一致性：拿真仓的两份文件当夹具（真产物才验得出生成器有没有走散）
+    real_build = os.path.join(ROOT, ".github", "workflows", "build.yml")
+    real_board = os.path.join(ROOT, ".github", "workflows", "board-ai-733.yml")
+    if os.path.exists(real_build) and os.path.exists(real_board):
+        bdoc, gdoc = load_doc(real_build), load_doc(real_board)
+        if parity(bdoc, gdoc, "ai-733"):
+            fails.append("真仓生成版与 build.yml 已经不一致：" + parity(bdoc, gdoc, "ai-733")[0][:120])
+        tampered = json.loads(json.dumps(gdoc))
+        steps = tampered["jobs"]["dtb"]["steps"]
+        del steps[len(steps) // 2]
+        if not any("不一致" in f or "落后" in f for f in parity(bdoc, tampered, "ai-733")):
+            fails.append("负例（生成版被删掉一步）没被抓到 —— 一致性判据没在干活")
 
     for f in fails:
         print("✗ " + f)
     if fails:
         return 1
-    print(f"✓ workflow-plan-lint 自测通过（负例统共 {len(got_bad)} 条被捕获，正例 0 误判）")
+    print(f"✓ workflow-plan-lint 自测通过（负例统共 {len(got_bad) + 1} 条被捕获，正例 0 误判，生成版一致性生效）")
     return 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--workflow", default=".github/workflows/build.yml")
+    ap.add_argument("--workflow", default=None,
+                    help="只推演这一个文件（默认推演 .github/workflows/*.yml 全部）")
+    ap.add_argument("--parity", action="store_true",
+                    help="生成版（每板工作流）与权威版（build.yml）逐步骤比对")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
     if args.selftest:
         return selftest()
 
-    doc = load_doc(args.workflow)
-    jobs = doc.get("jobs") or {}
-    if not jobs:
-        print(f"::error::{args.workflow} 里没有 jobs", file=sys.stderr)
-        return 1
-    fails = lint(doc)
-    if fails:
+    if args.parity:
+        fails = parity_all()
         for f in fails:
             print("✗ " + f)
+        if fails:
+            return 1
+        n = len(glob.glob(os.path.join(ROOT, ".github", "workflows", "board-*.yml")))
+        print(f"✓ 生成版一致性：{n} 个每板工作流与 build.yml 的 dtb/build 步骤逐条相同")
+        return 0
+
+    paths = ([args.workflow] if args.workflow
+             else sorted(glob.glob(os.path.join(ROOT, ".github", "workflows", "*.yml"))))
+    if not paths:
+        print("::error::没有找到任何工作流文件", file=sys.stderr)
         return 1
-    print(f"✓ 编排推演通过：{len(jobs)} 个作业，{len(EVENTS) * len(TASKS) * len(COUNTS)} 种场景下均无「想跑却被连带跳过」")
-    print("  场景：event=push/schedule/dispatch × task=auto/check/dtb/build × count=6/0")
+    fails: list[str] = []
+    total_jobs = 0
+    for p in paths:
+        try:
+            doc = load_doc(p)
+        except yaml.YAMLError as e:
+            # 06.1 那种「run 失败但 jobs 数为 0」：文件根本没被解析。本地就红，
+            # 别等 push 之后去 API 里数 jobs。
+            fails.append(f"{os.path.basename(p)} YAML 解析失败：{str(e).splitlines()[0][:160]}")
+            continue
+        jobs = doc.get("jobs") or {}
+        if not jobs:
+            fails.append(f"{os.path.basename(p)} 里没有 jobs")
+            continue
+        total_jobs += len(jobs)
+        fails += [f"{os.path.basename(p)}: {m}" for m in lint(doc)]
+    for f in fails:
+        print("✗ " + f)
+    if fails:
+        return 1
+    print(f"✓ 编排推演通过：{len(paths)} 个工作流 / {total_jobs} 个作业，"
+          f"各入口 × 各 task 下均无「想跑却被连带跳过」，也没有 count=0 时空跑下游")
+    print("  维度按文件自动收窄：三入口工作流推 push/schedule/dispatch × count=6/0；"
+          "单板工作流只推 dispatch × 自身 task 选项")
     return 0
 
 

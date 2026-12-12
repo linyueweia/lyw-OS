@@ -14,6 +14,8 @@
   ⑤ extensions 声明的每个板级 .sh 必须真实存在；istorenext 由框架提供，不要求本仓有
   ⑥ truth 件存在；有 SHA256SUMS 就逐条校验（取证基线不许被悄悄改动）
   ⑦ dts 文件存在，且与 boot_fdt_file 对得上
+  ⑧ 每板工作流双向清单：boards/<id>/ ⟷ .github/workflows/board-<id>.yml
+     （孤儿工作流会挂在侧栏里，一点就炸；缺工作流则这块板手动点不到）
 
 用法：
   python3 tools/contract-gate.py            # 全部板
@@ -31,6 +33,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOARDS = os.path.join(ROOT, "boards")
+WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 
 try:
     import tomllib
@@ -521,6 +524,23 @@ def selftest():
                   "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
     open(dts_p, "w", encoding="utf-8", newline=chr(10)).write(_bak)
 
+    # ⑧ 每板工作流双向清单：孤儿工作流 / 有板没工作流，两个方向都要响
+    wfdir = os.path.join(tmp, ".github", "workflows")
+    os.makedirs(wfdir, exist_ok=True)
+    ghost = os.path.join(wfdir, "board-ghost.yml")
+    open(ghost, "w", encoding="utf-8").write("name: ghost\n")
+    g = Gate()
+    check_workflow_inventory(g, tmp)
+    cases.append(("孤儿工作流 board-ghost.yml（boards/ghost/ 不存在）",
+                  "通过" if any("孤儿" in e for e in g.errs) else
+                  "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+    os.remove(ghost)
+    g = Gate()
+    check_workflow_inventory(g, tmp)
+    cases.append(("有板却没有对应工作流（侧栏点不到）",
+                  "通过" if any("侧栏点不到" in e for e in g.errs) else
+                  "未按预期报红（实际红：" + ("; ".join(g.errs)[:120] or "无") + "）"))
+
     run_case("NETWORKING_STACK 改成 network-manager",
              lambda: _sub(gen, 'NETWORKING_STACK="none"', 'NETWORKING_STACK="network-manager"'),
              "全仓统一值")
@@ -612,6 +632,38 @@ def _sub(path, old, new):
     open(path, "w", encoding="utf-8").write(t.replace(old, new, 1))
 
 
+def check_workflow_inventory(g, root=None):
+    """每板工作流的双向清单：板 ⟷ .github/workflows/board-<id>.yml。
+
+    单板工作流是**生成物**（board.toml → board-<id>.yml），所以"缺"这一侧本该由
+    genboard.py --check 抓；这里再判一遍是为了给一句人话的错误 —— 侧栏里点不到
+    这块板，第一反应应该是"我是不是忘了跑生成器"，而不是去翻 YAML。
+
+    反向更要判：`board-x.yml` 留着、`boards/x/` 删了，那个工作流一点就会在
+    checkout 之后炸（boards/x/board.toml 不存在），而且它还会一直挂在侧栏里误导人。
+    """
+    root = root or ROOT
+    wfdir = os.path.join(root, ".github", "workflows")
+    bdir = os.path.join(root, "boards")
+    if not os.path.isdir(wfdir):
+        return                      # 夹具仓（contract-gate / newboard 自测）没有这一层
+    have = set()
+    for f in sorted(os.listdir(wfdir)):
+        if not (f.startswith("board-") and f.endswith(".yml")):
+            continue
+        bid = f[len("board-"):-len(".yml")]
+        have.add(bid)
+        if not os.path.isfile(os.path.join(bdir, bid, "board.toml")):
+            g.err(bid, f".github/workflows/{f} 是孤儿 —— 没有 boards/{bid}/board.toml，"
+                      f"点它会立刻失败（删掉它，或把板目录补回来）")
+    for d in sorted(os.listdir(bdir)):
+        if not os.path.isfile(os.path.join(bdir, d, "board.toml")):
+            continue
+        if d not in have:
+            g.err(d, f"缺 .github/workflows/board-{d}.yml —— Actions 侧栏点不到这块板"
+                     f"（跑 python3 tools/genboard.py 生成）")
+
+
 def check_inventory(g):
     """boards/ 下每个目录都必须是「可构建的板」。
 
@@ -640,6 +692,7 @@ def main():
     else:
         ids = sorted(d for d in os.listdir(BOARDS) if os.path.isdir(os.path.join(BOARDS, d)))
         check_inventory(g)
+        check_workflow_inventory(g)
         check_clones(g, ids)
         for bid in ids:
             check_board(bid, g)

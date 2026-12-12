@@ -9,11 +9,13 @@
   2. 文件名与文本里的母板 id 全部替换成新板 id；
   3. tree 级改写：truth.kind="none"（等你自己取证）、gates.audit="none"、
      gates.parity=""（等你自己写判据）、legacy_repo="" ；
-  4. 跑 genboard.py 生成 csc / roceos 扩展；
+  4. 跑 genboard.py 生成 csc / roceos 扩展 / **每板手动工作流**；
   5. 跑 contract-gate 只验这一块板，把「还差什么」直接打印成 TODO。
 
 之后不需要改任何 workflow / 脚本：策划器按 boards/*/board.toml 发现板，
-CI 的 dtb/build matrix 由它驱动，新板自动进入（有 plan-boards.py --selftest 钉着）。
+CI 的 dtb/build matrix 由它驱动（push 侧），而 `.github/workflows/board-<id>.yml`
+由生成器出（手动侧：Actions 侧栏点这块板的名字即构建它）。
+两条路都有自测钉着：plan-boards.py --selftest / 本文件 --selftest。
 
 用法：
   python3 tools/newboard.py r5s-lite --from dc-a588 --name "NanoPi R5S Lite"
@@ -195,6 +197,11 @@ def selftest() -> int:
         csc = os.path.join(dst, "config", "boards", "zz-new.csc")
         if not os.path.isfile(csc):
             fails.append("生成物 boards/zz-new/config/boards/zz-new.csc 不存在")
+        wf = os.path.join(tmp, ".github", "workflows", "board-zz-new.yml")
+        if not os.path.isfile(wf):
+            fails.append("生成物 .github/workflows/board-zz-new.yml 不存在（新板在侧栏点不到）")
+        elif "构建 · ZZ New Board（zz-new）" not in open(wf, encoding="utf-8").read():
+            fails.append("新板工作流的 name 没换成新板名（工作流模板占位符没替换）")
 
         from importlib import util as _util
         spec = _util.spec_from_file_location("pb", os.path.join(tmp, "tools", "plan-boards.py"))

@@ -1,0 +1,392 @@
+# =============================================================================
+# 单板工作流模板 —— 由 tools/genboard.py 渲染成 .github/workflows/board-<id>.yml
+#
+# 为什么要有「每板一个工作流」：
+#   合仓后只有 build.yml 一个入口，手动构建要在 Run workflow 的下拉里挑板（inputs.board）。
+#   真实使用中这一步老是走神：点了 Build 以为会编某块板，实际用了默认值 all，
+#   或者反过来点了 all 烧掉六份 90 分钟。Actions 侧栏点名字 = 选板，才是人的直觉。
+#
+# 为什么是「生成」而不是手写 6 份，也不是 reusable workflow：
+#   * 手写 6 份 = 6 份 200 行逻辑，改一处漏一处（7 仓时代已经有实证）；
+#   * reusable（workflow_call）能把逻辑收成一份，但 build.yml 那套「gate 只跑一次
+#     + matrix 分片」的编排搬进被调用工作流后，all-boards 一次 run 会跑 6 次 gate；
+#     而且被调用工作流的作业级 concurrency 支持情况文档没写清，赌不起。
+#   所以：逻辑只活在 build.yml（权威）+ 本模板（镜像），
+#   tools/workflow-plan-lint.py --parity 逐步骤比对两者 —— 模板漏跟一步就红。
+#
+# 本工作流是【手动专用】：不带 push / schedule 触发。
+#   否则 push 一次会同时触发 build.yml 与本文件，同一块板的 DTB 验两遍。
+#   push 分片仍归 build.yml（plan-boards.py 按改动路径决定跑哪几块板）。
+# =============================================================================
+name: "构建 · @WF_BOARD_NAME@（@WF_BOARD@）"
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "任务：auto=门禁+DTB+整机｜check=只查｜dtb=只编 DTB｜build=整机构建"
+        required: false
+        type: choice
+        default: auto
+        options: [auto, check, dtb, build]
+
+# 与 build.yml 保持同值（不是随便抄的）：两个入口跑的是同一套构建，权限只要
+# 有一边不同，就会出现「同一个 commit 在 All 里能编、点板名就 403」这种鬼故事。
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_REPO: jjm2473/armbian-easepi
+  UPSTREAM_REF: easepi-v26.02
+  KERNEL_REPO: armbian/linux-rockchip
+  KERNEL_REF: rk-6.1-rkr5.1
+
+jobs:
+  # ── ① 全仓契约门禁 ───────────────────────────────────────────────────────
+  # 单板工作流也跑全仓门禁：本板构建失败前先要知道「契约/生成物/判据自测」是对的，
+  # 否则错误会被误当成板级问题（历史上就有过：门禁假绿 + 板级判据没写，编出来的
+  # 镜像谁也不敢信）。这一步 2~3 分钟，比 90 分钟整机构建便宜得多。
+  gate:
+    name: 契约门禁（标准化）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 版本（contract-gate 需要 tomllib / 3.11+）
+        run: python3 -V
+
+      - name: 生成物一致性（board.toml → csc / 每板工作流，手改即红）
+        run: python3 tools/genboard.py --check
+
+      - name: 负例自测（门禁不会红 = 门禁没在干活）
+        run: python3 tools/contract-gate.py --selftest
+
+      - name: 全仓契约门禁（分区表统一 msdos / 公共字段同值 / 网口身份 / 取证件）
+        run: python3 tools/contract-gate.py
+
+      - name: dts-lint 自测
+        run: python3 tools/dts-lint.py --selftest
+
+      - name: 公共钩子实跑（假 SDCARD：网口四文件 / 管理地址守护 / 驱动口径）
+        run: python3 tools/hooks-sim.py
+
+      # 扩展里的 [[ -L ]] 类断言只有在真 Linux 上才成立（Windows 建不了原生符号链接），
+      # 所以这一步在 CI 跑完整钩子：装机 + 自证全走一遍，假载荷 3 秒。
+      - name: roceos 扩展实跑（假载荷装到假 rootfs，含全部链接断言）
+        run: python3 tools/roceos-sim.py
+
+      - name: 构建树铺盘自检（DTS/补丁/扩展/overlay 真的会被框架看到）
+        run: |
+          python3 tools/stage.py --selftest
+          python3 tools/stage.py --all --check
+
+      # 板级 extras 钩子内联进 csc 后，构建树里没有 boards/<id>/ —— 钩子取静态件
+      # 必须走 ${USERPATCHES_PATH}/assets/。铺错的话整机构建跑到 customize-image
+      # 才 exit_with_error（约 90 分钟末尾），所以这里先在假 rootfs 上实跑。
+      - name: 板级钩子实跑（extras 钩子在构建树里真能装成）
+        run: python3 tools/extras-sim.py
+
+      - name: 脚本可加载（搬目录/改名的 import 断链）
+        run: python3 tools/import-smoke.py
+
+      - name: 文档相对链接（合仓后 ../tools ../.github 会静默失效）
+        run: python3 tools/link-audit.py
+
+      # 布局一改，凡是读了某个路径的东西都是消费者 —— 包括只为打印的那一行。
+      # 2026-12 就是这样挂的：stage.py 改到 userpatches/kernel/<dir>，workflow 里
+      # 一行 find userpatches/patch 让六块板在 9 秒内全部失败。真铺一棵树再核对。
+      - name: 布局消费者（workflow 引用的 userpatches 路径真的存在）
+        run: python3 tools/layout-lint.py
+
+      - name: 布局消费者自测（负例不响 = 判据没在干活）
+        run: python3 tools/layout-lint.py --selftest
+
+      # 2026-12 真事：dispatch task=build 时 dtb 被自己的 if 跳过，6 个整机构建
+      # 全被连带 skipped，run 却报 success —— 什么都没干而结论绿。这里按 GHA
+      # 的真实语义把每种场景推演一遍，这种假绿在门禁里就红。
+      # 同时逐步骤比对 build.yml 与本文件（生成的镜像版不能落后于权威版）。
+      - name: 编排推演 + 生成/权威一致性（假绿 / 模板漂移）
+        run: |
+          python3 tools/workflow-plan-lint.py --selftest
+          python3 tools/workflow-plan-lint.py
+          python3 tools/workflow-plan-lint.py --parity
+
+      - name: 镜像门禁自测（假树验证 ④/⑨/⑩/⑪/⑫ 判据真会红）
+        run: python3 tools/verify-image-gate-selftest.py
+
+      # 策划器决定「本次跑哪几块板」，它错了就是「要么全量白烧，要么某块板永远
+      # 不被跑」。单板分片、共享层全量、漏板即红，三条都得先证明会红再信它。
+      - name: 策划器自测（单板分片 / 共享层全量 / 漏板即红）
+        run: python3 tools/plan-boards.py --selftest
+
+      # 新板接入的唯一入口：加 boards/<id>/board.toml 就该自动进 CI（含本文件）。
+      # 这里在临时仓里真造一块板跑全链（造板→生成 csc+工作流→门禁→策划器纳入）。
+      - name: 新板接入自测（造板 → 生成 → 门禁 → 策划器纳入）
+        run: python3 tools/newboard.py --selftest
+
+  # ── ② 上游跟踪 ───────────────────────────────────────────────────────────
+  upstream:
+    name: 上游跟踪
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 比对 easepi HEAD 与 last-upstream-sha
+        run: |
+          set -e
+          want="$(cat last-upstream-sha)"
+          got="$(git ls-remote "https://github.com/${UPSTREAM_REPO}" "refs/heads/${UPSTREAM_REF}" | cut -f1)"
+          echo "pin=${want}  head=${got}"
+          if [ "$want" != "$got" ]; then
+            echo "::notice::上游有更新（${want} → ${got}），本次构建继续，需人工确认是否跟版"
+          fi
+
+  # ── ③ 板级 DTB 快验（本板）───────────────────────────────────────────────
+  # 无 if：四种 task 都先过 DTB。整机构建要烧 90 分钟，这里 1 分钟。
+  dtb:
+    name: "DTB 快验 · @WF_BOARD@"
+    needs: [gate, upstream]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: dtb-@WF_BOARD@
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 dtc
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler
+          dtc --version
+
+      - name: 读板级事实（board.toml 是唯一真源）
+        id: meta
+        run: |
+          python3 - "@WF_BOARD@" <<'PY' >> "$GITHUB_OUTPUT"
+          import sys, tomllib
+          bid = sys.argv[1]
+          cfg = tomllib.load(open(f"boards/{bid}/board.toml", "rb"))
+          dts = [f for f in cfg["dts"]["files"] if f.endswith(".dts")][0]
+          print("dts=" + dts)
+          print("fdt=" + cfg["build"]["boot_fdt_file"])
+          print("parity=" + cfg["gates"].get("parity", ""))
+          print("order=" + ",".join(cfg["network"]["order"]))
+          print("admin=" + cfg["network"]["admin_ip"])
+          PY
+
+      - name: 板级 DTS 语法门
+        run: |
+          set -e
+          python3 tools/dts-lint.py "boards/@WF_BOARD@/${{ steps.meta.outputs.dts }}"
+
+      - name: 板级判据自测（负例不响 = 判据没在干活）
+        run: |
+          set -e
+          p="${{ steps.meta.outputs.parity }}"
+          if [ -z "$p" ] || [ ! -f "$p" ]; then
+            echo "::error::@WF_BOARD@ 未提供板级判据（board.toml gates.parity）"
+            exit 1
+          fi
+          python3 "$p" --selftest
+
+      - name: 预置板级 DTS/DTSI，再抓 vendor 内核 include 链
+        run: |
+          set -e
+          set -x
+          dts="boards/@WF_BOARD@/${{ steps.meta.outputs.dts }}"
+          mkdir -p kern/arch/arm64/boot/dts/rockchip
+          # 板级 dtsi 在仓库里（不在内核树），必须先就位：fetch 脚本遇到本地已存在的
+          # 文件会直接跳过，否则会去远端找同名文件、404 之后整条链断。
+          cp boards/@WF_BOARD@/dts/*.dts* kern/arch/arm64/boot/dts/rockchip/
+          python3 tools/fetch_dts_chain.py kern "$dts"
+          du -sh kern
+
+      - name: cpp + dtc 编译板级 DTB（与内核对齐：-@ / include 顺序）
+        run: |
+          set -e
+          dts="boards/@WF_BOARD@/${{ steps.meta.outputs.dts }}"
+          base="$(basename "$dts")"
+          cd kern
+          cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp \
+              -I scripts/dtc/include-prefixes -I arch/arm64/boot/dts/rockchip \
+              -I include/dt-bindings -I include \
+              "arch/arm64/boot/dts/rockchip/$base" -o "/tmp/$base.prev"
+          # -@ 必须带：vendor 树的 pinctrl 组带 /omit-if-no-ref/，不加会把 348 个
+          # /pinctrl/* 组丢掉（1537→1189 节点），与取证基线比对时会产生成片假红。
+          dtc -@ -I dts -O dtb -o "/tmp/board.dtb" "/tmp/$base.prev"
+          ls -l /tmp/board.dtb
+
+      - name: 板级 DTB 判据
+        run: |
+          set -e
+          python3 "${{ steps.meta.outputs.parity }}" /tmp/board.dtb
+
+      - name: 控制台/挂根门禁（/chosen 无 bootargs、stdout-path 在位、fiq 未独占）
+        run: python3 tools/console-rootfs-gate.py /tmp/board.dtb
+
+      - name: 全树审计（按 gates.audit 选工具，跨内核线的基线不硬比）
+        run: |
+          set -e
+          audit="$(python3 -c "import tomllib;print(tomllib.load(open('boards/@WF_BOARD@/board.toml','rb'))['gates'].get('audit','none'))")"
+          truth="$(python3 -c "import tomllib;print(tomllib.load(open('boards/@WF_BOARD@/board.toml','rb'))['truth'].get('dtb',''))")"
+          echo "audit=$audit truth=$truth"
+          if [ "$audit" = "factory-parity" ] && [ -n "$truth" ] && [ -f "boards/@WF_BOARD@/$truth" ]; then
+            python3 tools/factory-parity-audit.py "boards/@WF_BOARD@/$truth" /tmp/board.dtb
+          elif [ "$audit" = "hardware-truth" ] && [ -n "$truth" ] && [ -f "boards/@WF_BOARD@/$truth" ]; then
+            python3 tools/hardware-truth-gate.py "boards/@WF_BOARD@/$truth" /tmp/board.dtb --console ttyS2
+          else
+            echo "::notice::@WF_BOARD@ 无同线基线（audit=$audit），跳过全树审计"
+          fi
+
+      - name: 网口身份回读（eth_order 与 board.toml 逐字一致）
+        run: |
+          set -e
+          order="${{ steps.meta.outputs.order }}"
+          [ -n "$order" ] || { echo "::error::eth_order 为空"; exit 1; }
+          echo "eth_order = $order"
+          echo "admin    = ${{ steps.meta.outputs.admin }}"
+
+      - name: 上传 DTB
+        uses: actions/upload-artifact@v4
+        with:
+          name: dtb-@WF_BOARD@
+          path: /tmp/board.dtb
+          if-no-files-found: error
+
+  # ── ④ 整机构建（仅 task=auto|build）──────────────────────────────────────
+  # 【必须带 !cancelled()】GHA 默认语义：needs 里任何一个作业 skipped，本作业
+  # 无论 if 是否为真都跟着 skipped。加了状态函数，if 才真正被求值 ——
+  # 否则「想跑却被上游跳过带死」会以 success 收场（2026-12 真实假绿）。
+  build:
+    name: "整机构建 · @WF_BOARD@"
+    needs: [gate, upstream, dtb]
+    if: "!cancelled() && (inputs.task == 'auto' || inputs.task == 'build')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    # 同一块板的两次构建串行（并发编同一块板只会互相踩缓存）；别的板不受影响。
+    concurrency:
+      group: image-@WF_BOARD@
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 读板级事实（board.toml 是唯一真源）
+        id: meta
+        run: |
+          python3 - "@WF_BOARD@" <<'PY' >> "$GITHUB_OUTPUT"
+          import sys, tomllib
+          cfg = tomllib.load(open(f"boards/{sys.argv[1]}/board.toml", "rb"))
+          b = cfg["build"]
+          print("extensions=" + ",".join(b["extensions"]))
+          print("ext=" + (cfg.get("roceos", {}).get("extension") or ""))
+          print("fdt=" + b["boot_fdt_file"])
+          # 构建参数也一律从契约读：以前 compile.sh 那行把 BRANCH/RELEASE/
+          # BUILD_MINIMAL/BUILD_DESKTOP 写死，六板里只要有一块要和别人不同，
+          # 就会「构建成功但装错口径」—— 契约字段既然是唯一真源，这里就别再抄一份。
+          print("branch=" + b.get("kernel_target", "vendor"))
+          print("release=" + b.get("release", "trixie"))
+          print("minimal=" + ("yes" if b.get("minimal", True) else "no"))
+          print("desktop=" + ("yes" if b.get("desktop", False) else "no"))
+          PY
+
+      - name: 铺构建树（config / extensions / kernel / overlay / assets）
+        run: |
+          set -e
+          python3 tools/stage.py --board "@WF_BOARD@" --dest out/userpatches
+          find out/userpatches -type f | sort
+
+      - name: 取框架（pin 来自 last-upstream-sha）
+        run: |
+          set -e
+          pin="$(cat last-upstream-sha)"
+          git clone --depth 1 --branch "$UPSTREAM_REF" \
+            "https://github.com/${UPSTREAM_REPO}" build
+          got="$(git -C build rev-parse HEAD)"
+          echo "pin=$pin head=$got"
+          if [ "$pin" != "$got" ]; then
+            echo "::warning::上游 HEAD 已移动（$pin → $got），本次按 HEAD 构建"
+          fi
+          # 关键：把铺好的树并入框架的 userpatches —— 不铺这一步，
+          # 整机构建会"成功"，但用的是内核默认 DTB，板级适配静默失效。
+          cp -a out/userpatches/. build/userpatches/
+          # 合并后的真实树要再验一遍：铺盘脚本验的是它自己的临时目录，而框架真正
+          # 读的是这棵树。以前这里是一行 find build/userpatches/patch 做展示，
+          # stage.py 把落盘根改成 kernel/<dir> 之后它直接返回 1 —— set -e 把六块板
+          # 全部按失败终止（run 48919078517，9 秒全挂，一块都没编）。
+          # 展示用的输出同样是消费者，路径一改就得同步；所以下面不再手写路径，
+          # 布局校验交给 stage.py --check-tree（含"旧布局必须不存在"的判据）。
+          python3 tools/stage.py --board "@WF_BOARD@" --check-tree build/userpatches
+          echo "--- config/boards ---"; ls build/userpatches/config/boards/
+          echo "--- config/common ---"; ls build/userpatches/config/common/
+          echo "--- extensions ---"; ls build/userpatches/extensions/
+          echo "--- 用户补丁与板级 DTS（框架读 kernel/<dir>）---"
+          find build/userpatches/kernel -type f | sort
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update -qq
+          # device-tree-compiler 提供 fdtget/dtc：镜像自证的「dtb 能读出 model」
+          # 一项靠它，缺了门禁只会打 info 跳过 —— 那等于少一道判据。
+          sudo apt-get install -y -qq bc bison build-essential ccache curl flex gawk \
+            git libelf-dev libssl-dev python3 rsync unzip zstd qemu-user-static \
+            binfmt-support device-tree-compiler
+
+      - name: 下载 roceos 载荷（pin 唯一真源 + sha 双校验）
+        run: |
+          set -e
+          url=$(sed -n 's/^payload_url:[[:space:]]*//p' official-roceos.txt | head -1)
+          sha=$(sed -n 's/^payload_sha256:[[:space:]]*//p' official-roceos.txt | head -1)
+          [ -n "$url" ] && [ -n "$sha" ] || { echo "::error::official-roceos.txt 缺 url/sha"; exit 1; }
+          mkdir -p build/userpatches/overlay
+          curl -fsSL --retry 3 --retry-delay 2 -o build/userpatches/overlay/roceos-payload.tar.gz "$url"
+          echo "$sha  build/userpatches/overlay/roceos-payload.tar.gz" | sha256sum -c -
+
+      - name: 编译
+        working-directory: build
+        run: |
+          set -e
+          ./compile.sh build \
+            BOARD=@WF_BOARD@ \
+            BRANCH="${{ steps.meta.outputs.branch }}" \
+            RELEASE="${{ steps.meta.outputs.release }}" \
+            ENABLE_EXTENSIONS="${{ steps.meta.outputs.extensions }}" \
+            BUILD_MINIMAL="${{ steps.meta.outputs.minimal }}" \
+            BUILD_DESKTOP="${{ steps.meta.outputs.desktop }}" \
+            KERNEL_CONFIGURE=no \
+            COMPRESS_OUTPUTIMAGE="sha,img" \
+            SHARE_LOG=yes \
+            EXPERT=yes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 镜像自证（引导链 / UUID / fstab / 模块 / 固件 / 关机路径）
+        run: |
+          set -e
+          img=$(ls build/output/images/*.img | head -1)
+          [ -n "$img" ] || { echo "::error::没有产出 .img"; exit 1; }
+          ls -lh "$img"
+          # GATE_RKBIN_DIR：让门禁能比对「引导区里的 DDR blob 是否来自框架 rkbin」。
+          # GATE_BUILD_TREE：让门禁能跑包集合对等（多出的包必须能回溯来源）。
+          # 两个都不给时门禁只打 info（明确跳过），给了才真判 —— 不给假绿。
+          # 变量必须在 sudo【之后】赋：前置赋值 + sudo -E 依赖 sudoers 的 env_keep，
+          # 一旦被 env_reset 抹掉，BOARD_ID 变空 → 门禁按设计 rc=2 拒跑，
+          # 看起来像"门禁坏了"，其实是变量没进去。sudo env 是显式的，不靠策略。
+          sudo env \
+            BOARD_ID="@WF_BOARD@" \
+            GATE_RKBIN_DIR="$PWD/build/cache/sources/rkbin-tools/rk35" \
+            GATE_BUILD_TREE="$PWD/build" \
+            bash tools/verify-image-gate.sh "$img"
+
+      - name: 上传镜像
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-@WF_BOARD@
+          path: |
+            build/output/images/*.img
+            build/output/images/*.sha
+          if-no-files-found: error
+          retention-days: 14

@@ -1,9 +1,14 @@
-name: build
+name: "构建 · 全部板子（按改动分片）"
 
 # =============================================================================
-# iNextOS 多板标准仓 —— 唯一构建入口
+# iNextOS 多板标准仓 —— 全仓入口（push / 定时 / 一次要编多块板时用它）
 #
-# 分层（关键设计，别退化成「一板一份 workflow」）：
+# 手动只编**一块板**：别用本文件的 board 下拉，直接点侧栏里那块板的名字 ——
+# `board-<id>.yml` 是每板一个工作流（由 tools/genboard.py 从
+# templates/workflow-board.yml.tmpl 生成，镜像本文件的 dtb/build 编排）。
+# 两者不一致会被 tools/workflow-plan-lint.py --parity 判红。
+#
+# 分层（关键设计，别退化成一板一份手写 workflow）：
 #   gate      全仓级：契约门禁 + 生成物一致 + 判据自测（不涉及任何具体板）
 #   plan      全仓级：算出本次要构建哪些板（push 只构改动板；公共层改动 = 全部）
 #   upstream  全仓级：跟踪 jjm2473/armbian-easepi HEAD ↔ last-upstream-sha
@@ -11,6 +16,9 @@ name: build
 #   dtb       按板 matrix：cpp+dtc 编板级 DTB + 板级判据 + 控制台门禁
 #   build     按板 matrix：整机构建 + 镜像自证（仅 dispatch task=auto|build 触发；
 #             单板仓时代一次 push 烧 90 分钟，合仓后 6 板并跑会吃光免费额度）
+#
+# 为什么 push 分片仍归本文件、每板工作流不带 push：否则 push 一次会同时触发
+# 两份文件，同一块板的 DTB 验两遍，白烧 runner。
 #
 # 为什么 upstream/roceos 不按板拆：7 个兄弟仓时代，official-roceos.txt 出现了 6 个
 # 不同版本（同一网络后台三个行为），根因就是「每个仓各自跟版」。pin 必须全仓唯一。
@@ -63,7 +71,7 @@ jobs:
       - name: Python 版本（contract-gate 需要 tomllib / 3.11+）
         run: python3 -V
 
-      - name: 生成物一致性（board.toml → csc，手改即红）
+      - name: 生成物一致性（board.toml → csc / 每板工作流，手改即红）
         run: python3 tools/genboard.py --check
 
       - name: 负例自测（门禁不会红 = 门禁没在干活）
@@ -111,13 +119,15 @@ jobs:
 
       # 2026-12 真事：dispatch task=build 时 dtb 被自己的 if 跳过，6 个整机构建
       # 全被连带 skipped，run 却报 success —— 什么都没干而结论绿。这里按 GHA
-      # 的真实语义把 24 种场景推演一遍，这种假绿在门禁里就红。
-      - name: 编排推演（依赖被 skipped 会连带静默跳过下游，run 却报绿）
+      # 的真实语义把每种场景推演一遍，这种假绿在门禁里就红。
+      # 另外逐步骤比对每板工作流（生成版）与本文件（权威版）：只改一边就红。
+      - name: 编排推演 + 生成/权威一致性（假绿 / 模板漂移）
         run: |
           python3 tools/workflow-plan-lint.py --selftest
           python3 tools/workflow-plan-lint.py
+          python3 tools/workflow-plan-lint.py --parity
 
-      - name: 镜像门禁自测（假树验证 ④/⑨/⑩/⑪ 判据真会红）
+      - name: 镜像门禁自测（假树验证 ④/⑨/⑩/⑪/⑫ 判据真会红）
         run: python3 tools/verify-image-gate-selftest.py
 
       # 策划器决定「本次跑哪几块板」，它错了就是「要么全量白烧，要么某块板永远
@@ -400,7 +410,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 镜像自证（引导链 / UUID / fstab / 模块 / 固件）
+      - name: 镜像自证（引导链 / UUID / fstab / 模块 / 固件 / 关机路径）
         run: |
           set -e
           img=$(ls build/output/images/*.img | head -1)
