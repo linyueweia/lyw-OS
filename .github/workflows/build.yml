@@ -93,6 +93,9 @@ jobs:
       - name: 文档相对链接（合仓后 ../tools ../.github 会静默失效）
         run: python3 tools/link-audit.py
 
+      - name: 镜像门禁自测（假树验证 ④/⑨/⑩ 判据真会红）
+        run: python3 tools/verify-image-gate-selftest.py
+
       - name: '规划本次构建的板（写 GITHUB_OUTPUT: boards/count）'
         id: plan
         env:

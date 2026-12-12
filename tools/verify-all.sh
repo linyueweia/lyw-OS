@@ -75,6 +75,8 @@ run "import-smoke（全部脚本可加载）" python3 tools/import-smoke.py
 # 合仓后每个板目录多了一层（boards/<id>/），文档里 ../tools/ ../.github 这类
 # 相对引用会静默指向不存在的路径 —— 机械扫一遍，不靠人看。
 run "文档相对链接（无断链）" python3 tools/link-audit.py
+# 镜像门禁是「最后一公里」判据：造两棵假树证明 ④/⑨/⑩ 真的会红。
+run "镜像门禁自测（含 7 负例）" python3 tools/verify-image-gate-selftest.py
 
 echo
 echo "==== 2) 契约（生成物一致 + 分区表统一 + 网口身份 + 取证件）===="
@@ -169,6 +171,7 @@ for j in gate upstream dtb build; do
 done
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
 runs "CI 跑 link-audit（文档断链）"    "grep -q 'tools/link-audit.py' '$WF'"
+runs "CI 跑镜像门禁自测"              "grep -q 'verify-image-gate-selftest.py' '$WF'"
 runs "CI 跑 gen --check"              "grep -q 'genboard.py --check' '$WF'"
 runs "CI dtb 用 dtc -@"               "grep -q 'dtc -@' '$WF'"
 runs "CI 用 fetch_dts_chain（不拉 250MB 全仓）" "grep -q 'fetch_dts_chain.py' '$WF'"

@@ -26,6 +26,38 @@
 # ══════════════════════════════════════════════════════════════════════════
 set -uo pipefail
 
+# ── ⓪ 契约解析：判据全部由 boards/<id>/board.toml 驱动 ─────────────────────
+# 为什么挪到最前：旧版把 p1 的 dtb 路径与 fdtfile 写死成 rk3588-dc-a588.dtb，
+# 其余五块板跑这条门禁会直接误判「缺 dtb」；而 AI733 独有的 eth_order 契约
+# （口序 = PCI BDF、r8168 必须禁用）则**没有任何镜像级判据**——
+# 2026-12-12 那次 90 分钟构建正是栽在这里：镜像是对的，判据写死了另一块板。
+# 所以：本脚本里不许再出现任何一块板的私有字符串。
+BOARD_ID="${BOARD_ID:-}"
+BOARD_TOML="${BOARD_TOML:-$(dirname "$0")/../boards/${BOARD_ID}/board.toml}"
+if [[ -z "$BOARD_ID" || ! -f "$BOARD_TOML" ]]; then
+	echo "  ❌ 必须指定 BOARD_ID（BOARD_TOML=$BOARD_TOML 不存在）—— 判据由契约驱动，不写死任何一块板"
+	exit 2
+fi
+
+CONTRACT=$(python3 - "$BOARD_TOML" <<'PY'
+import sys, tomllib
+w = tomllib.load(open(sys.argv[1], "rb"))
+b, n, r = w.get("build", {}), w.get("network", {}), w.get("roceos", {})
+print(
+    b.get("boot_fdt_file", "-"),
+    ",".join(n.get("order", [])) or "-",
+    n.get("admin_ip", "-"),
+    n.get("admin_interface", "-"),
+    n.get("admin_netmask", "-"),
+    n.get("default_interface", "-"),
+    ",".join(n.get("blacklist_modules", [])) or "-",
+    "yes" if r.get("extension") else "no",
+)
+PY
+)
+read -r FDT_REL ETH_ORDER ADMIN_IP ADMIN_IF ADMIN_MASK DEFAULT_IF BLACKLIST ROCEOS_EN <<<"$CONTRACT"
+[[ "$FDT_REL" == "-" ]] && { echo "  ❌ board.toml 缺 [build].boot_fdt_file"; exit 2; }
+
 FAIL=0
 ok()   { echo "  ✅ $*"; }
 bad()  { echo "  ❌ $*"; FAIL=1; }
@@ -47,8 +79,12 @@ trap cleanup EXIT
 if [[ "${1:-}" == "--mounts" ]]; then
 	M1="${2:?需要 p1 挂载点}"
 	M2="${3:?需要 p2 挂载点}"
-	P2SRC=$(findmnt -no SOURCE "$M2")
-	[[ -b "$P2SRC" ]] || { echo "!! 取不到 p2 块设备（$M2）"; exit 1; }
+	if [[ -z "${P2SRC:-}" ]]; then
+		P2SRC=$(findmnt -no SOURCE "$M2" 2>/dev/null)
+		# -b 只在真设备上成立。自测（tools/verify-image-gate-selftest.sh）显式给
+		# P2SRC + ROOT_UUID 走假目录树，不经过这一支，CI 里的真实路径仍是严格的。
+		[[ -b "$P2SRC" ]] || { echo "!! 取不到 p2 块设备（$M2）"; exit 1; }
+	fi
 	echo "==== 镜像启动/挂根闭环自证（复用挂载）：p1=$M1 p2=$M2 ===="
 	info "p2 设备: $P2SRC"
 else
@@ -76,7 +112,7 @@ else
 	ok "p1(FAT)/p2(rootfs) 均可挂载"
 fi
 
-ROOT_UUID=$(sudo blkid -s UUID -o value "$P2SRC")
+ROOT_UUID="${ROOT_UUID:-$(sudo blkid -s UUID -o value "$P2SRC" 2>/dev/null)}"
 [[ -n "$ROOT_UUID" ]] || { bad "p2 无文件系统 UUID"; exit 1; }
 ok "p2 UUID = $ROOT_UUID"
 
@@ -97,9 +133,9 @@ ENV="$M1/armbianEnv.txt"
 if [[ -f "$ENV" ]]; then
 	ok "armbianEnv.txt 在位"
 	fdt=$(grep -E '^fdtfile=' "$ENV" | head -1 | cut -d= -f2- | tr -d '\r')
-	[[ "$fdt" == "rockchip/rk3588-dc-a588.dtb" ]] \
-		&& ok "fdtfile = $fdt" \
-		|| bad "fdtfile = '${fdt:-<空>}'（应为 rockchip/rk3588-dc-a588.dtb）"
+	[[ "$fdt" == "$FDT_REL" ]] \
+		&& ok "fdtfile = $fdt（与契约同值）" \
+		|| bad "fdtfile = '${fdt:-<空>}'（契约要求 $FDT_REL —— 用错板级 DTB 就是另一块板的硬件描述）"
 
 	rd=$(grep -E '^rootdev=' "$ENV" | head -1 | cut -d= -f2- | tr -d '\r')
 	case "$rd" in
@@ -113,9 +149,9 @@ else
 fi
 
 # ── ④ DTB ───────────────────────────────────────────────────
-DTB="$M1/dtb/rockchip/rk3588-dc-a588.dtb"
+DTB="$M1/dtb/$FDT_REL"
 if [[ -f "$DTB" ]]; then
-	ok "dtb 在位（$(stat -c %s "$DTB") B）"
+	ok "dtb 在位（$FDT_REL，$(stat -c %s "$DTB") B）"
 	if command -v fdtget >/dev/null 2>&1; then
 		model=$(fdtget -t s "$DTB" / model 2>/dev/null)
 		[[ -n "$model" ]] && ok "dtb model = $model" || bad "dtb 读不出 model（损坏？）"
@@ -123,7 +159,7 @@ if [[ -f "$DTB" ]]; then
 		info "无 fdtget，跳过 model 检查"
 	fi
 else
-	bad "p1 缺 dtb/rockchip/rk3588-dc-a588.dtb"
+	bad "p1 缺 dtb/$FDT_REL（契约里的 boot_fdt_file 没有落到镜像）"
 fi
 
 # ── ⑤ 内核与 initrd ─────────────────────────────────────────
@@ -164,11 +200,7 @@ fi
 # 为什么改成通用：旧版只断言 A588 的 /lib/firmware/ap6275p（bcmdhd 点名路径），
 # 但 A588 现在走 brcmfmac PCIe；AI733（AP6398S/SDIO）与 T68M（AIC8800）根本没有这一段。
 # 结果就是「有无线、实机能用，但镜像门禁一个字都不提」—— 与契约里漏登记是同一类错。
-BOARD_ID="${BOARD_ID:-}"
-BOARD_TOML="${BOARD_TOML:-$(dirname "$0")/../boards/${BOARD_ID}/board.toml}"
-if [[ -z "$BOARD_ID" || ! -f "$BOARD_TOML" ]]; then
-	info "未指定 BOARD_ID（或找不到 $BOARD_TOML），跳过无线固件专项"
-else
+{
 	WL=$(python3 -c 'import sys,tomllib
 w=tomllib.load(open(sys.argv[1],"rb")).get("wireless",{})
 print("yes" if w.get("enabled") else "no", w.get("bus","none"), w.get("chip","none"), w.get("driver","none"), w.get("iface","none"))' "$BOARD_TOML" 2>/dev/null)
@@ -212,6 +244,107 @@ print("yes" if w.get("enabled") else "no", w.get("bus","none"), w.get("chip","no
 					|| bad "/lib/firmware 为空"
 				;;
 		esac
+	fi
+}
+
+# ── ⑨ 网口身份（契约驱动：eth_order / udev / interfaces / 默认口 / 驱动黑名单）──
+# 事实链（2026-12-11 实机）：口名不对 → istorenext 的 `grep ^eth` 找不到口 →
+# 它开头就 disable 自己（一次性机会用尽）→ 管理地址从未落地 → 网卡灯亮但
+# 192.168.100.1 永远进不去。DTB 全绿、镜像"能启动"与这个症状完全同形，
+# 所以判据必须落在 rootfs 实体上，且断言值只能来自 board.toml ——
+# 写死过一次就必然漂：AI733 的旧断言写的是 fe1b0000.ethernet（出厂 disabled 的 gmac），
+# 而那两个口实际是 PCIe 上的两颗 RTL8168h。
+if [[ "$ETH_ORDER" == "-" ]]; then
+	info "本板未声明 [network].order，跳过网口身份断言"
+else
+	IFS=, read -ra ORDER_ARR <<<"$ETH_ORDER"
+	ORDER_F="$M2/etc/eth_order"
+	if [[ -f "$ORDER_F" ]]; then
+		got=$(tr -d '\r' <"$ORDER_F" | head -1)
+		[[ "$got" == "$ETH_ORDER" ]] \
+			&& ok "eth_order = $got（与契约同值，共 ${#ORDER_ARR[@]} 口）" \
+			|| bad "eth_order = '$got'（契约要求 $ETH_ORDER —— 顺序变了就是 eth0 换了另一颗网卡）"
+	else
+		bad "缺 /etc/eth_order（改名脚本无输入，PCIe 口停留在 enP* 名）"
+	fi
+
+	RULE="$M2/etc/udev/rules.d/70-persistent-net.rules"
+	if [[ -f "$RULE" ]]; then
+		i=0
+		for dev in "${ORDER_ARR[@]}"; do
+			grep -q "KERNELS==\"$dev\", NAME:=\"eth$i\"" "$RULE" \
+				&& ok "udev: $dev → eth$i" \
+				|| bad "udev 缺「$dev → eth$i」（改名不生效且不报错）"
+			i=$((i + 1))
+		done
+		# 反向断言：规则里不许出现契约没声明的口（典型是已 disabled 的 gmac 遗留死规则）
+		while read -r dev; do
+			[[ -z "$dev" ]] && continue
+			case ",$ETH_ORDER," in
+				*",$dev,"*) ;;
+				*) bad "udev 规则引用了契约未声明的口 $dev（永不 probe 成功 ⇒ 死规则）" ;;
+			esac
+		done < <(grep -o 'KERNELS=="[^"]*"' "$RULE" 2>/dev/null | cut -d'"' -f2 | sort -u)
+	else
+		bad "缺 /etc/udev/rules.d/70-persistent-net.rules（PCIe 口不会变成 eth0/eth1）"
+	fi
+
+	IF_F="$M2/etc/network/interfaces"
+	if [[ -f "$IF_F" ]]; then
+		if awk -v i="$ADMIN_IF" -v a="$ADMIN_IP" '
+			$1 == "iface" { f = ($2 == i) ; next }
+			f && $1 == "address" { print ($2 == a) ? "y" : "n"; exit }' "$IF_F" | grep -qx y; then
+			ok "interfaces: $ADMIN_IF static $ADMIN_IP（首访地址落在契约声明的口）"
+		elif grep -q "$ADMIN_IP" "$IF_F"; then
+			bad "interfaces 有 $ADMIN_IP 但不在 $ADMIN_IF 段（地址发给没插线的口）"
+		else
+			bad "interfaces 无 $ADMIN_IP（首访后台不可达）"
+		fi
+	else
+		bad "缺 /etc/network/interfaces"
+	fi
+
+	DNF="$M2/root/.default-network"
+	if [[ -f "$DNF" ]] && grep -qx "DEFAULT_INTERFACE=$DEFAULT_IF" "$DNF"; then
+		ok ".default-network = DEFAULT_INTERFACE=$DEFAULT_IF"
+	else
+		bad ".default-network 不是 DEFAULT_INTERFACE=$DEFAULT_IF（首启会选错口）"
+	fi
+
+	# 驱动黑名单：私有驱动读不到 EEPROM MAC 时每次 probe 生成随机地址 ⇒ roceos 按 MAC
+	# 认口 ⇒ 每次重启口序错乱。契约里声明的，必须真的被 install … /bin/false 拦住。
+	if [[ "$BLACKLIST" != "-" ]]; then
+		IFS=, read -ra BL_ARR <<<"$BLACKLIST"
+		for m in "${BL_ARR[@]}"; do
+			if grep -qsE "^[[:space:]]*install[[:space:]]+$m[[:space:]]+/bin/false" "$M2"/etc/modprobe.d/*.conf; then
+				ok "驱动黑名单：$m 已被 install /bin/false 拦住"
+			else
+				bad "$m 未被拦（/etc/modprobe.d 缺 install $m /bin/false）—— 随机 MAC ⇒ 重启口序错乱"
+			fi
+		done
+	fi
+fi
+
+# ── ⑩ roceos 平台收尾（仅契约声明了 roceos 扩展时判）────────────────
+if [[ "$ROCEOS_EN" == "yes" ]]; then
+	MASK="$M2/etc/systemd/system/serial-getty@ttyFIQ0.service"
+	if [[ -L "$MASK" && "$(readlink "$MASK")" == "/dev/null" ]]; then
+		ok "ttyFIQ0 getty 已 mask（fiq-debugger disabled ⇒ 该设备永不出现，不 mask 开机空等 90s）"
+	else
+		bad "serial-getty@ttyFIQ0.service 未 mask（开机 90s 超时，且 console=ttyS2 有被抢风险）"
+	fi
+	if [[ -d "$M2/opt/roceos" && -n "$(ls -A "$M2/opt/roceos" 2>/dev/null)" ]]; then
+		ok "roceos 载荷已就位（/opt/roceos）"
+	else
+		bad "缺 /opt/roceos 或为空（web 后台起不来）"
+	fi
+	[[ -f "$M2/etc/systemd/system/roceos.service" ]] \
+		&& ok "roceos.service 在位" \
+		|| bad "缺 etc/systemd/system/roceos.service"
+	if [[ -f "$M2/etc/nginx/sites-available/roceos.conf" ]]; then
+		ok "nginx 站点 roceos.conf 在位"
+	else
+		bad "缺 etc/nginx/sites-available/roceos.conf（后台 80/443 无站点）"
 	fi
 fi
 

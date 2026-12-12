@@ -56,7 +56,8 @@
 
 | 脚本 | 作用 |
 |---|---|
-| `verify-image-gate.sh` | 镜像层闭环：分区表非 GPT、boot.scr↔armbianEnv↔p2 UUID、dtb/fstab/init/模块；**无线固件按 `board.toml [wireless]` 断言**（SDIO brcmfmac / aic8800、PCIe brcmfmac / mt7915e），跑时给 `BOARD_ID=` |
+| `verify-image-gate.sh` | 镜像层闭环（**全部由 `board.toml` 驱动，脚本里没有任何一块板的私有字符串**）：分区表非 GPT、boot.scr↔armbianEnv↔p2 UUID、④ dtb 用契约里的 `boot_fdt_file`、fstab/init/模块；⑧ 无线固件按 `[wireless]`（SDIO brcmfmac / aic8800、PCIe brcmfmac / mt7915e）；⑨ **网口身份**按 `[network]`（eth_order 同值、udev 逐口、interfaces 管理地址落在契约口、default-network、`blacklist_modules` 真被 install /bin/false 拦住，反向断言 udv 不许引用未声明的口）；⑩ roceos 收尾（ttyFIQ0 mask、/opt/roceos、service、nginx 站点）。跑时给 `BOARD_ID=`，缺则 rc=2 拒跑 | `verify-image-gate-selftest.py`（20 项） |
+| `verify-image-gate-selftest.py` | 镜像门禁的自测：按各板契约造假 M1/M2 树，正例断言 ④/⑨/⑩ 全绿，5 个负例断言真的会红（eth_order 错序 / 缺 udev / 死规则 / 黑名单没拦 / 契约 dtb 缺失）+ 无 BOARD_ID 拒跑。**为什么必须有**：2026-12-12 那次 90 分钟构建，镜像是对的，判据却写死了另一块板 | 每轮 verify-all + CI gate |
 | `packages-parity-check.py` | 包集合 vs 官方 minimal 口径（918 包那个坑） |
 | `gpt-fix.py` | GPT 元数据校验/修复（MBR 时自动跳过；保留作历史卡兜底） |
 
