@@ -149,6 +149,29 @@ fi
 '''
 
 
+def _safe_extract(t, dest):
+    """解 tar 并防路径穿越。
+
+    Python 3.12 起 `extractall(filter="data")` 才有；3.11 及更早传这个参数
+    直接 TypeError，整个仿真在 3.11 机器上崩掉 —— verify-all 得到一条假红，
+    看起来像"roceos 六板全跑"坏了，其实是宿主解释器版本（docs/pitfalls/06）。
+    这里先自己做同样的越界校验，再按可用 API 解包。
+    """
+    base = os.path.realpath(dest)
+    for m in t.getmembers():
+        target = os.path.realpath(os.path.join(base, m.name))
+        if target != base and not target.startswith(base + os.sep):
+            raise RuntimeError("tar 成员越界：%s" % m.name)
+        if m.issym() or m.islnk():
+            link = os.path.realpath(os.path.join(os.path.dirname(target), m.linkname))
+            if link != base and not link.startswith(base + os.sep):
+                raise RuntimeError("tar 链接越界：%s -> %s" % (m.name, m.linkname))
+    try:
+        t.extractall(base, filter="data")
+    except TypeError:          # Python < 3.12
+        t.extractall(base)
+
+
 def run_board(bid, keep=False):
     import stage as stage_mod  # noqa: E402  tools/stage.py
 
@@ -180,7 +203,7 @@ def run_board(bid, keep=False):
         if kind in ("ap6275p", "brcm", "mt7916"):
             import tarfile as _tf
             with _tf.open(payload) as t:
-                t.extractall(sdcard, filter="data")
+                _safe_extract(t, sdcard)
         # H88K：overlay roceos-ai
         if ro.get("use_overlay_ai"):
             dst = os.path.join(up, "overlay", "roceos-ai")
