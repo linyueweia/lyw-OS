@@ -100,6 +100,15 @@ jobs:
       - name: 文档相对链接（合仓后 ../tools ../.github 会静默失效）
         run: python3 tools/link-audit.py
 
+      # 布局一改，凡是读了某个路径的东西都是消费者 —— 包括只为打印的那一行。
+      # 2026-12 就是这样挂的：stage.py 改到 userpatches/kernel/<dir>，workflow 里
+      # 一行 find userpatches/patch 让六块板在 9 秒内全部失败。真铺一棵树再核对。
+      - name: 布局消费者（workflow 引用的 userpatches 路径真的存在）
+        run: python3 tools/layout-lint.py
+
+      - name: 布局消费者自测（负例不响 = 判据没在干活）
+        run: python3 tools/layout-lint.py --selftest
+
       # 2026-12 真事：dispatch task=build 时 dtb 被自己的 if 跳过，6 个整机构建
       # 全被连带 skipped，run 却报 success —— 什么都没干而结论绿。这里按 GHA
       # 的真实语义把 24 种场景推演一遍，这种假绿在门禁里就红。
@@ -321,7 +330,7 @@ jobs:
           print("desktop=" + ("yes" if b.get("desktop", False) else "no"))
           PY
 
-      - name: 铺构建树（config / extensions / patch / overlay）
+      - name: 铺构建树（config / extensions / kernel / overlay / assets）
         run: |
           set -e
           python3 tools/stage.py --board "${{ matrix.board }}" --dest out/userpatches
@@ -341,10 +350,18 @@ jobs:
           # 关键：把铺好的树并入框架的 userpatches —— 不铺这一步，
           # 整机构建会"成功"，但用的是内核默认 DTB，板级适配静默失效。
           cp -a out/userpatches/. build/userpatches/
+          # 合并后的真实树要再验一遍：铺盘脚本验的是它自己的临时目录，而框架真正
+          # 读的是这棵树。以前这里是一行 find build/userpatches/patch 做展示，
+          # stage.py 把落盘根改成 kernel/<dir> 之后它直接返回 1 —— set -e 把六块板
+          # 全部按失败终止（run 48919078517，9 秒全挂，一块都没编）。
+          # 展示用的输出同样是消费者，路径一改就得同步；所以下面不再手写路径，
+          # 布局校验交给 stage.py --check-tree（含"旧布局必须不存在"的判据）。
+          python3 tools/stage.py --board "${{ matrix.board }}" --check-tree build/userpatches
           echo "--- config/boards ---"; ls build/userpatches/config/boards/
           echo "--- config/common ---"; ls build/userpatches/config/common/
           echo "--- extensions ---"; ls build/userpatches/extensions/
-          echo "--- patch ---"; find build/userpatches/patch -type f
+          echo "--- 用户补丁与板级 DTS（框架读 kernel/<dir>）---"
+          find build/userpatches/kernel -type f | sort
 
       - name: 安装构建依赖
         run: |

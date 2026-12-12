@@ -82,6 +82,12 @@ run "文档相对链接（无断链）" python3 tools/link-audit.py
 run "编排推演（依赖 skipped 会静默连带跳过下游）" python3 tools/workflow-plan-lint.py
 run "编排推演自测（负例不响 = 判据没在干活）" python3 tools/workflow-plan-lint.py --selftest
 
+# 2026-12 真事：stage.py 改落盘根（patch/kernel → kernel），workflow 里一行"只为打印"
+# 的 find build/userpatches/patch 没跟着改，set -e 把六块板 9 秒全按失败终止。
+# 布局一改，任何读路径的东西都是消费者 —— 真铺一棵树，逐个核对 workflow 引用的路径。
+run "布局消费者（workflow 引用的 userpatches 路径真的存在）" python3 tools/layout-lint.py
+run "布局消费者自测（负例不响 = 判据没在干活）" python3 tools/layout-lint.py --selftest
+
 # 策划器决定「跑哪几块板」：单板分片、共享层才全量、boards/ 下漏 board.toml 即红。
 run "策划器自测（单板分片/共享层全量/漏板即红）" python3 tools/plan-boards.py --selftest
 # 新板接入必须「加配置就能进 CI」：造一块板 → 生成 → 门禁识别 → 策划器纳入。
@@ -187,6 +193,7 @@ done
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
 runs "CI 跑 link-audit（文档断链）"    "grep -q 'tools/link-audit.py' '$WF'"
 runs "CI 跑编排推演"                "grep -q 'workflow-plan-lint.py' '$WF'"
+runs "CI 跑布局消费者"              "grep -q 'layout-lint.py' '$WF'"
 runs "CI 跑 extras-sim（板级钩子）"     "grep -q 'tools/extras-sim.py' '$WF'"
 runs "CI 跑镜像门禁自测"              "grep -q 'verify-image-gate-selftest.py' '$WF'"
 runs "CI 跑 gen --check"              "grep -q 'genboard.py --check' '$WF'"

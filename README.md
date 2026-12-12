@@ -125,7 +125,7 @@ git add -A && git commit
 
 | job | 粒度 | 做什么 |
 |---|---|---|
-| `gate` | 全仓一次 | `genboard --check` + `contract-gate --selftest/--` + dts-lint 自测 + 编排推演 + 策划器自测 + 新板接入自测 + 规划矩阵 |
+| `gate` | 全仓一次 | `genboard --check` + `contract-gate --selftest/--` + dts-lint 自测 + 编排推演 + 策划器自测 + 新板接入自测 + 布局消费者 + 规划矩阵 |
 | `upstream` | 全仓一次 | `last-upstream-sha` ↔ `jjm2473/armbian-easepi@easepi-v26.02` HEAD |
 | `dtb` | **按板 matrix** | 抓 include 链 → cpp+dtc `-@` → 通用判据 + 板级判据 + 控制台门禁 + 取证全树审计 |
 | `build` | **按板 matrix** | `stage` 铺树 → 取框架 → 编译 → 镜像自证（仅 `task=auto|build` 手动触发） |

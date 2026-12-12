@@ -243,6 +243,14 @@ def verify(bid, dest, shared=False):
         chk(os.path.exists(os.path.join(dest, "kernel", kdir, p)),
             "内核补丁在树内", p)
 
+    # 旧布局必须不存在。框架读 {USERPATCHES_PATH}/kernel/<dir>，多一层 patch/ 它完全不看。
+    # 只查"新位置有没有文件"是不够的：两种布局可以并存（有人 cp 而不是 mv），此时
+    # 新位置的校验照样全绿，而真正被读的也许正是那批陈旧副本。上游框架根本没有
+    # userpatches/（404），所以这棵树里出现 patch/ 就一定是铺盘铺错了。
+    legacy = os.path.join(dest, "patch", "kernel")
+    chk(not os.path.exists(legacy),
+        "树内没有旧布局 patch/kernel（框架不读，说明铺错了位置）", legacy)
+
     # extras 钩子内联在 csc 里，它引用的静态件必须真被铺出来。判据从 csc 正文里
     # 抓 ${USERPATCHES_PATH}/assets/<id>/<file>，与 [extras].assets 双向对上 ——
     # 只查"声明了且文件在"会漏掉"钩子引用了但没声明"（那才是构建末尾才炸的形态）。
@@ -310,6 +318,13 @@ def selftest():
         sh.move(os.path.join(d, "kernel"), os.path.join(d, "patch", "kernel"))
     case("树按旧布局铺（userpatches/patch/kernel/*）", old_layout)
 
+    # 上一例是"挪走"，这一例是"并存"：新位置文件齐全、旧位置还留着一份陈旧副本。
+    # 只查新位置有没有文件会全绿，但真正被框架读的未必是它们 —— 必须红。
+    def old_copy(d):
+        os.makedirs(os.path.join(d, "patch"), exist_ok=True)
+        sh.copytree(os.path.join(d, "kernel"), os.path.join(d, "patch", "kernel"))
+    case("新旧布局并存（旧位置还留着陈旧副本）", old_copy)
+
     def legacy_ref(d):
         f = os.path.join(d, "extensions", "kickpi-k1-module-selfheal.sh")
         body = open(f, encoding="utf-8").read()
@@ -329,12 +344,25 @@ def selftest():
             os.remove(f)
     case("删掉 extras 引用的 assets", rm_asset, board="ai-733")
 
+    # 正向：干净铺出来的树必须零红 —— 新加的旧布局判据不能误杀正常树。
+    # （只测负例的门禁，最常见的失效形态是"永远红"，那同样没法用。）
+    d = tempfile.mkdtemp(prefix="stage-pos-")
+    try:
+        stage_one(bid, d, [])
+        red = [x for x in verify(bid, d) if not x[0]]
+        pos = (not red, "干净铺盘零红（旧布局判据不误杀）",
+               "误报：" + "; ".join(x[1] for x in red)[:120] if red else "OK")
+    finally:
+        sh.rmtree(d, ignore_errors=True)
+
     print("stage 负例自测")
     bad = 0
     for ok, name, detail in cases:
-        print("  %s %-28s %s" % ("✓" if ok else "✗", name, detail))
+        print("  %s %-34s %s" % ("✓" if ok else "✗", name, detail))
         bad += 0 if ok else 1
-    print("  %d/%d 报红" % (len(cases) - bad, len(cases)))
+    print("  %s %-34s %s" % ("✓" if pos[0] else "✗", pos[1], pos[2]))
+    bad += 0 if pos[0] else 1
+    print("  %d/%d 符合预期" % (len(cases) + 1 - bad, len(cases) + 1))
     return 0 if bad == 0 else 1
 
 
@@ -345,6 +373,8 @@ def main():
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--dest")
     ap.add_argument("--check", action="store_true", help="只校验，产物写临时目录后丢弃")
+    ap.add_argument("--check-tree", metavar="DIR",
+                    help="校验一棵**已经铺好的树**（CI 里铺进框架之后，验合并结果本身）")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
@@ -356,6 +386,24 @@ def main():
     if not ids:
         print("需要 --board <id> 或 --all", file=sys.stderr)
         return 2
+
+    # 校验别人铺好的树：CI 里把 out/userpatches 并进框架 build/userpatches 之后再跑一遍，
+    # 验的是"合并后的真实树"，而不是"我自己的临时目录"。extensions 用共享语义
+    # （只断言声明的都在），因为框架树里还有别人的扩展。
+    if a.check_tree:
+        if len(ids) != 1:
+            print("--check-tree 只能配单块板（--board <id>）", file=sys.stderr)
+            return 2
+        if not os.path.isdir(a.check_tree):
+            print("树不存在：%s" % a.check_tree, file=sys.stderr)
+            return 2
+        v = verify(ids[0], a.check_tree, shared=True)
+        red = [x for x in v if not x[0]]
+        for ok, name, detail in v:
+            if not ok:
+                print("   ✗ %s  %s" % (name, detail))
+        print("%s 合并树校验：%d 项，红 %d 项" % (ids[0], len(v), len(red)))
+        return 0 if not red else 1
 
     tmp = None
     dest = a.dest
