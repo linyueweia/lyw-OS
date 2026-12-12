@@ -5,8 +5,14 @@
   userpatches/config/boards/<id>.csc      板级配置
   userpatches/config/common/*.inc         csc 里 source 的公共层（相对 config/ 解析）
   userpatches/extensions/<name>.sh        板级扩展
-  userpatches/patch/kernel/<dir>/dt/*.dts 板级设备树（框架自动拷进内核树并改 Makefile）
-  userpatches/patch/kernel/<dir>/*.patch  板级内核补丁
+  userpatches/kernel/<dir>/dt/*.dts       板级设备树（框架按 dts-directories 拷成裸文件并改 Makefile）
+  userpatches/kernel/<dir>/*.patch        板级内核补丁
+
+  ⚠ 路径是 userpatches/kernel/<dir>，**不是** userpatches/patch/kernel/<dir>。
+    框架（easepi-v26.02）读的是 {USERPATCHES_PATH}/{PATCH_TYPE}/<dir>，PATCH_TYPE=kernel；
+    `userpatches/patch/kernel/` 这个多一层 patch/ 的写法框架**完全不看** ——
+    补丁与板级 DTS 会静默不生效，镜像里还是 vendor 默认 DTB / 没有树外驱动。
+    （2026-12 真事：六板整机构建全部这样铺错过，K1 的 maxio 扩展断言先炸出来的。）
 
 迁移前这些位置由六个独立仓各自铺；合仓后如果没人铺，DTS 和补丁就只是
 "躺在 boards/ 里的文件"，整机构建会用默认 DTB —— 板级适配全丢，而且不报错。
@@ -84,9 +90,9 @@ def stage_one(bid, dest, report):
         if not os.path.exists(src):
             report.append(("missing", rel, "dts.files 声明但文件不存在"))
             continue
-        put(src, os.path.join("patch", "kernel", kdir, "dt", os.path.basename(rel)))
+        put(src, os.path.join("kernel", kdir, "dt", os.path.basename(rel)))
     # 4b) dts 里 #include 的仓内 dtsi 必须一起进树（漏一个，dtc 在 CI 才炸）
-    dt_dir = os.path.join(dest, "patch", "kernel", kdir, "dt")
+    dt_dir = os.path.join(dest, "kernel", kdir, "dt")
     for inc in includes_of(dt_dir):
         if not os.path.exists(os.path.join(dt_dir, inc)):
             report.append(("missing", "dt/" + inc, "dts 里 #include 但没进树"))
@@ -117,7 +123,7 @@ def stage_one(bid, dest, report):
         if not os.path.exists(src):
             report.append(("missing", "patch/" + p, "kernel_patches 声明但文件不存在"))
             continue
-        put(src, os.path.join("patch", "kernel", kdir, p))
+        put(src, os.path.join("kernel", kdir, p))
 
 
 def includes_of(dt_dir):
@@ -167,7 +173,7 @@ def verify(bid, dest, shared=False):
 
     # DTB 名字必须真的能在 dt/ 里找到（否则框架编不到，静默用默认 DTB）
     fdt = build.get("boot_fdt_file", "")
-    dt_dir = os.path.join(dest, "patch", "kernel", kdir, "dt")
+    dt_dir = os.path.join(dest, "kernel", kdir, "dt")
     # boot_fdt_file 是 .dtb（框架产物名），dt/ 里存的是同名 .dts 源 —— 比 .dtb 名对不上，
     # 真正的判据是"能编出这个 .dtb 的那个 .dts 在场"。
     want_dts = os.path.splitext(os.path.basename(fdt))[0] + ".dts"
@@ -208,10 +214,16 @@ def verify(bid, dest, shared=False):
         if not os.path.exists(f):
             continue
         body = open(f, encoding="utf-8", errors="replace").read()
-        for m in re.finditer(r'\$\{?SRC\}?/(patch/[^\s"\'`)]+)', body):
-            rel = m.group(1)
-            chk(os.path.exists(os.path.join(dest, rel)),
-                "扩展 %s 引用的静态文件在树内" % e, rel)
+        # 用户补丁在 ${USERPATCHES_PATH}/kernel/<dir>/，框架核心补丁才在 ${SRC}/patch/kernel/。
+        # 板级扩展去 ${SRC}/patch/... 取自己的补丁 = 构建期必然 "patch not found"，
+        # 而这条只有在 90 分钟构建跑进 customize-image 才会炸 —— 静态就能查。
+        for m in re.finditer(r'\$\{?SRC\}?/patch/kernel/([A-Za-z0-9._+-]+)', body):
+            chk(False, "扩展 %s 把用户补丁当成框架核心补丁读（${SRC}/patch/kernel/…）" % e,
+                m.group(1) + " —— 应改成 ${USERPATCHES_PATH}/kernel/…")
+        for m in re.finditer(r'\$\{?USERPATCHES_PATH\}?/kernel/([A-Za-z0-9._+-]+)/([A-Za-z0-9._+-]+)', body):
+            sub, name = m.group(1), m.group(2)
+            chk(os.path.exists(os.path.join(dest, "kernel", sub, name)),
+                "扩展 %s 引用的用户补丁在树内" % e, "kernel/%s/%s" % (sub, name))
         # 扩展还会从 userpatches/overlay 读板级文件（roceos-ai 的 server.py/service）。
         # 这类引用在旧仓由 CI 的 cp 步骤补，合仓后若没声明进 [overlay].files，
         # 构建期就是 exit_with_error "官方文件缺失" —— 静态就能查出来。
@@ -228,7 +240,7 @@ def verify(bid, dest, shared=False):
                 chk(os.path.exists(p2), "扩展 %s 的 overlay 文件在树内" % e, rel)
 
     for p in build.get("kernel_patches", []):
-        chk(os.path.exists(os.path.join(dest, "patch", "kernel", kdir, p)),
+        chk(os.path.exists(os.path.join(dest, "kernel", kdir, p)),
             "内核补丁在树内", p)
 
     # extras 钩子内联在 csc 里，它引用的静态件必须真被铺出来。判据从 csc 正文里
@@ -273,9 +285,9 @@ def selftest():
         return f
 
     case("删掉声明的内核补丁",
-         rm(os.path.join("patch", "kernel", kdir, build["kernel_patches"][0])))
+         rm(os.path.join("kernel", kdir, build["kernel_patches"][0])))
     case("删掉 dt/ 里的板级 dts",
-         rm(os.path.join("patch", "kernel", kdir, "dt",
+         rm(os.path.join("kernel", kdir, "dt",
                          os.path.splitext(os.path.basename(build["boot_fdt_file"]))[0] + ".dts")))
     case("删掉公共层 inc", rm(os.path.join("config", "common", "board-standard.inc")))
 
@@ -287,8 +299,23 @@ def selftest():
     def break_ref(d):
         f = os.path.join(d, "extensions", "kickpi-k1-maxio.sh")
         open(f, "a", encoding="utf-8").write(
-            '\n[[ -f "${SRC}/patch/kernel/rk35xx-vendor-6.1/nonexistent.patch" ]]\n')
-    case("扩展引用不存在的静态文件", break_ref)
+            '\n[[ -f "${USERPATCHES_PATH}/kernel/rk35xx-vendor-6.1/nonexistent.patch" ]]\n')
+    case("扩展引用不存在的用户补丁", break_ref)
+
+    # 2026-12 真事：整棵树按 userpatches/patch/kernel/<dir> 铺，框架读的是
+    # userpatches/kernel/<dir> —— 六板补丁与板级 DTS 全部静默不生效。这条负例
+    # 就是防它被改回去：整棵 kernel/ 挪到 patch/kernel/ 下，check 必须红。
+    def old_layout(d):
+        os.makedirs(os.path.join(d, "patch"), exist_ok=True)
+        sh.move(os.path.join(d, "kernel"), os.path.join(d, "patch", "kernel"))
+    case("树按旧布局铺（userpatches/patch/kernel/*）", old_layout)
+
+    def legacy_ref(d):
+        f = os.path.join(d, "extensions", "kickpi-k1-module-selfheal.sh")
+        body = open(f, encoding="utf-8").read()
+        open(f, "w", encoding="utf-8").write(
+            body.replace("${USERPATCHES_PATH}/kernel/", "${SRC}/patch/kernel/"))
+    case("扩展用 ${SRC}/patch/kernel/ 读用户补丁（那是框架核心目录）", legacy_ref)
 
     def wrong_ext(d):
         open(os.path.join(d, "extensions", "ghost.sh"), "w").write(":\n")

@@ -49,7 +49,10 @@ K1_MAXIO_SRC_DIR="${SRC:-/armbian/userpatches}"  # 仅作占位；实际路径�
 function post_post_debootstrap_tweaks__kickpi_k1_module_selfheal() {
 	display_alert "Installing board-module self-heal (KICKPI K1)" "$EXTENSION" "info"
 
-	local patch="${SRC}/patch/kernel/rk35xx-vendor-6.1/general-drv-net-phy-maxio-mae0621a.patch"
+	# 用户补丁在 ${USERPATCHES_PATH}/kernel/<dir>/（框架读这里）；
+	# ${SRC}/patch/kernel/ 是框架自己的核心补丁目录，我们的补丁不在那里 ——
+	# 写成 ${SRC}/patch/... 就是构建期 "patch not found"，而这一步离末尾只有几分钟。
+	local patch="${USERPATCHES_PATH}/kernel/rk35xx-vendor-6.1/general-drv-net-phy-maxio-mae0621a.patch"
 	[[ -f "$patch" ]] || exit_with_error "maxio patch not found for source extraction: ${patch}"
 
 	# ── 1) 从补丁提取 maxio.c（单一事实来源）───────────────────────────

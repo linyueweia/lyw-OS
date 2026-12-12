@@ -47,8 +47,8 @@ AI733 实机无线一直可用，整合后的契约里却一处都没提，属�
 lyw-os/
 ├── boards/<id>/
 │   ├── board.toml                    # ★ 唯一事实源（模型/SoC/网口/**无线**/分区表/取证件/钩子）
-│   ├── config/boards/<id>.conf       # 由 genboard.py 生成（勿手改，CI 会判红）
-│   ├── dts/*.dts(.dtsi)              # 板级设备树（stage.py 铺到 patch/kernel/<dir>/dt/）
+│   ├── config/boards/<id>.csc        # 由 genboard.py 生成（勿手改，CI 会判红）
+│   ├── dts/*.dts(.dtsi)              # 板级设备树（stage.py 铺到 userpatches/kernel/<dir>/dt/）
 │   ├── extensions/*.sh               # 板级扩展（roceos 那份是生成的薄壳，其余手写）
 │   ├── overlay/                      # 板级 overlay 文件（如 h88k 的 roceos-ai 官方件）
 │   ├── extras/*.sh                   # 板级钩子（内联进生成的板级配置）
@@ -58,7 +58,8 @@ lyw-os/
 │   └── legacy.csc.orig               # 迁移前原板级配置（对照用）
 ├── common/board-standard.inc         # ★ 公共钩子：分区表断言 / 网口四文件 / 驱动口径 / hold dtb
 ├── common/roceos-standard.inc        # ★ roceos 装机唯一实现（6 板共用；板级只剩薄壳）
-├── patch/kernel/<kernel_patch_dir>/  # ★ 板级内核补丁（由 board.toml 的 kernel_patches 声明）
+├── patch/kernel/<kernel_patch_dir>/  # ★ 板级内核补丁源（board.toml 的 kernel_patches 声明；
+│                                     #   铺进构建树是 userpatches/kernel/<dir>/，别多写一层 patch/）
 ├── templates/board.csc.tmpl          # 生成模板（板级配置）
 ├── templates/roceos-extension.sh.tmpl # 生成模板（roceos 扩展薄壳）
 ├── tools/                            # ★ 唯一一套自检（见 tools/README.md）
