@@ -10,7 +10,7 @@ compatible = ["kickpi,k1", "rockchip,rk3568"]
 soc = "rk3568"
 family = "rk35xx"
 maintainer = "linyueweia"
-legacy_repo = "linyueweia/lyw-kk"
+legacy_repo = "linyueweia/lyw-kk（2026-12-12 已删库）"
 
 [build]
 kernel_target = "vendor"

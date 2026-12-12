@@ -11,7 +11,7 @@ compatible = ["ai733,rk3588", "rockchip,rk3588"]
 soc = "rk3588"
 family = "rockchip-rk3588"
 maintainer = "linyueweia"
-legacy_repo = "linyueweia/ai-ii"
+legacy_repo = "linyueweia/ai-ii（2026-12-12 已删库）"
 
 [build]
 kernel_target = "vendor"

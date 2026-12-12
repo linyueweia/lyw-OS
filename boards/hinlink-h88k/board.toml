@@ -10,7 +10,7 @@ compatible = ["hinlink,h88k", "rockchip,rk3588"]
 soc = "rk3588"
 family = "rockchip-rk3588"
 maintainer = "lyw"
-legacy_repo = "linyueweia/lyw-hh"
+legacy_repo = "linyueweia/lyw-hh（2026-12-12 已删库）"
 
 [build]
 kernel_target = "vendor"

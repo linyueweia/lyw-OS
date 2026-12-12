@@ -5,7 +5,7 @@
 #   - 公共逻辑唯一实现：common/board-standard.inc（全仓一份，板间不复制）
 # =============================================================================
 # 板：AI733（rk3588 / rockchip-rk3588）
-# 上游适配仓（迁移前）：linyueweia/ai-ii
+# 上游适配仓（迁移前）：linyueweia/ai-ii（2026-12-12 已删库）
 
 BOARD_NAME="AI733"
 BOARD_VENDOR="ai733"

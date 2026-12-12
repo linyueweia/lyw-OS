@@ -5,7 +5,7 @@
 #   - 公共逻辑唯一实现：common/board-standard.inc（全仓一份，板间不复制）
 # =============================================================================
 # 板：DC A588（rk3588 / rockchip-rk3588）
-# 上游适配仓（迁移前）：linyueweia/GG
+# 上游适配仓（迁移前）：linyueweia/GG（2026-12-12 已删库）
 
 BOARD_NAME="DC A588"
 BOARD_VENDOR="dcztl"

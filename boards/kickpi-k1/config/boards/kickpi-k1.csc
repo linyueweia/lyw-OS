@@ -5,7 +5,7 @@
 #   - 公共逻辑唯一实现：common/board-standard.inc（全仓一份，板间不复制）
 # =============================================================================
 # 板：KICKPI K1（rk3568 / rk35xx）
-# 上游适配仓（迁移前）：linyueweia/lyw-kk
+# 上游适配仓（迁移前）：linyueweia/lyw-kk（2026-12-12 已删库）
 
 BOARD_NAME="KICKPI K1"
 BOARD_VENDOR="kickpi"

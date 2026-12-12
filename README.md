@@ -16,14 +16,19 @@
 
 | 目录 | 板 | SoC | 网口身份（`/etc/eth_order`） | 管理地址 | 迁移前仓库 |
 |---|---|---|---|---|---|
-| `boards/ai-733` | AI733（innohi MCU 电源板） | RK3588 | `0003:31:00.0` → eth0（LAN）<br>`0002:21:00.0` → eth1 | 192.168.100.1 @eth0 | `linyueweia/ai-ii` |
-| `boards/dc-a588` | DC A588（定昌） | RK3588 | `fe1b0000.ethernet` → eth0（LAN）<br>`0003:31:00.0`（RTL8111）→ eth1 | 192.168.100.1 @eth0 | `linyueweia/GG` |
-| `boards/hinlink-h88k` | Hinlink H88K | RK3588 | `0004:41:00.0` / `0003:31:00.0`（2.5G×2）<br>`fe1b0000.ethernet`（千兆）→ eth2 | 192.168.100.1 @eth2 | `linyueweia/lyw-hh` |
+| `boards/ai-733` | AI733（innohi MCU 电源板） | RK3588 | `0003:31:00.0` → eth0（LAN）<br>`0002:21:00.0` → eth1 | 192.168.100.1 @eth0 | `linyueweia/ai-ii`（已删库） |
+| `boards/dc-a588` | DC A588（定昌） | RK3588 | `fe1b0000.ethernet` → eth0（LAN）<br>`0003:31:00.0`（RTL8111）→ eth1 | 192.168.100.1 @eth0 | `linyueweia/GG`（已删库） |
+| `boards/hinlink-h88k` | Hinlink H88K | RK3588 | `0004:41:00.0` / `0003:31:00.0`（2.5G×2）<br>`fe1b0000.ethernet`（千兆）→ eth2 | 192.168.100.1 @eth2 | `linyueweia/lyw-hh`（已删库） |
 | `boards/lyt-t68m` | LYT T68M（方法论母本） | RK3568 | `fe2a0000` / `fe010000`（GMAC）<br>`0002:21:00.0` / `0001:11:00.0`（RTL8125） | 192.168.100.1 @eth0 | `linyueweia/lyw-OS` |
-| `boards/kickpi-k1` | KICKPI K1 | RK3568 | `fe010000` → eth0（WAN）<br>`fe2a0000` → eth1（LAN） | 192.168.100.1 @eth1 | `linyueweia/lyw-kk` |
+| `boards/kickpi-k1` | KICKPI K1 | RK3568 | `fe010000` → eth0（WAN）<br>`fe2a0000` → eth1（LAN） | 192.168.100.1 @eth1 | `linyueweia/lyw-kk`（已删库） |
 | `boards/g68-plus` | NSY G68 Plus（AX3000） | RK3568 | `fe2a0000` → eth0（LAN）<br>`fe010000` → eth1 | 192.168.100.1 @eth0 | `linyueweia/j86` |
 
 规范蓝本是 **DC A588 那一套**（六道门 + 取证三件套最完整），不是 AI733。
+
+> 「迁移前仓库」只作**产地留痕**：装配不读它们，`[payload]` 与 `official-roceos.txt` 都指本仓。
+> 2026-12-12 已删 `ai-ii` / `GG` / `lyw-hh` / `lyw-kk` 四仓（`j86` 保留不动），
+> 全量 git 镜像留在 `D:\Hermes\backup\inextos-siblings-20261212\`。
+> 这些名字现在指向 404 是**预期状态**，不是坏链 —— 但别再把它们当构建入口。
 
 ### 无线（`wlan0`）不属于 `eth_order`
 

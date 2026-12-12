@@ -47,6 +47,8 @@ UA = "lyw-ci/1.0 (+github actions)"
 WHOLE_DIRS = ("www",)
 
 REPO_META = {
+    # key 只是「这份扩展属于哪个仓」的标签，脚本只写 --repo-dir 本地工作区，不跨仓推送。
+    # lyw-kk / lyw-hh 已于 2026-12-12 删库，保留 key 是为了历史扩展文件仍可被指名重建。
     "lyw-kk": "extensions/kickpi-k1-roceos.sh",
     "lyw-OS": "extensions/t68m-roceos.sh",
     "lyw-rr": "extensions/lyw-rr-roceos.sh",
