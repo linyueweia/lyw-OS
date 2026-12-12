@@ -99,6 +99,14 @@ jobs:
       - name: 文档相对链接（合仓后 ../tools ../.github 会静默失效）
         run: python3 tools/link-audit.py
 
+      # 2026-12 真事：dispatch task=build 时 dtb 被自己的 if 跳过，6 个整机构建
+      # 全被连带 skipped，run 却报 success —— 什么都没干而结论绿。这里按 GHA
+      # 的真实语义把 24 种场景推演一遍，这种假绿在门禁里就红。
+      - name: 编排推演（依赖被 skipped 会连带静默跳过下游，run 却报绿）
+        run: |
+          python3 tools/workflow-plan-lint.py --selftest
+          python3 tools/workflow-plan-lint.py
+
       - name: 镜像门禁自测（假树验证 ④/⑨/⑩/⑪ 判据真会红）
         run: python3 tools/verify-image-gate-selftest.py
 
@@ -139,7 +147,8 @@ jobs:
     needs: [gate, upstream]
     # 单行写：多行 `if: |` 在部分版本上会被当成含换行的表达式原文传下去，
     # 排查成本远高于省下的几列缩进（2026-12 踩过：run 失败但 jobs 数为 0）。
-    if: needs.gate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'check' || inputs.task == 'dtb')
+    # task=build 也在内：整机构建要烧 90 分钟，DTS 先过一遍只要 1 分钟。
+    if: needs.gate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'check' || inputs.task == 'dtb' || inputs.task == 'build')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -259,7 +268,12 @@ jobs:
   build:
     name: "整机构建 · ${{ matrix.board }}"
     needs: [gate, upstream, dtb]
-    if: needs.gate.outputs.count != '0' && github.event_name == 'workflow_dispatch' && (inputs.task == 'auto' || inputs.task == 'build')
+    # 【必须带状态函数】GHA 的默认语义：needs 里任何一个作业被 skipped，本作业
+    # 无论自己的 if 是否为真都跟着 skipped。`task=build` 时 dtb 曾被自己的条件
+    # 跳过（上面那行没含 build），于是 6 个整机构建全 skipped，而 run 却报绿 ——
+    # 最糟的假绿形态：什么都没干，结论成功。`!cancelled()` 让 if 真正被求值，
+    # 依赖真失败时 gate/upstream 的结论仍会把本作业按住。
+    if: "!cancelled() && needs.gate.outputs.count != '0' && github.event_name == 'workflow_dispatch' && (inputs.task == 'auto' || inputs.task == 'build')"
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     strategy:

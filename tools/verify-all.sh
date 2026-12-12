@@ -75,6 +75,12 @@ run "import-smoke（全部脚本可加载）" python3 tools/import-smoke.py
 # 合仓后每个板目录多了一层（boards/<id>/），文档里 ../tools/ ../.github 这类
 # 相对引用会静默指向不存在的路径 —— 机械扫一遍，不靠人看。
 run "文档相对链接（无断链）" python3 tools/link-audit.py
+
+# 2026-12 真事：dispatch task=build 时 dtb 被自己的 if 跳过，下游 6 个整机构建
+# 被连带 skipped，run 却报 success —— 流水线什么都没干而结论是绿。按 GHA 真实
+# 语义把场景全推演一遍，这类「假成功」在本地/CI 都得红。
+run "编排推演（依赖 skipped 会静默连带跳过下游）" python3 tools/workflow-plan-lint.py
+run "编排推演自测（负例不响 = 判据没在干活）" python3 tools/workflow-plan-lint.py --selftest
 # 镜像门禁是「最后一公里」判据：造两棵假树证明 ④/⑨/⑩ 真的会红。
 run "镜像门禁自测（含 7 负例）" python3 tools/verify-image-gate-selftest.py
 
@@ -175,6 +181,7 @@ for j in gate upstream dtb build; do
 done
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
 runs "CI 跑 link-audit（文档断链）"    "grep -q 'tools/link-audit.py' '$WF'"
+runs "CI 跑编排推演"                "grep -q 'workflow-plan-lint.py' '$WF'"
 runs "CI 跑 extras-sim（板级钩子）"     "grep -q 'tools/extras-sim.py' '$WF'"
 runs "CI 跑镜像门禁自测"              "grep -q 'verify-image-gate-selftest.py' '$WF'"
 runs "CI 跑 gen --check"              "grep -q 'genboard.py --check' '$WF'"
