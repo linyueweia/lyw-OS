@@ -425,6 +425,28 @@ if [[ -n "${IMG:-}" ]]; then
 		esac
 	fi
 
+	# ⑪b 固件名必须是「整合前的标准写法」：
+	#     iNextOSA_<版本>_<Board>_<release>_<branch>_<内核>_<变体>.img
+	#   Board 段 = board id 首字母大写、其余原样（lyt-t68m → Lyt-t68m）。
+	#   用户手上认的就是这个名字（iNextOSA_26.2.1_Lyt-t68m_trixie_vendor_6.1.115_minimal.img.xz）；
+	#   框架升级换了模板、或有人动了 board id，都必须当场红 —— 否则镜像内容对、
+	#   名字变了，历史教程与脚本里的路径全部失效，而构建一句错都不报。
+	if [[ -n "$BOARD_ID" ]]; then
+		_want_board="$(printf '%s' "$BOARD_ID" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')"
+		if [[ "$_imgbase" =~ ^iNextOSA_([0-9]+\.[0-9]+\.[0-9]+)_([A-Za-z0-9.-]+)_([a-z0-9]+)_([a-z0-9]+)_([0-9][0-9.]*)(_minimal)?\.img$ ]]; then
+			_got_board="${BASH_REMATCH[2]}"
+			if [[ "$_got_board" == "$_want_board" ]]; then
+				ok "固件名符合标准写法（板名段 ${_got_board} 与 ${BOARD_ID} 一致）"
+			else
+				bad "固件名板名段 '${_got_board}' ≠ '${_want_board}'（board id 首字母大写）—— 与整合前发布件写法不一致：${_imgbase}"
+			fi
+		else
+			bad "固件名不是标准写法（应为 iNextOSA_<版本>_<Board>_<release>_<branch>_<内核>_<变体>.img）：${_imgbase}"
+		fi
+	else
+		info "未给 BOARD_ID，跳过固件名结构判据（板名段无从比对）"
+	fi
+
 	# 引导区：rk35xx 的 u-boot.itb 用 FIT 容器，固定落在 8MiB 偏移。
 	# 这条抓的是「构建成功但引导区是空的」——那种镜像刷进去零输出，串口一片黑。
 	_magic=$(od -An -tx1 -j $((8 * 1024 * 1024)) -N4 "$IMG" | tr -d ' \n')

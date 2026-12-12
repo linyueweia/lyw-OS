@@ -169,7 +169,8 @@ def run(bid, M1, M2, img=None, min_mib=None, extra=None):
     return p.returncode
 
 
-def fake_img(tmp, name="fake_minimal.img", magic=b"\xd0\x0d\xfe\xed", ddr=None):
+def fake_img(tmp, name="iNextOSA_26.2.1_Ai-733_trixie_vendor_6.1.115_minimal.img",
+             magic=b"\xd0\x0d\xfe\xed", ddr=None):
     """造一个稀疏假镜像：8MiB 处放（或不放）FIT 魔数，0x8000 处可放 DDR blob。
 
     稀疏写：Python 的 seek 只占文件逻辑大小，不给磁盘压力。
@@ -226,6 +227,7 @@ def main():
              "wb").write(ddr)
         run("ai-733", M1, M2, img=fake_img(tmp, ddr=ddr), extra={"GATE_RKBIN_DIR": rkdir})
         ck("镜像名含 _minimal（BUILD_MINIMAL 真生效）", "镜像名含 _minimal" in OUT, OUT)
+        ck("固件名符合整合前标准写法（板名段 Ai-733）", "固件名符合标准写法" in OUT, OUT)
         ck("8MiB = FIT 魔数（引导器就位）", "8MiB 处 = FIT/FDT 魔数" in OUT, OUT)
         ck("引导区 DDR 固件与框架 rkbin 同源", "引导区 DDR 固件：" in OUT, OUT)
         ck("rootfs 体积下限（阈值可由 GATE_MIN_ROOTFS_MIB 覆盖）",
@@ -282,6 +284,19 @@ def main():
         run("ai-733", M1, M2, img=fake_img(tmp, "noSuffix.img"))
         ck("⑪ 镜像名不含 _minimal ⇒ 红（BUILD_MINIMAL 没传 yes）",
            "❌ 镜像名不含 _minimal" in OUT, OUT)
+
+        # ⑪b 负例：板名段写错（Ai-733 → AI733），镜像内容无关，但用户认不出
+        M1, M2 = build(tmp, "ai-733")
+        run("ai-733", M1, M2,
+            img=fake_img(tmp, "iNextOSA_26.2.1_AI733_trixie_vendor_6.1.115_minimal.img"))
+        ck("⑪b 固件名板名段被改 ⇒ 红（与整合前写法不一致）",
+           "❌ 固件名板名段" in OUT, OUT)
+
+        # ⑪b 负例：整体不是标准结构
+        M1, M2 = build(tmp, "ai-733")
+        run("ai-733", M1, M2, img=fake_img(tmp, "fnos_Mainland-PE_arm_12_Ai-733_minimal.img"))
+        ck("⑪b 固件名结构不对 ⇒ 红",
+           "❌ 固件名不是标准写法" in OUT, OUT)
 
         M1, M2 = build(tmp, "ai-733")
         run("ai-733", M1, M2, img=fake_img(tmp, magic=b"\x00\x00\x00\x00"))

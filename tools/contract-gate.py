@@ -139,6 +139,16 @@ def check_board(bid, g):
         else:
             g.ok()
 
+    # ④c 发行件口径：固件名必须与整合前一致（iNextOSA_…_minimal.img）。
+    #     [build].minimal=false ⇒ 文件名少 _minimal，且装的是官方没有的那一整批包
+    #     （avahi-autoipd 塞 169.254、unattended-upgrades 后台重启 dnsmasq）。
+    #     名字变了 + 包多了，两件坏事一起发生，所以在这里钉死，而不是等门禁事后判。
+    if cfg.get("build", {}).get("minimal") is not True:
+        g.err(bid, "[build].minimal 必须为 true —— 否则固件名少 _minimal，"
+                   "与整合前发布件（iNextOSA_26.2.1_Lyt-t68m_…_minimal.img）不一致")
+    else:
+        g.ok()
+
     # ④ 网口身份
     order = arrays.get("BOARD_ETH_ORDER", [])
     roles = arrays.get("BOARD_ETH_ROLES", [])
