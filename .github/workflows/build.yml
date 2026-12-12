@@ -93,7 +93,7 @@ jobs:
       - name: 文档相对链接（合仓后 ../tools ../.github 会静默失效）
         run: python3 tools/link-audit.py
 
-      - name: 镜像门禁自测（假树验证 ④/⑨/⑩ 判据真会红）
+      - name: 镜像门禁自测（假树验证 ④/⑨/⑩/⑪ 判据真会红）
         run: python3 tools/verify-image-gate-selftest.py
 
       - name: '规划本次构建的板（写 GITHUB_OUTPUT: boards/count）'
@@ -339,7 +339,11 @@ jobs:
           img=$(ls build/output/images/*.img | head -1)
           [ -n "$img" ] || { echo "::error::没有产出 .img"; exit 1; }
           ls -lh "$img"
-          BOARD_ID="${{ matrix.board }}" sudo -E bash tools/verify-image-gate.sh "$img"
+          # GATE_RKBIN_DIR：让门禁能比对「引导区里的 DDR blob 是否来自框架 rkbin」。
+          # 不给这个变量门禁只打 info（明确跳过），给了才真判 —— 不给假绿。
+          BOARD_ID="${{ matrix.board }}" \
+            GATE_RKBIN_DIR="$PWD/build/cache/sources/rkbin-tools/rk35" \
+            sudo -E bash tools/verify-image-gate.sh "$img"
 
       - name: 上传镜像
         uses: actions/upload-artifact@v4

@@ -380,13 +380,39 @@ def selftest():
     # 负例 B：真值树本身就是飞牛 6.18 的 fcs, 属性名（不是 vendor 6.1 口径），
     #        门禁必须把它判红 —— 若这里判绿，说明 ⑪ 没在干活。
     got_vsel = any("fcs,suspend-voltage-selector" in f for f in FAILS)
-    if got_pcie and got_vsel:
-        print("  ✅ 负例被精确拦下：缺 PCIe config / fcs, 属性名")
+
+    # 负例 C：i2c4 缺 pinctrl-0（等价于退回 vendor dtsi 默认 m0）。
+    #   这是「点关机却自动重启」的根因判据，必须证明它自己会红 ——
+    #   否则这条断言只是给人看的装饰。
+    #   注意：verify() 每次都把 FAILS 重置（global），不能靠切片取增量，
+    #   必须整轮验证后按内容找。
+    i2c4 = "/i2c@feac0000"
+    bad_c = {k: dict(v) for k, v in t.items()}
+    if i2c4 in bad_c:
+        bad_c[i2c4].pop("pinctrl-0", None)
+    verify(bad_c)
+    got_i2c4 = any("i2c4 pinctrl" in f for f in FAILS)
+
+    # 负例 D：MCU 节点塞回 Debian 内核契约 wdt_timeout（vendor 6.1 无 innohi 驱动）。
+    mcu = "/i2c@feac0000/mcu_s105@40"
+    bad_d = {k: dict(v) for k, v in t.items()}
+    if mcu in bad_d:
+        bad_d[mcu]["wdt_timeout"] = b"\x00\x00\x00\x3c"
+    verify(bad_d)
+    got_wdt = any("wdt_timeout" in f for f in FAILS)
+
+    if got_pcie and got_vsel and got_i2c4 and got_wdt:
+        print("  ✅ 负例被精确拦下：缺 PCIe config / fcs, 属性名 / "
+              "i2c4 缺 m3 引脚组 / MCU 夹带 wdt_timeout")
         return 0
     if not got_pcie:
         print("  ❌ 负例（缺 PCIe config）未被拦下，门禁失效")
     if not got_vsel:
         print("  ❌ 负例（fcs, 电压选择器属性名）未被拦下，⑪ 判据失效")
+    if not got_i2c4:
+        print("  ❌ 负例（i2c4 缺 m3 引脚组）未被拦下 —— 关机断电帧发到空气也照样判绿")
+    if not got_wdt:
+        print("  ❌ 负例（MCU 夹带 wdt_timeout）未被拦下 —— Debian 契约残留会漏过")
     return 1
 
 

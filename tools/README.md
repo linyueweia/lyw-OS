@@ -56,8 +56,8 @@
 
 | 脚本 | 作用 |
 |---|---|
-| `verify-image-gate.sh` | 镜像层闭环（**全部由 `board.toml` 驱动，脚本里没有任何一块板的私有字符串**）：分区表非 GPT、boot.scr↔armbianEnv↔p2 UUID、④ dtb 用契约里的 `boot_fdt_file`、fstab/init/模块；⑧ 无线固件按 `[wireless]`（SDIO brcmfmac / aic8800、PCIe brcmfmac / mt7915e）；⑨ **网口身份**按 `[network]`（eth_order 同值、udev 逐口、interfaces 管理地址落在契约口、default-network、`blacklist_modules` 真被 install /bin/false 拦住，反向断言 udv 不许引用未声明的口）；⑩ roceos 收尾（ttyFIQ0 mask、/opt/roceos、service、nginx 站点）。跑时给 `BOARD_ID=`，缺则 rc=2 拒跑 | `verify-image-gate-selftest.py`（20 项） |
-| `verify-image-gate-selftest.py` | 镜像门禁的自测：按各板契约造假 M1/M2 树，正例断言 ④/⑨/⑩ 全绿，5 个负例断言真的会红（eth_order 错序 / 缺 udev / 死规则 / 黑名单没拦 / 契约 dtb 缺失）+ 无 BOARD_ID 拒跑。**为什么必须有**：2026-12-12 那次 90 分钟构建，镜像是对的，判据却写死了另一块板 | 每轮 verify-all + CI gate |
+| `verify-image-gate.sh` | 镜像层闭环（**全部由 `board.toml` 驱动，脚本里没有任何一块板的私有字符串**）：分区表非 GPT、boot.scr↔armbianEnv↔p2 UUID、④ dtb 用契约里的 `boot_fdt_file`、fstab/init/模块；⑧ 无线固件按 `[wireless]`；⑨ **网口身份**按 `[network]`（eth_order 同值、udev 逐口与死规则反断言、interfaces 管理地址落在契约口、default-network、`blacklist_modules` 真被拦住）；⑩ roceos 收尾（ttyFIQ0 mask、/opt/roceos、3 个 service 的 wants 链接、nginx 站点与 default 移除、apt 防护、空壳包）；⑪ **发行件口径**按 `[build]`（镜像名 `_minimal`、rootfs 体积下限 `GATE_MIN_ROOTFS_MIB`=1000、8MiB 处 FIT 魔数、`GATE_RKBIN_DIR` 给出时比对引导区 DDR blob 来源、`networking_stack=none` ⇒ 无 NM/nmcli/配置/netplan 且 ethtool 在位、`extensions` 含 istorenext ⇒ init-network 真挂 networking.service、smartmontools 包在但不启用）。跑时给 `BOARD_ID=`，缺则 rc=2 拒跑 | `verify-image-gate-selftest.py`（44 项） |
+| `verify-image-gate-selftest.py` | 镜像门禁的自测：按各板契约造假 M1/M2 树 + 稀疏假镜像（8MiB 处写 FIT 魔数、0x8000 处写 DDR blob），正例断言 ④/⑨/⑩/⑪ 全绿，**14 个负例**断言真的会红（eth_order 错序 / 缺 udev / 死规则 / 黑名单没拦 / 契约 dtb 缺失 / 镜像名无 `_minimal` / 非 FIT 魔数 / 引导区无 DDR blob / rootfs 体积不足 / 有 NM / smartmontools 被启用或包缺失 / istorenext 未挂 / roceos 服务缺 wants 链接）+ 无 BOARD_ID 拒跑。**为什么必须有**：2026-12-12 那次 90 分钟构建，镜像是对的，判据却写死了另一块板；⑪ 那批判据原先只有单板仓在判 | 每轮 verify-all + CI gate |
 | `packages-parity-check.py` | 包集合 vs 官方 minimal 口径（918 包那个坑） |
 | `gpt-fix.py` | GPT 元数据校验/修复（MBR 时自动跳过；保留作历史卡兜底） |
 

@@ -96,18 +96,72 @@ def build(tmp, bid):
     open(os.path.join(M2, "opt/roceos/roceos"), "w").write("x")
     for f in ("etc/systemd/system/roceos.service", "etc/nginx/sites-available/roceos.conf"):
         open(os.path.join(M2, f), "w").write("x")
+
+    # ── ⑪ 发行件口径所需件（六板契约一致：minimal / netstack=none / 含 istorenext）──
+    os.makedirs(os.path.join(M2, "var/lib/dpkg"), exist_ok=True)
+    with open(os.path.join(M2, "var/lib/dpkg/status"), "w") as f:
+        f.write("Package: smartmontools\nStatus: install ok installed\n\n"
+                "Package: firmware-atheros\nVersion: 1.0+inextos1\n\n"
+                "Package: firmware-iwlwifi\nVersion: 1.0+inextos1\n")
+    os.makedirs(os.path.join(M2, "usr/sbin"), exist_ok=True)
+    open(os.path.join(M2, "usr/sbin/ethtool"), "w").write("x")
+
+    wants = os.path.join(M2, "etc/systemd/system/multi-user.target.wants")
+    os.makedirs(wants, exist_ok=True)
+    for s in ("roceos", "roceos-ai", "roceos-vision"):
+        open(os.path.join(wants, s + ".service"), "w").write("x")
+
+    nw = os.path.join(M2, "etc/systemd/system/networking.service.wants")
+    os.makedirs(nw, exist_ok=True)
+    open(os.path.join(nw, "istorenext-init-network.service"), "w").write("x")
+
+    apt = os.path.join(M2, "etc/apt/preferences.d")
+    os.makedirs(apt, exist_ok=True)
+    open(os.path.join(apt, "10-inextos-firmware-conflict"), "w").write(
+        "Package: linux-firmware\nPin: version *\nPin-Priority: -1\n")
+
+    # ttyFIQ0 mask 必须是「链接 → /dev/null」。Windows 非特权进程建不了符号链接，
+    # 建不出来就算了 —— 正例只挑 ⑩ 里不依赖链接的项断言，不整体要求 rc=0。
+    try:
+        os.symlink("/dev/null",
+                   os.path.join(M2, "etc/systemd/system/serial-getty@ttyFIQ0.service"))
+    except OSError:
+        pass
     return M1, M2
 
 
-def run(bid, M1, M2):
+def run(bid, M1, M2, img=None, min_mib=None, extra=None):
     global OUT
     env = dict(os.environ, BOARD_ID=bid, P2SRC="FAKE", ROOT_UUID="FAKE")
     if not bid:
         env["BOARD_ID"] = ""
+    if img:
+        env["IMG"] = img
+    # 假树是空壳、假镜像只有 8MiB，体积阈值必须能覆盖，否则 ⑪a 永远红 ——
+    # 那种「红到没人看」的判据等于不存在。真 CI 不传这个变量，走默认 1000。
+    env["GATE_MIN_ROOTFS_MIB"] = "0" if min_mib is None else str(min_mib)
+    if extra:
+        env.update(extra)
     p = subprocess.run(["bash", GATE, "--mounts", M1, M2], capture_output=True,
                        text=True, env=env)
     OUT = (p.stdout or "") + (p.stderr or "")
     return p.returncode
+
+
+def fake_img(tmp, name="fake_minimal.img", magic=b"\xd0\x0d\xfe\xed", ddr=None):
+    """造一个稀疏假镜像：8MiB 处放（或不放）FIT 魔数，0x8000 处可放 DDR blob。
+
+    稀疏写：Python 的 seek 只占文件逻辑大小，不给磁盘压力。
+    """
+    p = os.path.join(tmp, name)
+    with open(p, "wb") as f:
+        if ddr:
+            f.seek(0x8000)
+            f.write(ddr)
+        f.seek(8 * 1024 * 1024)
+        f.write(magic)
+        f.write(b"\0" * 64)
+    return p
 
 
 def reds(prefix):
@@ -142,6 +196,34 @@ def main():
         ck("roceos.service 在位", "roceos.service 在位" in OUT, OUT)
         ck("nginx 站点在位", "nginx 站点 roceos.conf 在位" in OUT, OUT)
 
+        print("\n==== ⑪ 发行件口径：镜像名 / 体积 / 引导魔数 / DDR / 网络栈 / istorenext / 基线包 ====")
+        M1, M2 = build(tmp, "ai-733")
+        ddr = b"RK3588DDRBLOB" * 8
+        rkdir = os.path.join(tmp, "rkbin")
+        os.makedirs(rkdir, exist_ok=True)
+        open(os.path.join(rkdir, "rk3588_ddr_lp4_2112MHz_lp5_2400MHz_v1.18.bin"),
+             "wb").write(ddr)
+        run("ai-733", M1, M2, img=fake_img(tmp, ddr=ddr), extra={"GATE_RKBIN_DIR": rkdir})
+        ck("镜像名含 _minimal（BUILD_MINIMAL 真生效）", "镜像名含 _minimal" in OUT, OUT)
+        ck("8MiB = FIT 魔数（引导器就位）", "8MiB 处 = FIT/FDT 魔数" in OUT, OUT)
+        ck("引导区 DDR 固件与框架 rkbin 同源", "引导区 DDR 固件：" in OUT, OUT)
+        ck("rootfs 体积下限（阈值可由 GATE_MIN_ROOTFS_MIB 覆盖）",
+           "rootfs 实际占用" in OUT and "MiB ≥" in OUT, OUT)
+        ck("无 NetworkManager 二进制", "无 NetworkManager 二进制" in OUT, OUT)
+        ck("NetworkManager 未启用", "NetworkManager 未启用" in OUT, OUT)
+        ck("无 NM/netplan 配置残留", "无 NM/netplan 配置残留" in OUT, OUT)
+        ck("ethtool 在位（官方基线）", "ethtool 在位" in OUT, OUT)
+        ck("istorenext-init-network 挂接 networking.service",
+           "istorenext-init-network 挂接 networking.service" in OUT, OUT)
+        ck("smartmontools 包在", "smartmontools 包在" in OUT, OUT)
+        ck("smartmontools 未启用", "smartmontools 未启用" in OUT, OUT)
+        ck("roceos 三个服务 wants 链接齐全",
+           "roceos.service 已启用" in OUT and "roceos-ai.service 已启用" in OUT
+           and "roceos-vision.service 已启用" in OUT, OUT)
+        ck("nginx default 站点已移除", "nginx default 站点已移除" in OUT, OUT)
+        ck("apt 禁止清单在位", "apt 禁止清单在位" in OUT, OUT)
+        ck("空壳固件包在位", "空壳固件包 firmware-atheros 已装" in OUT, OUT)
+
         print("\n==== 负例：判据必须真的红 ====")
         M1, M2 = build(tmp, "ai-733")
         open(os.path.join(M2, "etc/eth_order"), "w").write("0002:21:00.0,0003:31:00.0\n")
@@ -173,6 +255,62 @@ def main():
         run("ai-733", M1, M2)
         ck("契约声明的 dtb 不在镜像 ⇒ 红",
            "❌ p1 缺 dtb/rockchip/rk3588-ai-733.dtb" in OUT, OUT)
+
+        # ── ⑪ 的负例：每一条都要能红，否则这段判据只是装饰 ──────────────
+        M1, M2 = build(tmp, "ai-733")
+        run("ai-733", M1, M2, img=fake_img(tmp, "noSuffix.img"))
+        ck("⑪ 镜像名不含 _minimal ⇒ 红（BUILD_MINIMAL 没传 yes）",
+           "❌ 镜像名不含 _minimal" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        run("ai-733", M1, M2, img=fake_img(tmp, magic=b"\x00\x00\x00\x00"))
+        ck("⑪ 8MiB 处非 FIT 魔数 ⇒ 红（引导器未就位）",
+           "❌ 8MiB 处不是 FIT 魔数" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        run("ai-733", M1, M2, img=fake_img(tmp), extra={"GATE_RKBIN_DIR": rkdir})
+        ck("⑪ 引导区没有 DDR blob ⇒ 红（刷机后串口全黑）",
+           "❌ 引导区未找到任何 rk3588_ddr_" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        run("ai-733", M1, M2, img=fake_img(tmp), min_mib=1000)
+        ck("⑪ rootfs 体积低于下限 ⇒ 红（装不全，禁止发布）",
+           "❌ rootfs 仅" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        os.makedirs(os.path.join(M2, "usr/bin"), exist_ok=True)
+        open(os.path.join(M2, "usr/bin/nmcli"), "w").write("x")
+        run("ai-733", M1, M2, img=fake_img(tmp))
+        ck("⑪ 有 NetworkManager 二进制 ⇒ 红（契约 netstack=none）",
+           "❌ NetworkManager 二进制仍在" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        open(os.path.join(M2, "etc/systemd/system/multi-user.target.wants/"
+                               "smartmontools.service"), "w").write("x")
+        run("ai-733", M1, M2, img=fake_img(tmp))
+        ck("⑪ smartmontools 被启用 ⇒ 红（systemctl --failed 会长期挂红）",
+           "❌ smartmontools.service 被启用" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        os.remove(os.path.join(M2, "etc/systemd/system/networking.service.wants/"
+                                    "istorenext-init-network.service"))
+        run("ai-733", M1, M2, img=fake_img(tmp))
+        ck("⑪ istorenext-init-network 未挂 networking.service ⇒ 红",
+           "❌ istorenext-init-network 未挂" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        open(os.path.join(M2, "var/lib/dpkg/status"), "w").write(
+            "Package: firmware-atheros\nVersion: 1.0+inextos1\n")
+        run("ai-733", M1, M2, img=fake_img(tmp))
+        ck("⑪ smartmontools 包缺失 ⇒ 红（官方发行该包，只许 disable）",
+           "❌ smartmontools 包缺失" in OUT, OUT)
+
+        M1, M2 = build(tmp, "ai-733")
+        os.remove(os.path.join(M2, "etc/systemd/system/multi-user.target.wants/"
+                                    "roceos.service"))
+        run("ai-733", M1, M2, img=fake_img(tmp))
+        ck("⑩ roceos 服务缺 wants 链接 ⇒ 红（开机不启动）",
+           "❌ roceos.service 未启用" in OUT, OUT)
 
         rc = run("", tmp, tmp)
         ck("无 BOARD_ID ⇒ rc=2 拒跑（不许静默跳过）",

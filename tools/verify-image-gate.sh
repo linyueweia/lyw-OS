@@ -23,6 +23,12 @@
 #   ⑥ p2: /sbin/init 可执行；/lib/modules 有内容；/lib/firmware 非空
 #   ⑦ p2: /etc/fstab 的 / 项为空或 = UUID=<p2 实盘>
 #   ⑧ p2: 无线固件按 board.toml 的 [wireless] 断言（bus×driver 决定找哪套固件）
+#   ⑨ p2: 网口身份（eth_order / udev / interfaces / 默认口 / 驱动黑名单），含死规则反断言
+#   ⑩ p2: roceos 收尾（ttyFIQ0 mask / 载荷 / 服务启用 / nginx 站点 / apt 防护 / 空壳包）
+#   ⑪ 发行件口径（镜像名 _minimal / rootfs 体积下限 / 8MiB FIT 魔数 / 引导区 DDR 来源 /
+#      无 NetworkManager / istorenext 挂接 / smartmontools 包在但不启用 / ethtool 在位）
+#
+# ⑨⑩⑪ 全部由 board.toml 驱动，本脚本内不出现任何一块板的名字。
 # ══════════════════════════════════════════════════════════════════════════
 set -uo pipefail
 
@@ -52,10 +58,17 @@ print(
     n.get("default_interface", "-"),
     ",".join(n.get("blacklist_modules", [])) or "-",
     "yes" if r.get("extension") else "no",
+    # 发行件口径：下面四项决定「装成什么样」。原来只有单板仓各自断言，
+    # 收敛后由契约驱动，六板同一套判据。
+    "yes" if b.get("minimal") else "no",
+    b.get("networking_stack", "-"),
+    ",".join(b.get("extensions", [])) or "-",
+    w.get("board", {}).get("soc", "-"),
 )
 PY
 )
-read -r FDT_REL ETH_ORDER ADMIN_IP ADMIN_IF ADMIN_MASK DEFAULT_IF BLACKLIST ROCEOS_EN <<<"$CONTRACT"
+read -r FDT_REL ETH_ORDER ADMIN_IP ADMIN_IF ADMIN_MASK DEFAULT_IF BLACKLIST ROCEOS_EN \
+	MINIMAL NETSTACK EXTS SOC <<<"$CONTRACT"
 [[ "$FDT_REL" == "-" ]] && { echo "  ❌ board.toml 缺 [build].boot_fdt_file"; exit 2; }
 
 FAIL=0
@@ -346,6 +359,167 @@ if [[ "$ROCEOS_EN" == "yes" ]]; then
 	else
 		bad "缺 etc/nginx/sites-available/roceos.conf（后台 80/443 无站点）"
 	fi
+	# 启用链接判「存在」：目标是【镜像内】绝对路径，在宿主上看是悬空的。
+	# 单用 -e 会跟随而误判缺失，单用 -L 又漏掉"被换成实文件"的情形，所以两者取或。
+	# 构建期 roceos__assert 也判过，这里再判一次是因为「阶段自证通过、最终镜像里丢」
+	# 真实发生过（T68M 线 customize-image 阶段建的链接会被后续流程清掉）。
+	for _s in roceos roceos-ai roceos-vision; do
+		_l="$M2/etc/systemd/system/multi-user.target.wants/${_s}.service"
+		if [[ -e "$_l" || -L "$_l" ]]; then
+			ok "${_s}.service 已启用（wants 链接）"
+		else
+			bad "${_s}.service 未启用（multi-user.target.wants 缺链接 ⇒ 开机不启动）"
+		fi
+	done
+	if [[ -e "$M2/etc/nginx/sites-enabled/default" ]]; then
+		bad "nginx default 站点仍在（与 roceos.conf 抢 default_server ⇒ nginx 起不来）"
+	else
+		ok "nginx default 站点已移除"
+	fi
+	if grep -q '^Pin-Priority: -1' "$M2/etc/apt/preferences.d/10-inextos-firmware-conflict" 2>/dev/null; then
+		ok "apt 禁止清单在位（更新流程不能卸掉 armbian-firmware）"
+	else
+		bad "缺 apt 禁止清单 10-inextos-firmware-conflict（更新会删光固件）"
+	fi
+	# 空壳包取 2 个代表：全 9 个由构建期 roceos__assert 判，镜像层不重复 9 次，
+	# 但也不能一个不判 —— 这两个覆盖 apt 通道与 dpkg 通道各一条。
+	for _p in firmware-atheros firmware-iwlwifi; do
+		if grep -q "^Package: ${_p}$" "$M2/var/lib/dpkg/status" 2>/dev/null; then
+			ok "空壳固件包 ${_p} 已装（依赖检查不会触发危险安装）"
+		else
+			bad "缺空壳固件包 ${_p}（roceos 更新会尝试装真包 ⇒ 卸载 armbian-firmware）"
+		fi
+	done
+fi
+
+# ── ⑪ 发行件口径（契约驱动：minimal / 网络栈 / 扩展）──────────────────────
+# 这一段的判据全部来自单板仓的实机事故，收敛进通用门禁前只有 ai-ii 一家在判。
+# 缺了它们，镜像「能起但行为不对」，最难查：
+#   · BUILD_MINIMAL 没生效 → 装进 958 包（官方 718）：avahi-autoipd 在 DHCP 失败时
+#     塞 169.254 链路本地地址、unattended-upgrades 后台升级并重启 dnsmasq
+#     ⇒「网口灯亮、下级设备拿不到 IP、用几小时就掉」
+#   · NETWORKING_STACK 没置 none → NetworkManager 抢网口，与 ifupdown/roceos 打架
+#   · istorenext-init-network 没挂 networking.service → 首启网络初始化不跑，
+#     而它第一句就是 systemctl disable 自己，一次性机会用尽就再也不跑
+# 脚本里仍然不出现任何板名：全部读 board.toml 的 [build]/[board] 字段。
+
+# ⑪a 镜像名 / 引导区（只在 <img> 模式：--mounts 没有镜像文件可比）
+if [[ -n "${IMG:-}" ]]; then
+	_imgbase="$(basename "$IMG")"
+	if [[ "$MINIMAL" == "yes" ]]; then
+		case "$_imgbase" in
+		*_minimal*)
+			ok "镜像名含 _minimal（BUILD_MINIMAL 真生效，与官方发布件同口径）"
+			;;
+		*)
+			bad "镜像名不含 _minimal（${_imgbase}）—— BUILD_MINIMAL 没传 yes，装的是官方没有的那一整批包"
+			;;
+		esac
+	fi
+
+	# 引导区：rk35xx 的 u-boot.itb 用 FIT 容器，固定落在 8MiB 偏移。
+	# 这条抓的是「构建成功但引导区是空的」——那种镜像刷进去零输出，串口一片黑。
+	_magic=$(od -An -tx1 -j $((8 * 1024 * 1024)) -N4 "$IMG" | tr -d ' \n')
+	if [[ "$_magic" == "d00dfeed" ]]; then
+		ok "8MiB 处 = FIT/FDT 魔数（u-boot 载荷已写进引导区）"
+	else
+		bad "8MiB 处不是 FIT 魔数（读到 '${_magic}'）—— 引导器未就位，刷机后串口不会有任何输出"
+	fi
+fi
+
+# ⑪e 引导区 DDR 固件来源（可选：给了 GATE_RKBIN_DIR 才判）
+# 为什么可选：blob 清单来自框架缓存 build/cache/sources/rkbin-tools/rk35，
+# 手上只有镜像文件时无从比对。给了就真判，没给就打 info —— 明确跳过，不是假绿。
+# 这条抓的是「引导区压根没有 DDR 初始化代码」：dtb 全绿、镜像能压出来，
+# 刷进去串口全黑（RK35xx 的 idbloader 必须内嵌 ddr blob 才能拉起 DDR）。
+if [[ -n "${GATE_RKBIN_DIR:-}" && -n "${IMG:-}" && -d "${GATE_RKBIN_DIR}" ]]; then
+	_ddr=$(python3 - "$IMG" "$GATE_RKBIN_DIR" "$SOC" <<'PY'
+import glob, os, sys
+img, rkdir, soc = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(img, "rb") as f:
+    f.seek(0x8000)
+    region = f.read(0x36000 - 0x8000)      # 只读引导区，不把整个镜像读进内存
+hits = []
+for p in sorted(glob.glob(os.path.join(rkdir, "%s_ddr_*.bin" % soc))):
+    blob = open(p, "rb").read()
+    if blob and region.find(blob) >= 0:
+        hits.append(os.path.basename(p))
+print(",".join(hits) if hits else "-")
+PY
+)
+	if [[ "$_ddr" == "-" ]]; then
+		bad "引导区未找到任何 ${SOC}_ddr_*.bin（引导器没内嵌 DDR 初始化代码 ⇒ 刷机后串口全黑）"
+	else
+		ok "引导区 DDR 固件：${_ddr}（与框架 rkbin 同源）"
+	fi
+else
+	info "未给 GATE_RKBIN_DIR（或不在 <img> 模式），跳过引导区 DDR 固件来源比对"
+fi
+
+# ⑪a2 rootfs 体积下限：判**目录实际占用**，不判镜像文件大小。
+# 为什么不判 .img：残缺件压出来的 .img 也可能 >500MiB（xz 压缩比 3~4 倍，
+# 189MB 的 .xz 对应约 600MB 的 .img），判了也拦不住；判 .xz 才准，但门禁跑在
+# 压缩之前。所以直接看 rootfs 里到底装了多少东西。
+# 阈值可用 GATE_MIN_ROOTFS_MIB 覆盖 —— 自测造的是空壳假树，必须能调低，
+# 否则这条永远红、只能被人无视（"红到没人看"等于没有这条判据）。
+_minrootfs="${GATE_MIN_ROOTFS_MIB:-1000}"
+_rootmib=$(du -sm "$M2" 2>/dev/null | cut -f1)
+if (( ${_rootmib:-0} >= _minrootfs )); then
+	ok "rootfs 实际占用 ${_rootmib} MiB ≥ ${_minrootfs} MiB（未见 rootfs 残缺）"
+else
+	bad "rootfs 仅 ${_rootmib:-0} MiB < ${_minrootfs} MiB —— apt DNS 故障装不全的典型症状，禁止发布"
+fi
+
+# ⑪b 网络栈（契约 networking_stack=none ⇒ 官方标准镜像口径：无 NM）
+if [[ "$NETSTACK" == "none" ]]; then
+	if [[ -e "$M2/usr/sbin/NetworkManager" || -e "$M2/usr/bin/nmcli" ]]; then
+		bad "NetworkManager 二进制仍在（契约 networking_stack=none：官方标准镜像不含）"
+	else
+		ok "无 NetworkManager 二进制（与官方标准镜像一致）"
+	fi
+	if [[ -e "$M2/etc/systemd/system/multi-user.target.wants/NetworkManager.service" ]]; then
+		bad "NetworkManager.service 仍被启用（会接管网口，与 ifupdown/roceos 打架）"
+	else
+		ok "NetworkManager 未启用"
+	fi
+	if [[ -e "$M2/etc/NetworkManager/NetworkManager.conf" || -d "$M2/etc/netplan" ]]; then
+		bad "NM/netplan 配置残留（官方标准镜像不含）"
+	else
+		ok "无 NM/netplan 配置残留"
+	fi
+	_eth=0
+	for _e in usr/sbin/ethtool usr/bin/ethtool; do
+		[[ -e "$M2/$_e" ]] && { _eth=1; break; }
+	done
+	if (( _eth == 1 )); then
+		ok "ethtool 在位（官方 minimal 基线含它）"
+	else
+		bad "缺 ethtool（与官方基线不一致；roceos 查链路/关 EEE 会用到）"
+	fi
+fi
+
+# ⑪c istorenext 首启网络初始化必须真正挂上（契约 [build].extensions 声明了才判）
+case ",$EXTS," in
+*",istorenext,"*)
+	_l="$M2/etc/systemd/system/networking.service.wants/istorenext-init-network.service"
+	if [[ -e "$_l" || -L "$_l" ]]; then
+		ok "istorenext-init-network 挂接 networking.service（首启会跑网络初始化）"
+	else
+		bad "istorenext-init-network 未挂 networking.service —— 它第一句就 disable 自己，这次没跑就永远不跑"
+	fi
+	;;
+esac
+
+# ⑪d smartmontools：包在、不启用（六板公共层同口径：只允许 disable，不允许卸载）
+if grep -q "^Package: smartmontools$" "$M2/var/lib/dpkg/status" 2>/dev/null; then
+	ok "smartmontools 包在（官方发行该包）"
+else
+	bad "smartmontools 包缺失（官方发行该包，只许禁用、不许卸载）"
+fi
+if [[ -e "$M2/etc/systemd/system/multi-user.target.wants/smartmontools.service" ]]; then
+	bad "smartmontools.service 被启用（eMMC 不支持 SMART ⇒ systemctl --failed 长期挂红）"
+else
+	ok "smartmontools 未启用（包在、不启用）"
 fi
 
 echo
