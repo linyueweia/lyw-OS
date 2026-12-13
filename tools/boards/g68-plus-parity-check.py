@@ -238,6 +238,19 @@ def r_str(path, prop, want):
     return rule
 
 
+def r_strs(path, prop, want):
+    """多串属性（\\0 分隔）**全列表**相等。r_str 只看首串，管不了 reg-names。"""
+    def rule(n, ph):
+        if path not in n:
+            return "节点 %s 不存在" % path
+        v = n[path].get(prop)
+        if v is None:
+            return "%s 缺属性 %s" % (path, prop)
+        got = [x.decode("utf-8", "replace") for x in v.split(b"\x00") if x]
+        return None if got == want else "%s %s=%s，期望 %s" % (path, prop, got, want)
+    return rule
+
+
 def r_gpio(path, prop, bank, pin, flags):
     def rule(n, ph):
         v = n.get(path, {}).get(prop)
@@ -450,6 +463,12 @@ GROUPS.append(("交换芯片 RTL8367S", [
 ]))
 
 # ── ⑤ PCIe（bus-range 错开是防 "can not insert bus" 的关键）──────
+# 另外三组 reg/reg-names 判据是本轮新增的**实测证据**：原厂件用 Rockchip 4.19
+# 私有约定 reg-names="pcie-dbi","pcie-apb" 两段；mainline 6.1 的 dw-rockchip 要
+# "dbi","apb","config" 三段，缺 config 直接报
+#   "Missing *config* reg space" → "failed to initialize host" → probe 失败，
+#   随后 rk_pcie_remove+0x98 解引用未初始化指针 → NULL deref Oops（三控制器各一次）。
+# config 段取值照本板官方 iNextOS/fnOS 设备树（rk3568-nsy-g68-plus.dtb）。
 GROUPS.append(("PCIe 控制器", [
     ("pcie3-phy@fe8c0000 okay", r_status("/phy@fe8c0000", "okay")),
     ("pcie3-phy data-lanes=<1 2>",
@@ -462,6 +481,13 @@ GROUPS.append(("PCIe 控制器", [
      r_not_has("/pcie@fe260000", "rockchip,bifurcation")),
     ("pcie@fe260000 复位脚 GPIO3 PC1 ACTIVE_HIGH",
      r_gpio("/pcie@fe260000", "reset-gpios", GPIO3, PC1, AH)),
+    ("pcie@fe260000 reg-names 三段 dbi/apb/config（4.19 两段名会让 6.1 报 Missing *config*）",
+     r_strs("/pcie@fe260000", "reg-names", ["dbi", "apb", "config"])),
+    ("pcie@fe260000 reg 含 config 段 @0xf4000000/0x100000（原厂缺这段）",
+     r_cells_all("/pcie@fe260000", "reg",
+                 [0x03, 0xc0000000, 0x00, 0x400000,
+                  0x00, 0xfe260000, 0x00, 0x10000,
+                  0x00, 0xf4000000, 0x00, 0x100000])),
 
     ("pcie@fe270000 (3.0 x1) okay", r_status("/pcie@fe270000", "okay")),
     ("pcie@fe270000 bus-range=0x10-0x1f（必须与 fe260000 错开）",
@@ -469,6 +495,13 @@ GROUPS.append(("PCIe 控制器", [
     ("pcie@fe270000 bifurcation", r_has("/pcie@fe270000", "rockchip,bifurcation")),
     ("pcie@fe270000 复位脚 GPIO0 PC3 ACTIVE_HIGH",
      r_gpio("/pcie@fe270000", "reset-gpios", GPIO0, PC3, AH)),
+    ("pcie@fe270000 reg-names 三段 dbi/apb/config",
+     r_strs("/pcie@fe270000", "reg-names", ["dbi", "apb", "config"])),
+    ("pcie@fe270000 reg 含 config 段 @0xf2000000/0x100000",
+     r_cells_all("/pcie@fe270000", "reg",
+                 [0x03, 0xc0400000, 0x00, 0x400000,
+                  0x00, 0xfe270000, 0x00, 0x10000,
+                  0x00, 0xf2000000, 0x00, 0x100000])),
 
     ("pcie@fe280000 (3.0 x1) okay", r_status("/pcie@fe280000", "okay")),
     ("pcie@fe280000 bus-range=0x20-0x2f（必须与上两个错开）",
@@ -476,6 +509,13 @@ GROUPS.append(("PCIe 控制器", [
     ("pcie@fe280000 bifurcation", r_has("/pcie@fe280000", "rockchip,bifurcation")),
     ("pcie@fe280000 复位脚 GPIO0 PC6 ACTIVE_HIGH",
      r_gpio("/pcie@fe280000", "reset-gpios", GPIO0, PC6, AH)),
+    ("pcie@fe280000 reg-names 三段 dbi/apb/config",
+     r_strs("/pcie@fe280000", "reg-names", ["dbi", "apb", "config"])),
+    ("pcie@fe280000 reg 含 config 段 @0xf0000000/0x100000",
+     r_cells_all("/pcie@fe280000", "reg",
+                 [0x03, 0xc0800000, 0x00, 0x400000,
+                  0x00, 0xfe280000, 0x00, 0x10000,
+                  0x00, 0xf0000000, 0x00, 0x100000])),
 ]))
 
 # ── ⑥ USB（本板两路 USB2 PHY 都启用）──────────────────────────
@@ -627,17 +667,29 @@ def synth_tree():
         "/rtlgsw@0": {"status": _s("okay"), "compatible": _s("realtek,rtl8367s"),
                       "realtek,id": _p32(0x00), "realtek,mdio": _p32(20)},
 
-        # PCIe
+        # PCIe（reg/reg-names 三段是 6.1 驱动硬要求，缺 config 会 NULL deref Oops）
         "/phy@fe8c0000": {"status": _s("okay"), "data-lanes": _p32(1, 2)},
         "/pcie@fe260000": {"status": _s("okay"),
                            "bus-range": _p32(0x00, 0x0f),
-                           "reset-gpios": _p32(4, PC1, AH)},
+                           "reset-gpios": _p32(4, PC1, AH),
+                           "reg-names": _s("dbi") + _s("apb") + _s("config"),
+                           "reg": _p32(0x03, 0xc0000000, 0x00, 0x400000,
+                                       0x00, 0xfe260000, 0x00, 0x10000,
+                                       0x00, 0xf4000000, 0x00, 0x100000)},
         "/pcie@fe270000": {"status": _s("okay"), "rockchip,bifurcation": b"",
                            "bus-range": _p32(0x10, 0x1f),
-                           "reset-gpios": _p32(1, PC3, AH)},
+                           "reset-gpios": _p32(1, PC3, AH),
+                           "reg-names": _s("dbi") + _s("apb") + _s("config"),
+                           "reg": _p32(0x03, 0xc0400000, 0x00, 0x400000,
+                                       0x00, 0xfe270000, 0x00, 0x10000,
+                                       0x00, 0xf2000000, 0x00, 0x100000)},
         "/pcie@fe280000": {"status": _s("okay"), "rockchip,bifurcation": b"",
                            "bus-range": _p32(0x20, 0x2f),
-                           "reset-gpios": _p32(1, PC6, AH)},
+                           "reset-gpios": _p32(1, PC6, AH),
+                           "reg-names": _s("dbi") + _s("apb") + _s("config"),
+                           "reg": _p32(0x03, 0xc0800000, 0x00, 0x400000,
+                                       0x00, 0xfe280000, 0x00, 0x10000,
+                                       0x00, 0xf0000000, 0x00, 0x100000)},
 
         # USB
         "/usbdrd": {"status": _s("okay")},

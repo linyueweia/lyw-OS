@@ -49,7 +49,8 @@
 
 旧 `tools/boards/g68-plus-parity-check.py` 的 92 条判据来自主线 6.6 设计稿，
 与固件真值冲突 22 处。按 pitfalls 第一节「以真件为准并翻案」，已整份重写为
-**102 条**全部基于原厂件的判据（地址路径口径，因原厂 dtb 无 `__symbols__`）。
+**108 条**全部基于原厂件的判据（地址路径口径，因原厂 dtb 无 `__symbols__`）。
+其中 6 条（三控制器 × reg/reg-names）是本轮由**启动实测**倒逼新增的：详见下表末行。
 典型翻案项：
 
 | 项 | 旧判据（错） | 原厂真值（对） | 后果 |
@@ -65,6 +66,7 @@
 | `/leds/work` | led-power / PC4 / `default-state=on` | **GPIO0 PC0 + `linux,default-trigger="heartbeat"`** | 心跳灯不闪，上板看不到"活着"的证据 |
 | `/pwm@fdd70010`(PWM1) | 原样沿用原厂 `okay` | **必须 `disabled`** | 它的 `pwm1m0-pins` = `<0 0x10 1>` 就是 work 灯的 `GPIO0_C0`，同一根 pad；而该 PWM 通道无 phandle、全树无消费者 —— 不关掉，灯脚的 mux 归属就不确定 |
 | `/wireless-wlan` | 启用并配 AP6398S | **disabled + `wifi_chip_type="ap6398s"`**（模板位，本板 WiFi 走 PCIe MT7916） | 会去 probe 一颗不存在的 SDIO WiFi |
+| PCIe `reg-names` | 未判 | 原厂是 4.19 私有 `"pcie-dbi","pcie-apb"`（**两段**），本仓必须改成 6.1 要求的 `"dbi","apb","config"`（**三段**），`config` 段取官方 iNextOS 件的 `0xf4000000/0xf2000000/0xf0000000` 各 `0x100000` | 两段名会让 6.1 的 `dw-rockchip` 报 `Missing *config* reg space` → probe 失败 → `rk_pcie_remove` 空指针 Oops（实测三控制器各崩一次） |
 
 ## 仍待补的真值（不影响当前判据）
 
@@ -73,6 +75,9 @@
 - **规格书 PDF**：作「该有哪些功能」的独立判据（第④道门）。
 
 修订记录：
-- v2（本轮）：真值由设计版升格为 SPI `@0x300800` 固件提取件；判据 102 条全部重写；
+- v2：真值由设计版升格为 SPI `@0x300800` 固件提取件；判据 102 条全部重写；
   本仓 DTS 按真件整份重建。基线由 `rk3568-nsy-g68-plus.dts.vendor-mainline-6.6`
   换为 `rk3568-nsy-g68-plus.dts.factory-spi`。
+- v3（本轮）：上板实测抓出 PCIe Oops（`Missing *config* reg space`），
+  三控制器 `reg/reg-names` 按官方 iNextOS 件补 `config` 段；DTS 差异由 7 处升至 8 处，
+  判据 102 → **108 条**（新增 6 条），二进制层差异断言 8 → **14 项**全 PASS。

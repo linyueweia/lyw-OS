@@ -80,7 +80,7 @@ files = ["dts/rk3568-g68-plus.dts"]
 [gates]
 audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
 min_nodes = 700  # 原厂件实测 734 节点。本板走自定义判据
-                 # （tools/boards/g68-plus-parity-check.py，102 条），
+                 # （tools/boards/g68-plus-parity-check.py，108 条），
                  # 该值仅作 generic-parity 的旁证下限：低于它就说明 dts 被截断
 parity = "tools/boards/g68-plus-parity-check.py"
 console_rootfs = true

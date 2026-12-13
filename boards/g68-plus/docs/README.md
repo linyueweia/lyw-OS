@@ -8,7 +8,7 @@
 | 编出的 DTB | `rk3568-g68-plus.dtb`（`[build].boot_fdt_file = rockchip/rk3568-g68-plus.dtb`） |
 | 内核 | vendor 6.1（`rk35xx-vendor-6.1`），`radxa-e25-rk3568_defconfig` |
 | 取证基线 | `factory-dtb`：原厂 SPI NOR 备份 `@0x300800` 的内核 dtb（114007 B / 734 节点 / 5193 行），反编译件见 `truth/rk3568-nsy-g68-plus.dts.factory-spi` |
-| 全树审计 | `none`（dd 出来的是 dtb 不是源码树，走本板专属 102 条判据 `tools/boards/g68-plus-parity-check.py`） |
+| 全树审计 | `none`（dd 出来的是 dtb 不是源码树，走本板专属 108 条判据 `tools/boards/g68-plus-parity-check.py`） |
 | 网口 | eth0/eth1 = 两路 GMAC `fe2a0000` / `fe010000`，经 RTL8367S 扩五口 |
 | 无线 | MT7916（PCIe，AX3000，mt7915e）；**未上板**（接哪个 slot 待 lspci 确认） |
 | 实机状态 | **本板是六块板里唯一没上过板的** —— 有产物、有判据，但没有实机验收 |
