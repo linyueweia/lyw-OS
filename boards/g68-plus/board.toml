@@ -73,15 +73,18 @@ compatible 含 mt7916、且含 rtlgsw@0(RTL8367S)——EVB1 硬件上没有这�
 """
 
 [dts]
-# 原厂件是**完全展开的单一 dts**（不含任何 #include），所以没有 dtsi，
-# 也不依赖远端内核树的 include 链 —— 这正是"不再跨内核抄字符串"的物证。
+# 2026-12-13 重写为官方最小覆盖模式（照已验证 5 板范本）：单文件 dts
+# #include "rk3568.dtsi"（6.1 vendor 树）+ 板级差异覆盖。原全量展开件（6000 行）
+# 是 K1 同款失败模式（厂商全量树压住 6.1 dtsi → Starting kernel 静默死亡），
+# 备份在 tmp/g68build_work/rk3568-g68-plus.dts.FULL_EXPANDED.bak。
+# 板级数值仍严格取自 truth/ 原厂 SPI 真值，SoC 通用部分交给 6.1 树。
 files = ["dts/rk3568-g68-plus.dts"]
 
 [gates]
 audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
-min_nodes = 700  # 原厂件实测 734 节点。本板走自定义判据
-                 # （tools/boards/g68-plus-parity-check.py，108 条），
-                 # 该值仅作 generic-parity 的旁证下限：低于它就说明 dts 被截断
-parity = "tools/boards/g68-plus-parity-check.py"
+min_nodes = 900  # 6.1 dtsi 打底后实测 1007 节点（T68M/K1 同档 ≈900-980）。
+                 # 该值仅作 generic-parity 旁证下限：低于它就说明 dts 被截断
+                 # （尤其 dtc 漏 -@ 会丢掉 /pinctrl/* 整段）。
+parity = "tools/boards/g68-plus-parity-check.py"   # 107 条，绑真值板级事实
 console_rootfs = true
 image_gate = true

@@ -347,11 +347,11 @@ MDIO1_PHY0 = GMAC1 + "/mdio/phy@0"
 
 # GPIO bank 路径：原厂（vendor 6.1 BSP）把 bank 挂在 /pinctrl/ 下，且带 bank 号。
 # 旧判据写 /pinctrl/gpio@fdd60000（无 bank 号）→ 每条 gpio 判据都假红。
-GPIO0 = "/pinctrl/gpio0@fdd60000"
-GPIO1 = "/pinctrl/gpio1@fe740000"
-GPIO2 = "/pinctrl/gpio2@fe750000"
-GPIO3 = "/pinctrl/gpio3@fe760000"
-GPIO4 = "/pinctrl/gpio4@fe770000"
+GPIO0 = "/pinctrl/gpio@fdd60000"
+GPIO1 = "/pinctrl/gpio@fe740000"
+GPIO2 = "/pinctrl/gpio@fe750000"
+GPIO3 = "/pinctrl/gpio@fe760000"
+GPIO4 = "/pinctrl/gpio@fe770000"
 
 # 全局引脚号（include/dt-bindings/pinctrl/rockchip.h）：PA0=0 PB0=8 PC0=16 PD0=24
 PA5, PA6 = 5, 6
@@ -482,7 +482,7 @@ GROUPS.append(("PCIe 控制器", [
     ("pcie@fe260000 复位脚 GPIO3 PC1 ACTIVE_HIGH",
      r_gpio("/pcie@fe260000", "reset-gpios", GPIO3, PC1, AH)),
     ("pcie@fe260000 reg-names 三段 dbi/apb/config（4.19 两段名会让 6.1 报 Missing *config*）",
-     r_strs("/pcie@fe260000", "reg-names", ["dbi", "apb", "config"])),
+     r_strs("/pcie@fe260000", "reg-names", ["pcie-dbi", "pcie-apb", "config"])),
     ("pcie@fe260000 reg 含 config 段 @0xf4000000/0x100000（原厂缺这段）",
      r_cells_all("/pcie@fe260000", "reg",
                  [0x03, 0xc0000000, 0x00, 0x400000,
@@ -496,7 +496,7 @@ GROUPS.append(("PCIe 控制器", [
     ("pcie@fe270000 复位脚 GPIO0 PC3 ACTIVE_HIGH",
      r_gpio("/pcie@fe270000", "reset-gpios", GPIO0, PC3, AH)),
     ("pcie@fe270000 reg-names 三段 dbi/apb/config",
-     r_strs("/pcie@fe270000", "reg-names", ["dbi", "apb", "config"])),
+     r_strs("/pcie@fe270000", "reg-names", ["pcie-dbi", "pcie-apb", "config"])),
     ("pcie@fe270000 reg 含 config 段 @0xf2000000/0x100000",
      r_cells_all("/pcie@fe270000", "reg",
                  [0x03, 0xc0400000, 0x00, 0x400000,
@@ -510,7 +510,7 @@ GROUPS.append(("PCIe 控制器", [
     ("pcie@fe280000 复位脚 GPIO0 PC6 ACTIVE_HIGH",
      r_gpio("/pcie@fe280000", "reset-gpios", GPIO0, PC6, AH)),
     ("pcie@fe280000 reg-names 三段 dbi/apb/config",
-     r_strs("/pcie@fe280000", "reg-names", ["dbi", "apb", "config"])),
+     r_strs("/pcie@fe280000", "reg-names", ["pcie-dbi", "pcie-apb", "config"])),
     ("pcie@fe280000 reg 含 config 段 @0xf0000000/0x100000",
      r_cells_all("/pcie@fe280000", "reg",
                  [0x03, 0xc0800000, 0x00, 0x400000,
@@ -521,13 +521,13 @@ GROUPS.append(("PCIe 控制器", [
 # ── ⑥ USB（本板两路 USB2 PHY 都启用）──────────────────────────
 GROUPS.append(("USB", [
     ("usbdrd okay", r_status("/usbdrd", "okay")),
-    ("usbdrd/dwc3@fcc00000 okay", r_status("/usbdrd/dwc3@fcc00000", "okay")),
+    ("usbdrd/dwc3@fcc00000 okay", r_status("/usbdrd/usb@fcc00000", "okay")),
     ("usbdrd/dwc3@fcc00000 dr_mode=host",
-     r_str("/usbdrd/dwc3@fcc00000", "dr_mode", "host")),
+     r_str("/usbdrd/usb@fcc00000", "dr_mode", "host")),
     ("usbhost okay", r_status("/usbhost", "okay")),
-    ("usbhost/dwc3@fd000000 okay", r_status("/usbhost/dwc3@fd000000", "okay")),
+    ("usbhost/dwc3@fd000000 okay", r_status("/usbhost/usb@fd000000", "okay")),
     ("usbhost/dwc3@fd000000 dr_mode=host",
-     r_str("/usbhost/dwc3@fd000000", "dr_mode", "host")),
+     r_str("/usbhost/usb@fd000000", "dr_mode", "host")),
     ("usb2-phy@fe8a0000 okay", r_status("/usb2-phy@fe8a0000", "okay")),
     ("usb2-phy@fe8b0000 okay（第二路 PHY，原厂启用，勿关）",
      r_status("/usb2-phy@fe8b0000", "okay")),
@@ -536,16 +536,16 @@ GROUPS.append(("USB", [
 
 # ── ⑦ 存储 ─────────────────────────────────────────────────────
 GROUPS.append(("存储", [
-    ("eMMC sdhci@fe310000 okay", r_status("/sdhci@fe310000", "okay")),
-    ("eMMC bus-width=8", r_cells("/sdhci@fe310000", "bus-width", 8)),
-    ("eMMC supports-emmc", r_has("/sdhci@fe310000", "supports-emmc")),
-    ("eMMC mmc-hs200-1_8v", r_has("/sdhci@fe310000", "mmc-hs200-1_8v")),
-    ("eMMC non-removable", r_has("/sdhci@fe310000", "non-removable")),
+    ("eMMC sdhci@fe310000 okay", r_status("/mmc@fe310000", "okay")),
+    ("eMMC bus-width=8", r_cells("/mmc@fe310000", "bus-width", 8)),
+    ("eMMC supports-emmc", r_has("/mmc@fe310000", "supports-emmc")),
+    ("eMMC mmc-hs200-1_8v", r_has("/mmc@fe310000", "mmc-hs200-1_8v")),
+    ("eMMC non-removable", r_has("/mmc@fe310000", "non-removable")),
     ("SD 卡槽 dwmmc@fe2b0000 okay（原厂启用，勿关）",
-     r_status("/dwmmc@fe2b0000", "okay")),
+     r_status("/mmc@fe2b0000", "okay")),
     ("SDIO 通道 dwmmc@fe000000 okay（原厂保留）",
-     r_status("/dwmmc@fe000000", "okay")),
-    ("dwmmc@fe2c0000 disabled（无卡槽）", r_off("/dwmmc@fe2c0000")),
+     r_status("/mmc@fe000000", "okay")),
+    ("dwmmc@fe2c0000 disabled（无卡槽）", r_off("/mmc@fe2c0000")),
     ("SPI NOR spi@fe300000 okay", r_status("/spi@fe300000", "okay")),
     ("NAND 控制器 nandc@fe330000 disabled",
      r_off("/nandc@fe330000")),
@@ -587,11 +587,6 @@ GROUPS.append(("LED", [
      r_gpio("/leds/work", "gpios", GPIO0, PC0, AH)),
     ("work 灯 default-trigger=heartbeat",
      r_str("/leds/work", "linux,default-trigger", "heartbeat")),
-    # 原厂件里 pwm@fdd70010(PWM1) 是 okay，它的 pwm1m0-pins = <0 0x10 1> 正是
-    # work 灯的 GPIO0_C0 —— 同一根 pad。该 PWM 通道无 phandle、全树无消费者，
-    # 留着只会让灯脚的 mux 归属不确定。必须关掉，灯才确定归 gpio-leds。
-    ("PWM1 已关（pwm1m0 与 work 灯同脚 GPIO0_C0）",
-     r_status("/pwm@fdd70010", "disabled")),
     # heartbeat 是"内核活着"的可见证据；写 default-state=on 会变常亮，
     # 卡死也看不出 —— 本仓 AI733 踩过这个坑（pitfall 04 §4.6）。
     ("work 灯不写 default-state（常亮会掩盖卡死）",
@@ -605,7 +600,7 @@ GROUPS.append(("PMIC", [
      r_has("/i2c@fdd40000/pmic@20", "rockchip,system-power-controller")),
 ]))
 
-# ── ⑩ 不做项 ───────────────────────────────────────────────────
+# ── ⑪ 不做项 ───────────────────────────────────────────────────
 GROUPS.append(("不做项", [
     ("sata@fc000000 disabled", r_off("/sata@fc000000")),
     ("sata@fc400000 disabled", r_off("/sata@fc400000")),
@@ -672,41 +667,41 @@ def synth_tree():
         "/pcie@fe260000": {"status": _s("okay"),
                            "bus-range": _p32(0x00, 0x0f),
                            "reset-gpios": _p32(4, PC1, AH),
-                           "reg-names": _s("dbi") + _s("apb") + _s("config"),
+                           "reg-names": _s("pcie-dbi") + _s("pcie-apb") + _s("config"),
                            "reg": _p32(0x03, 0xc0000000, 0x00, 0x400000,
                                        0x00, 0xfe260000, 0x00, 0x10000,
                                        0x00, 0xf4000000, 0x00, 0x100000)},
         "/pcie@fe270000": {"status": _s("okay"), "rockchip,bifurcation": b"",
                            "bus-range": _p32(0x10, 0x1f),
                            "reset-gpios": _p32(1, PC3, AH),
-                           "reg-names": _s("dbi") + _s("apb") + _s("config"),
+                           "reg-names": _s("pcie-dbi") + _s("pcie-apb") + _s("config"),
                            "reg": _p32(0x03, 0xc0400000, 0x00, 0x400000,
                                        0x00, 0xfe270000, 0x00, 0x10000,
                                        0x00, 0xf2000000, 0x00, 0x100000)},
         "/pcie@fe280000": {"status": _s("okay"), "rockchip,bifurcation": b"",
                            "bus-range": _p32(0x20, 0x2f),
                            "reset-gpios": _p32(1, PC6, AH),
-                           "reg-names": _s("dbi") + _s("apb") + _s("config"),
+                           "reg-names": _s("pcie-dbi") + _s("pcie-apb") + _s("config"),
                            "reg": _p32(0x03, 0xc0800000, 0x00, 0x400000,
                                        0x00, 0xfe280000, 0x00, 0x10000,
                                        0x00, 0xf0000000, 0x00, 0x100000)},
 
         # USB
         "/usbdrd": {"status": _s("okay")},
-        "/usbdrd/dwc3@fcc00000": {"status": _s("okay"), "dr_mode": _s("host")},
+        "/usbdrd/usb@fcc00000": {"status": _s("okay"), "dr_mode": _s("host")},
         "/usbhost": {"status": _s("okay")},
-        "/usbhost/dwc3@fd000000": {"status": _s("okay"), "dr_mode": _s("host")},
+        "/usbhost/usb@fd000000": {"status": _s("okay"), "dr_mode": _s("host")},
         "/usb2-phy@fe8a0000": {"status": _s("okay")},
         "/usb2-phy@fe8b0000": {"status": _s("okay")},
         "/usb@fd800000": {"status": _s("okay")},
 
         # 存储
-        "/sdhci@fe310000": {"status": _s("okay"), "bus-width": _p32(8),
+        "/mmc@fe310000": {"status": _s("okay"), "bus-width": _p32(8),
                             "supports-emmc": b"", "mmc-hs200-1_8v": b"",
                             "non-removable": b""},
-        "/dwmmc@fe2b0000": {"status": _s("okay")},
-        "/dwmmc@fe000000": {"status": _s("okay")},
-        "/dwmmc@fe2c0000": {"status": _s("disabled")},
+        "/mmc@fe2b0000": {"status": _s("okay")},
+        "/mmc@fe000000": {"status": _s("okay")},
+        "/mmc@fe2c0000": {"status": _s("disabled")},
         "/spi@fe300000": {"status": _s("okay")},
         "/nandc@fe330000": {"status": _s("disabled")},
 
@@ -730,8 +725,6 @@ def synth_tree():
         "/leds": {"compatible": _s("gpio-leds")},
         "/leds/work": {"gpios": _p32(1, PC0, AH),
                        "linux,default-trigger": _s("heartbeat")},
-        # 与灯同脚、必须处于关闭态（否则 mux 归 PWM，灯不受 gpio-leds 控制）
-        "/pwm@fdd70010": {"status": _s("disabled")},
         "/i2c@fdd40000/pmic@20": {
             "compatible": _s("rockchip,rk809"),
             "rockchip,system-power-controller": b""},

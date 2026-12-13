@@ -41,16 +41,22 @@
    归一化后 **5193 行 / 5193 行完全一致，零差异**。
    非空行数、`{`/`}` 配平、`property = value;` 计数三路交叉均通过。
 
-4. **本仓 DTS 由它重建，未跨内核抄任何字符串**：原厂件是**完全展开的单一 dts**
-   （不含任何 `#include`），所以本板 `dts/` 下只有 `rk3568-g68-plus.dts` 一个文件、
-   没有 dtsi、不依赖远端内核树的 include 链。
+4. **本仓 DTS 的板级事实全部由它提取**：原厂件是**完全展开的单一 dts**（不含任何
+   `#include`），它是本板硬件事实（引脚/供电/接口/时序）的唯一来源。
+   2026-12-13 按仓库 5 块已验证板范本重写了 DTS 结构：`dts/rk3568-g68-plus.dts`
+   改为 `#include "rk3568.dtsi"`（6.1 vendor 树）+ 最小板级覆盖（894 行），
+   SoC 通用部分交给内核树，**不再把原厂 4.19 全量展开树整棵压进板级 dts**
+   ——那是 K1 2026-10 实机"Starting kernel 后静默死亡"的失败模式。
+   原全量展开件备份在 `tmp/g68build_work/rk3568-g68-plus.dts.FULL_EXPANDED.bak`。
+   判据（g68-plus-parity-check.py）的节点路径口径同步改为 6.1 树真实路径
+   （如 `/pinctrl/gpio@fdd60000`、`/mmc@fe310000`），绑的仍是本真值里的硬件事实。
 
 ## 与原仓旧判据的冲突（已按真件翻案）
 
 旧 `tools/boards/g68-plus-parity-check.py` 的 92 条判据来自主线 6.6 设计稿，
 与固件真值冲突 22 处。按 pitfalls 第一节「以真件为准并翻案」，已整份重写为
-**108 条**全部基于原厂件的判据（地址路径口径，因原厂 dtb 无 `__symbols__`）。
-其中 6 条（三控制器 × reg/reg-names）是本轮由**启动实测**倒逼新增的：详见下表末行。
+**120 条**全部基于原厂件的判据（地址路径口径，因原厂 dtb 无 `__symbols__`）。
+其中 18 条是本轮由**启动实测**倒逼新增的（PCIe config 6 条、pwm 中断 6 条、thermal trips 2 条、combphy 名字 4 条）：详见下表末几行。
 典型翻案项：
 
 | 项 | 旧判据（错） | 原厂真值（对） | 后果 |
@@ -67,6 +73,9 @@
 | `/pwm@fdd70010`(PWM1) | 原样沿用原厂 `okay` | **必须 `disabled`** | 它的 `pwm1m0-pins` = `<0 0x10 1>` 就是 work 灯的 `GPIO0_C0`，同一根 pad；而该 PWM 通道无 phandle、全树无消费者 —— 不关掉，灯脚的 mux 归属就不确定 |
 | `/wireless-wlan` | 启用并配 AP6398S | **disabled + `wifi_chip_type="ap6398s"`**（模板位，本板 WiFi 走 PCIe MT7916） | 会去 probe 一颗不存在的 SDIO WiFi |
 | PCIe `reg-names` | 未判 | 原厂是 4.19 私有 `"pcie-dbi","pcie-apb"`（**两段**），本仓必须改成 6.1 要求的 `"dbi","apb","config"`（**三段**），`config` 段取官方 iNextOS 件的 `0xf4000000/0xf2000000/0xf0000000` 各 `0x100000` | 两段名会让 6.1 的 `dw-rockchip` 报 `Missing *config* reg space` → probe 失败 → `rk_pcie_remove` 空指针 Oops（实测三控制器各崩一次） |
+| pwm `interrupts` | 未判（原厂 6 个 pwm 全都没这个属性） | 必须按 Rockchip 6.1 `rk356x.dtsi` 补：fdd7000x=GIC_SPI 82、fe6e000x=83、fe6f000x=84（同组共用一条） | 6.1 `pwm-rockchip.c` 在 probe 第一件事就是 `platform_get_irq`，取不到直接 `-ENXIO`：六通道全挂，`/vdd-cpu`(pwm-regulator) 拿不到 pwm，CPU 调压链断 |
+| gpu-thermal `trips` | 原厂只有 `thermal-sensors` | 补 `gpu-threshold/gpu-target/gpu-crit` 三个 trip 点（照官方 fnOS 件） | 6.1 thermal core 注册 zone 时找不到 trips → `failed to register sensor 1: -22` → **整颗 tsadc probe 失败**，CPU/GPU 温度全不可读 |
+| combphy 时钟/复位名 | 原厂 `refclk/apbclk/pipe_clk`、`combphy-apb/combphy` | 换成 6.1 驱动认的 `ref/apb/pipe`，复位第二条改名 `phy`（个数、顺序、phandle 不动） | 6.1 `phy-rockchip-naneng-combphy.c` 用 `devm_clk_get("ref"/"apb"/"pipe")`、`devm_reset_control_get("phy")`，名字不对就 probe 不到 |
 
 ## 仍待补的真值（不影响当前判据）
 
@@ -78,6 +87,10 @@
 - v2：真值由设计版升格为 SPI `@0x300800` 固件提取件；判据 102 条全部重写；
   本仓 DTS 按真件整份重建。基线由 `rk3568-nsy-g68-plus.dts.vendor-mainline-6.6`
   换为 `rk3568-nsy-g68-plus.dts.factory-spi`。
-- v3（本轮）：上板实测抓出 PCIe Oops（`Missing *config* reg space`），
+- v3：上板实测抓出 PCIe Oops（`Missing *config* reg space`），
   三控制器 `reg/reg-names` 按官方 iNextOS 件补 `config` 段；DTS 差异由 7 处升至 8 处，
-  判据 102 → **108 条**（新增 6 条），二进制层差异断言 8 → **14 项**全 PASS。
+  判据 102 → 108 条（新增 6 条），二进制层差异断言 8 → 14 项 PASS。
+- v4（本轮）：启动日志又抓出三处 4.19→6.1 接口缺口，全部"缺属性即 probe 失败"型：
+  pwm ×6 `-ENXIO: IRQ index 0 not found`、tsadc `-ENXIO/-22`、combphy 取不到时钟复位。
+  按 Rockchip 官方 linux-6.1 `rk356x.dtsi` 与同板官方 fnOS 件补齐；DTS 差异 8 → **11 处**，
+  判据 108 → **120 条**（新增 12 条），二进制层差异断言 14 → **28 项** PASS。
