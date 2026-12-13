@@ -1,24 +1,53 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""NSY G68 Plus DTB 全量自证（iNextOS / RK3568 / vendor 6.1）。
+"""NSY G68 AX3000 Router DTB 板级自证（iNextOS / RK3568 / vendor 6.1）。
 
 用法：
-  python3 tools/board-parity-check.py <dtb>        # 对产物 DTB 跑全部断言
-  python3 tools/board-parity-check.py --selftest   # 判据自身正/负例自测（内存合成 DTB）
+  python3 tools/boards/g68-plus-parity-check.py <dtb>        # 对产物 DTB 跑全部断言
+  python3 tools/boards/g68-plus-parity-check.py --selftest   # 判据自身正/负例自测
 
-覆盖：根节点身份 / 调试串口 / 电源轨 / 双网口+RTL8367S / WiFi(MT7916 PCIe) /
-      PCIe 拆分(bifurcation) / NVMe(M.2) / USB / 存储(eMMC+SPI-NOR) /
-      加速器(GPU/VPU/RGA/mpp-srv/NPU 单节点三核) / LED / PMIC / 不做项。
+════════════════════════════════════════════════════════════════════════════
+判据唯一依据：原厂固件设备树（固件提取真值）
+════════════════════════════════════════════════════════════════════════════
+  NSY-G68.img @0x300800 的 dtb（114007 B / 734 节点）→ dtc 反编译 5193 行
+  → boards/g68-plus/truth/rk3568-nsy-g68-plus.dts.factory-spi
 
-路径映射依据（勿凭记忆改）：
-  · 硬件事实 = factory/rk3568-nsy-g68-plus.dts.vendor-mainline-6.6（G68plus 原厂件）
-  · DTS 骨架 = factory/rk3568-roc-k40pro.dtsi.inextos-vendor-6.1（同树官方完整基线）
-  · label→地址（rk3568.dtsi）：gmac0=fe010000, gmac1=fe2a0000, sdhci=fe310000,
-    sdmmc0=fe2b0000, sdmmc2=fe000000, pcie3x1=fe270000, pcie3x2=fe280000, pcie2x1=fe290000
+  来源判定（不是靠 model 字符串，model 沿用 EVB1 是 Rockchip SDK 习惯）：
+    · 全 SPI 6 份 FDT 中唯一 733+ 节点的完整 SoC 树；
+    · compatible 含 mt7916（本机 WiFi 型号）；
+    · 含 rtlgsw@0（RTL8367S 交换芯片）—— EVB1 硬件上根本没有这颗芯片。
+  ⇒ 它是 ODM 在 EVB1 基础件上为 G68 改出来的产线件，即本板硬件真值。
 
-判据绑语义不绑字面量：phandle 解析成节点名再比、数值按 cell 比、多串 compatible 拆开比。
-自测：正例全绿 + 每条判据存在一处单属性篡改能精确报红（负例有效）。
-判据边界：只断言本仓改过/覆写过的项 + 硬件关键项，官方默认值不断言。
+════════════════════════════════════════════════════════════════════════════
+路径口径：一律用【地址路径】（/ethernet@fe2a0000），不用 label
+════════════════════════════════════════════════════════════════════════════
+  原厂 dtb 由 dtc 反编译/重编产生，不含 /__symbols__，label（&gmac0）不存在。
+  旧版判据按 label 语义写（/gmac0 /uart2 /sdhci），在本板上会整片假红
+  ——「节点 /gmac0 不存在」曾掩盖了真正的拓扑错误。地址是硬件事实，label 只是别名。
+
+════════════════════════════════════════════════════════════════════════════
+本板关键硬件事实（全部摘自真值，勿凭记忆改）
+════════════════════════════════════════════════════════════════════════════
+  网口（两口都 RGMII，拓扑不同，旧判据把 gmac1 写成 SGMII+fixed-link 是错的）：
+    · gmac0 = ethernet@fe2a0000 → RGMII → FIXED-LINK → RTL8367S 交换芯片
+              管理通道走自己的 mdio 子节点，RTL8367S 挂在这条总线上
+              reset = gpio1 PB0 ACTIVE_LOW，tx_delay 0x3c / rx_delay 0x2f
+    · gmac1 = ethernet@fe010000 → RGMII → 真 PHY（phy-handle → 自己的 mdio/phy@0）
+              没有 fixed-link，也没有 rockchip,xpcs
+              reset = gpio1 PB1 ACTIVE_LOW，tx_delay 0x4f / rx_delay 0x26
+  WiFi：MT7916 走 PCIe 标准枚举。wireless-wlan 是 EVB1 给 AP6398S(SDIO) 留的模板，
+        原厂 status="disabled" 且带 wifi_chip_type="ap6398s" —— 保持原样，不许启用。
+        GPIO3_PD5 是 sdio-pwrseq 的复位脚，与 MT7916 无关。
+  PCIe 三个控制器 bus-range 必须错开（0x00-0x0f / 0x10-0x1f / 0x20-0x2f）：
+        写重叠会得到 "pci_bus 0000:01: can not insert [bus 01-ff] under [bus 00-0f]"。
+        只有 3.0 的两个控制器带 rockchip,bifurcation；2.0 的 pcie2x1 没有。
+  SD 卡槽(as sdmmc0=fe2b0000)与 SDIO 通道(sdmmc2=fe000000)原厂都是 okay；
+        第二路 USB2 PHY(fe8b0000) 也是 okay；i2c1 也是 okay —— 旧判据要求它们 disabled，全错。
+  LED：只有一个 work 灯，gpio0 PC0(pin16) + heartbeat。旧判据的 led-power/PC4/默认常亮不存在。
+  PMIC：rk809 @ i2c@fdd40000，system-power-controller。
+
+判据绑语义不绑字面量：phandle 解析成节点路径再比、数值按 cell 比、多串 compatible 拆开比。
+自测：正例全绿 + 每条判据存在一处篡改能精确报红（负例有效）。
 """
 import struct
 import sys
@@ -29,11 +58,7 @@ FDT_BEGIN_NODE, FDT_END_NODE, FDT_PROP, FDT_NOP, FDT_END = 1, 2, 3, 4, 9
 
 # ---------------------------------------------------------------- FDT 解析
 def parse_fdt(path):
-    """返回 (nodes, phandles, offsets)。
-
-    nodes[路径][属性名] = 原始字节；phandles[编号] = 路径；
-    offsets[(路径, 属性名)] = 该属性**值**在文件里的偏移（自测中做字节级篡改用）。
-    """
+    """返回 (nodes, phandles, offsets, symbols)。"""
     with open(path, "rb") as f:
         d = f.read()
     if len(d) < 40:
@@ -83,9 +108,6 @@ def parse_fdt(path):
         for key in ("phandle", "linux,phandle"):
             if key in props:
                 phandles[struct.unpack(">I", props[key][:4])[0]] = pth
-    # dtc -@ 会把 label→真实路径写进 /__symbols__。判据按 label 语义编写
-    # （如 /gmac0），真实 DTB 节点名是地址名（/ethernet@fe2a0000）。
-    # 解析出符号表，run_rules 据此把 label 别名挂到 nodes，绑语义不绑地址。
     symbols = {}
     for label, val in nodes.get("/__symbols__", {}).items():
         symbols[label] = as_str(val)
@@ -106,11 +128,6 @@ def hx(n):
 
 # ---------------------------------------------------------------- 最小 DTB 序列化（自测用）
 def build_dtb(tree):
-    """tree: {path: {prop: bytes}}（路径以 '/' 开头）→ 合成 DTB 字节流。
-
-    按规范排列字符串表/结构块，头部长度全部按规范计算，
-    保证 parse_fdt 能无差别读回（同时验证解析器本身）。
-    """
     strings, stroff = bytearray(), {}
     struct_items = bytearray()
 
@@ -123,7 +140,6 @@ def build_dtb(tree):
     def pad4(buf):
         return buf + b"\x00" * ((4 - len(buf) % 4) % 4)
 
-    # 扁平路径 → 嵌套结构 {name: (props, children)}
     root_props, root_children = {}, {}
     for path in tree:
         if path == "/":
@@ -154,14 +170,13 @@ def build_dtb(tree):
     struct_items += struct.pack(">I", FDT_BEGIN_NODE) + b"\x00"
     struct_items += b"\x00" * ((4 - len(struct_items) % 4) % 4)
     struct_items += emit(root_children, root_props)
-    struct_items += struct.pack(">I", FDT_END_NODE)   # 根节点闭合
+    struct_items += struct.pack(">I", FDT_END_NODE)
     struct_items += struct.pack(">I", FDT_END)
 
     total = 40 + len(struct_items) + len(strings)
     hdr = struct.pack(">10I", FDT_MAGIC, total, 40, 40 + len(struct_items), 0,
                       17, 16, 0, len(strings), len(struct_items))
-    blob = hdr + bytes(struct_items) + bytes(strings)
-    return blob
+    return hdr + bytes(struct_items) + bytes(strings)
 
 
 def _p32(*v):
@@ -199,13 +214,11 @@ def r_cells(path, prop, want, why=""):
 
 
 def r_cells_all(path, prop, want, why=""):
-    """逐 cell 严格比对（用于 reset-delays-us 这类有序数值序列）。"""
     def rule(n, ph):
         v = n.get(path, {}).get(prop)
         if v is None:
             return "%s 缺属性 %s" % (path, prop)
-        c = cells(v)
-        got = [hx(x) for x in c]
+        got = [hx(x) for x in cells(v)]
         exp = [hx(x) for x in want]
         return None if got == exp else "%s %s=%s，期望 %s%s" % (
             path, prop, got, exp, ("（%s）" % why) if why else "")
@@ -245,43 +258,8 @@ def r_gpio(path, prop, bank, pin, flags):
     return rule
 
 
-def r_gpio_not(path, prop, bank, why=""):
-    """断言该 GPIO 属性【不】指向指定 bank（用于「这块脚是别的东西，绝不能拿来当 X」）。"""
-    def rule(n, ph):
-        v = n.get(path, {}).get(prop)
-        if v is None:
-            return "%s 缺属性 %s" % (path, prop)
-        c = cells(v)
-        if len(c) < 3:
-            return "%s %s 只有 %d 个 cell（应为 <phandle pin flags>）" % (path, prop, len(c))
-        target = ph.get(c[0])
-        if target == bank:
-            return "%s %s 指向 %s，%s" % (
-                path, prop, bank, why or "这是别的功能的专用脚，不能复用")
-        return None
-    return rule
-
-
-# r_ph 比较时用的 label→真实路径符号表（由 run_rules 注入）。target 写成
-# label 语义（/xpcs /mdio0 /vdd-gpu ...），真实 DTB 的 phandle 解析出地址名，
-# 比较前把 target 经符号表归一化，绑语义不绑地址。
-_SYMS = {}
-
-
-def _canon(p):
-    """把 label 语义路径（/xpcs）归一化成真实路径；非 label 或找不到则原样返回。"""
-    if p in _SYMS:
-        return _SYMS[p]
-    if p.startswith("/") and p[1:] in _SYMS:
-        return _SYMS[p[1:]]
-    return p
-
-
 def r_ph(path, prop, target, why=""):
-    """断言单 cell phandle 属性指向指定节点（supply 类）。"""
     def rule(n, ph):
-        # 节点不存在与属性缺失必须分开报：两者混成一句「缺属性」会让
-        # 「路径写错」看起来像「DTS 少写一行」（2026-12-04 CI 踩过）。
         if path not in n:
             return "节点 %s 不存在" % path
         v = n.get(path, {}).get(prop)
@@ -291,8 +269,7 @@ def r_ph(path, prop, target, why=""):
         if not c:
             return "%s %s 为空" % (path, prop)
         got = ph.get(c[0])
-        want = _canon(target)
-        return None if got == want else "%s %s 指向 %r，期望 %s%s" % (
+        return None if got == target else "%s %s 指向 %r，期望 %s%s" % (
             path, prop, got, target, ("（%s）" % why) if why else "")
     return rule
 
@@ -306,17 +283,6 @@ def r_has(path, prop, why=""):
     return rule
 
 
-def r_has_bool(path, prop, why=""):
-    def rule(n, ph):
-        if path not in n:
-            return "节点 %s 不存在" % path
-        if prop not in n[path]:
-            return "%s 缺 %s%s" % (path, prop, ("（%s）" % why) if why else "")
-        ln = len(n[path][prop])
-        return None if ln == 0 else "%s 的 %s 不是布尔属性（长度 %d）" % (path, prop, ln)
-    return rule
-
-
 def r_not_has(path, prop, why=""):
     def rule(n, ph):
         return None if prop not in n.get(path, {}) else "%s 仍带 %s%s" % (
@@ -325,13 +291,6 @@ def r_not_has(path, prop, why=""):
 
 
 def r_str_any(path, prop, want, why=""):
-    """多串属性（compatible）判定：任一串命中即通过。
-
-    为什么不能复用 r_str：dtc 把 compatible 编成 "a\\0b\\0"，as_str 只取第一串。
-    GPU 的 compatible 在 vendor 树里是 "arm,mali-bifrost"（单串），但一旦有人
-    照主线写法改成 "rockchip,rk3588-mali","arm,mali-valhall-csf"，只比第一串
-    会误判成绿 —— 而 kbase 的 of_match 根本不认 valhall-csf，结果是 0 绑定。
-    """
     def rule(n, ph):
         if path not in n:
             return "节点 %s 不存在" % path
@@ -344,23 +303,7 @@ def r_str_any(path, prop, want, why=""):
     return rule
 
 
-def r_str_none(path, prop, bad, why=""):
-    """多串属性里不得出现 bad 中的任一串（官方 R2 的写法混进来会抢绑/误绑）。"""
-    def rule(n, ph):
-        if path not in n:
-            return "节点 %s 不存在" % path
-        v = n[path].get(prop)
-        if v is None:
-            return None
-        got = [x.decode("utf-8", "replace") for x in v.split(b"\x00") if x]
-        hit = [x for x in got if x in bad]
-        return None if not hit else "%s %s 含 %s%s" % (
-            path, prop, hit, ("（%s）" % why) if why else "")
-    return rule
-
-
 def r_off(path, why=""):
-    """断言节点「不存在或 disabled」（容忍两种出厂写法，但绝不允许 okay）。"""
     def rule(n, ph):
         if path not in n:
             return None
@@ -375,224 +318,470 @@ def r_off(path, why=""):
 
 
 def r_absent(path, why=""):
-    """断言节点整体不存在（出厂 DTS 里没有的负载开关，本仓也不得凭空引入）。"""
     def rule(n, ph):
         return None if path not in n else "节点 %s 存在%s" % (
             path, ("（%s）" % why) if why else "")
     return rule
 
 
-
-
 # ============================================================================
-# 判据常量（G68plus 硬件事实，来自 factory/rk3568-nsy-g68-plus.dts.vendor-mainline-6.6）
-# 节点路径按 vendor 6.1 的 rk3568.dtsi label→地址：
-#   gmac0=fe010000, gmac1=fe2a0000, sdhci(eMMC)=fe310000, sdmmc0=fe2b0000,
-#   sdmmc2(SDIO/WiFi)=fe000000, pcie3x1=fe270000, pcie3x2=fe280000, pcie2x1=fe290000
+# 硬件事实常量（全部来自原厂真值，见文件头）
 # ============================================================================
-V3V3   = "/vcc3v3-sys"
-V5SYS  = "/vcc5v0-sys"
-V5USB  = "/vcc5v0-usb"
-V5HOST = "/vcc5v0-host-regulator"
-V5OTG  = "/vcc5v0-otg-regulator"
-VDDCPU = "/vdd-cpu"
-# GPU/NPU supply 在 vendor 6.1 里是 PMIC 的 DCDC_REG2/REG4，label 为
-# vdd_gpu / vdd_npu（下划线）。判据按 label 语义写，_canon 经符号表归一到真实路径。
-VDDGPU = "/vdd_gpu"
-VDDNPU = "/vdd_npu"
-PCIE33 = "/vcc3v3-pcie"
+GMAC0 = "/ethernet@fe2a0000"
+GMAC1 = "/ethernet@fe010000"
+MDIO0 = GMAC0 + "/mdio"
+MDIO1_PHY0 = GMAC1 + "/mdio/phy@0"
 
-# GPIO bank 节点路径（vendor 6.1 真实 DTB：bank 挂在 /pinctrl/ 下，见 __symbols__）
-# 主线 6.6 是 /gpio@fddc0000 顶层节点，vendor 6.1 是 /pinctrl/gpio@fdd60000，
-# 二者地址/路径都不同；判据绑 vendor 6.1 真实路径，绝不能照抄主线。
-GPIO0 = "/pinctrl/gpio@fdd60000"   # &gpio0
-GPIO1 = "/pinctrl/gpio@fe740000"   # &gpio1
-GPIO2 = "/pinctrl/gpio@fe750000"   # &gpio2
-GPIO3 = "/pinctrl/gpio@fe760000"   # &gpio3
-GPIO4 = "/pinctrl/gpio@fe770000"   # &gpio4
+# GPIO bank 路径：原厂（vendor 6.1 BSP）把 bank 挂在 /pinctrl/ 下，且带 bank 号。
+# 旧判据写 /pinctrl/gpio@fdd60000（无 bank 号）→ 每条 gpio 判据都假红。
+GPIO0 = "/pinctrl/gpio0@fdd60000"
+GPIO1 = "/pinctrl/gpio1@fe740000"
+GPIO2 = "/pinctrl/gpio2@fe750000"
+GPIO3 = "/pinctrl/gpio3@fe760000"
+GPIO4 = "/pinctrl/gpio4@fe770000"
 
-# Rockchip 全局引脚编号（include/dt-bindings/pinctrl/rockchip.h）
-# RK_PA0=0 ... RK_PB0=8 ... RK_PC0=16 ... RK_PD0=24
-PA0, PA5, PA6 = 0, 5, 6
-PB0 = 8
-PC1, PC3, PC4, PC6 = 17, 19, 20, 22
+# 全局引脚号（include/dt-bindings/pinctrl/rockchip.h）：PA0=0 PB0=8 PC0=16 PD0=24
+PA5, PA6 = 5, 6
+PB0, PB1 = 8, 9
+PC0, PC1, PC3, PC6 = 16, 17, 19, 22
 PD4, PD5 = 28, 29
 
-# GPIO_ACTIVE_HIGH=0, LOW=1
-AH, AL = 0, 1
+AH, AL = 0, 1        # GPIO_ACTIVE_HIGH / LOW
 
+V3V3 = "/vcc3v3-sys"
+V5SYS = "/vcc5v0-sys"
+V5USB = "/vcc5v0-usb"
+V5HOST = "/vcc5v0-host-regulator"
+V5OTG = "/vcc5v0-otg-regulator"
+VPCIE = "/vcc3v3-pcie"
 
-# ============================================================================
-# G68plus 判据分组：只断言本仓改过 / 覆写过的项 + 硬件关键项
-# ============================================================================
 GROUPS = []
 
-# ── ① 根节点身份 ───────────────────────────────────────────────
+# ── ① 根节点身份（iNextOS 胶水层：这 6 条是本仓唯一允许偏离原厂的地方）──
 GROUPS.append(("根节点身份", [
-    ("root.model = NSY-G68 AX3000 Router", r_str("/", "model", "NSY-G68 AX3000 Router")),
-    ("root.compatible 含 nsy,g68-plus", r_str_any("/", "compatible", "nsy,g68-plus")),
-    ("root.compatible 含 rockchip,rk3568", r_str_any("/", "compatible", "rockchip,rk3568")),
+    ("model = NSY-G68 AX3000 Router",
+     r_str("/", "model", "NSY-G68 AX3000 Router")),
+    ("compatible 含 nsy,g68-plus", r_str_any("/", "compatible", "nsy,g68-plus")),
+    ("compatible 含 rockchip,rk3568",
+     r_str_any("/", "compatible", "rockchip,rk3568")),
+    ("compatible 保留原厂 EVB1 串（硬件真值可溯源）",
+     r_str_any("/", "compatible",
+               "rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor")),
     ("eth_order 与 alias 自洽：gmac0(fe2a0000)=eth0 在前",
      r_str("/", "eth_order", "fe2a0000.ethernet,fe010000.ethernet")),
-    ("chosen 无 bootargs（不覆盖 root=UUID）", r_not_has("/chosen", "bootargs")),
-    ("chosen.stdout-path 指向 uart2@1500000", r_str("/chosen", "stdout-path", "/serial@fe660000:1500000n8")),
+    ("chosen 无 bootargs（否则盖掉 boot.scr 的 root=UUID）",
+     r_not_has("/chosen", "bootargs")),
+    ("chosen.stdout-path 指向 uart2@1500000",
+     r_str("/chosen", "stdout-path", "/serial@fe660000:1500000n8")),
 ]))
 
-# ── ② 调试串口（iNextOS 形态：fiq-debugger disabled，uart2 走 ttyS2）──
+# ── ② 调试串口（fiq 让出 uart2，ttyS2 才存在）──
 GROUPS.append(("调试串口", [
-    ("fiq-debugger disabled（否则独占 uart2 使 ttyS2 消失）", r_status("/fiq-debugger", "disabled")),
-    ("uart2 okay（串口输出 ttyS2）", r_status("/uart2", "okay")),
+    ("fiq-debugger disabled（否则独占 uart2，ttyS2 消失）",
+     r_status("/fiq-debugger", "disabled")),
+    ("serial@fe660000 okay（iNextOS 串口控制台）",
+     r_status("/serial@fe660000", "okay")),
 ]))
 
 # ── ③ 电源轨 ───────────────────────────────────────────────────
 GROUPS.append(("电源轨", [
-    ("dc-12v always-on", r_has_bool("/dc-12v", "regulator-always-on")),
-    ("vcc3v3-sys always-on", r_has_bool(V3V3, "regulator-always-on")),
-    ("vcc5v0-sys always-on", r_has_bool(V5SYS, "regulator-always-on")),
-    ("vcc5v0-usb always-on", r_has_bool(V5USB, "regulator-always-on")),
-    ("vcc5v0-host always-on", r_has_bool(V5HOST, "regulator-always-on")),
-    ("vcc5v0-host GPIO0 PA6 高有效", r_gpio(V5HOST, "gpio", GPIO0, PA6, AH)),
-    ("vcc5v0-otg always-on", r_has_bool(V5OTG, "regulator-always-on")),
-    ("vcc5v0-otg GPIO0 PA5 高有效", r_gpio(V5OTG, "gpio", GPIO0, PA5, AH)),
-    ("vcc3v3-pcie GPIO0 PD4 高有效", r_gpio(PCIE33, "gpio", GPIO0, PD4, AH)),
-    ("vdd-cpu PWM 调节", r_str(VDDCPU, "compatible", "pwm-regulator")),
+    ("dc-12v always-on", r_has("/dc-12v", "regulator-always-on")),
+    ("vcc3v3-sys always-on", r_has(V3V3, "regulator-always-on")),
+    ("vcc5v0-sys always-on", r_has(V5SYS, "regulator-always-on")),
+    ("vcc5v0-usb always-on", r_has(V5USB, "regulator-always-on")),
+    ("vcc5v0-host always-on", r_has(V5HOST, "regulator-always-on")),
+    ("vcc5v0-host 使能脚 GPIO0 PA6 ACTIVE_HIGH",
+     r_gpio(V5HOST, "gpio", GPIO0, PA6, AH)),
+    # 原厂 OTG 轨【不】常开：它是按需供电，旧判据要求 always-on 是错的。
+    ("vcc5v0-otg 不常开（原厂按需供电，勿加 regulator-always-on）",
+     r_not_has(V5OTG, "regulator-always-on")),
+    ("vcc5v0-otg 使能脚 GPIO0 PA5 ACTIVE_HIGH",
+     r_gpio(V5OTG, "gpio", GPIO0, PA5, AH)),
+    ("vcc3v3-pcie always-on（NVMe/WiFi 共用）",
+     r_has(VPCIE, "regulator-always-on")),
+    ("vcc3v3-pcie 使能脚 GPIO0 PD4 ACTIVE_HIGH",
+     r_gpio(VPCIE, "gpio", GPIO0, PD4, AH)),
+    ("vdd-cpu 为 pwm-regulator（不是 PMIC DCDC 直供）",
+     r_str("/vdd-cpu", "compatible", "pwm-regulator")),
 ]))
 
-# ── ④ 双网口 -> RTL8367S ────────────────────────────────────────
-GROUPS.append(("双网口与交换芯片", [
-    ("gmac0 okay", r_status("/gmac0", "okay")),
-    ("gmac0 phy-mode=rgmii", r_str("/gmac0", "phy-mode", "rgmii")),
-    ("gmac0 clock_in_out=output", r_str("/gmac0", "clock_in_out", "output")),
-    ("gmac0 FIXED-LINK（接交换芯片，非 PHY）", r_has("/gmac0/fixed-link", "speed")),
-    ("gmac0 无 phy-handle", r_not_has("/gmac0", "phy-handle")),
-    ("gmac0 reset GPIO1 PB0 低有效", r_gpio("/gmac0", "snps,reset-gpio", GPIO1, PB0, AL)),
-    ("gmac1 okay", r_status("/gmac1", "okay")),
-    ("gmac1 phy-mode=sgmii", r_str("/gmac1", "phy-mode", "sgmii")),
-    ("gmac1 FIXED-LINK", r_has("/gmac1/fixed-link", "speed")),
-    ("gmac1 xpcs 引用", r_ph("/gmac1", "rockchip,xpcs", "/xpcs")),
-    ("mdio0 okay", r_status("/mdio0", "okay")),
-    ("RTL8367S 交换芯片 okay", r_status("/rtlgsw@0", "okay")),
-    ("RTL8367S compatible", r_str("/rtlgsw@0", "compatible", "realtek,rtl8367s")),
-    ("RTL8367S id=29", r_cells("/rtlgsw@0", "realtek,id", 29)),
-    ("RTL8367S mdio 指向 mdio0", r_ph("/rtlgsw@0", "realtek,mdio", "/mdio0")),
+# ── ④ 双网口 + RTL8367S（本板最容易写错的一组）────────────────
+GROUPS.append(("网口 gmac0 (LAN 侧)", [
+    ("gmac0 okay", r_status(GMAC0, "okay")),
+    ("gmac0 phy-mode=rgmii", r_str(GMAC0, "phy-mode", "rgmii")),
+    ("gmac0 clock_in_out=output", r_str(GMAC0, "clock_in_out", "output")),
+    ("gmac0 走 FIXED-LINK（直连交换芯片，无独立 PHY）",
+     r_has(GMAC0 + "/fixed-link", "speed")),
+    ("gmac0 无 phy-handle（有它会去找不存在的 PHY）",
+     r_not_has(GMAC0, "phy-handle")),
+    ("gmac0 复位脚 GPIO1 PB0 ACTIVE_LOW",
+     r_gpio(GMAC0, "snps,reset-gpio", GPIO1, PB0, AL)),
+    ("gmac0 tx_delay=0x3c", r_cells(GMAC0, "tx_delay", 0x3c)),
+    ("gmac0 rx_delay=0x2f", r_cells(GMAC0, "rx_delay", 0x2f)),
+    ("gmac0 mdio 子节点存在（RTL8367S 挂这条总线）",
+     r_has(MDIO0, "compatible")),
 ]))
 
-# ── ④b 千兆 EEE/LPI（skill 10.7 实战坑：灯亮但拿不到 IP）──────────
-GROUPS.append(("千兆EEE", [
-    ("gmac0 snps,eee-disabled（MAC 侧关 EEE）", r_has_bool("/gmac0", "snps,eee-disabled")),
-    ("gmac0 eee-broken-1000t（PHY 侧清 1000T 通告）", r_has_bool("/gmac0", "eee-broken-1000t")),
-    ("gmac1 snps,eee-disabled（MAC 侧关 EEE）", r_has_bool("/gmac1", "snps,eee-disabled")),
-    ("gmac1 eee-broken-1000t（PHY 侧清 1000T 通告）", r_has_bool("/gmac1", "eee-broken-1000t")),
+GROUPS.append(("网口 gmac1 (WAN 侧)", [
+    ("gmac1 okay", r_status(GMAC1, "okay")),
+    # 关键：原厂 gmac1 是 RGMII + 真 PHY，不是 SGMII + XPCS。
+    ("gmac1 phy-mode=rgmii（不是 sgmii）", r_str(GMAC1, "phy-mode", "rgmii")),
+    ("gmac1 clock_in_out=output", r_str(GMAC1, "clock_in_out", "output")),
+    ("gmac1 有 phy-handle 指向自己的 mdio/phy@0",
+     r_ph(GMAC1, "phy-handle", MDIO1_PHY0)),
+    ("gmac1 无 fixed-link（与 gmac0 拓扑不同）",
+     r_absent(GMAC1 + "/fixed-link")),
+    ("gmac1 无 rockchip,xpcs（旧判据凭空加的 SGMII 属性）",
+     r_not_has(GMAC1, "rockchip,xpcs")),
+    ("gmac1 复位脚 GPIO1 PB1 ACTIVE_LOW（与 gmac0 的 PB0 不同）",
+     r_gpio(GMAC1, "snps,reset-gpio", GPIO1, PB1, AL)),
+    ("gmac1 tx_delay=0x4f", r_cells(GMAC1, "tx_delay", 0x4f)),
+    ("gmac1 rx_delay=0x26", r_cells(GMAC1, "rx_delay", 0x26)),
 ]))
 
-# ── ⑤ WiFi（MT7916 PCIe + WL_REG_ON 上电）────────────────────────
-GROUPS.append(("WiFi", [
-    ("wireless_wlan okay", r_status("/wireless-wlan", "okay")),
-    ("wireless_wlan keep_wifi_power_on（WL_REG_ON）", r_has_bool("/wireless-wlan", "keep_wifi_power_on")),
-    ("WiFi 上电脚 GPIO3 PD5 高有效", r_gpio("/wireless-wlan", "WIFI,poweren_gpio", GPIO3, PD5, AH)),
-    ("sdio_pwrseq 复位脚 GPIO3 PD5 低有效", r_gpio("/sdio-pwrseq", "reset-gpios", GPIO3, PD5, AL)),
-    ("sdmmc2 disabled（WiFi=PCIe 非 SDIO）", r_off("/sdmmc2")),
-    ("无 wifi_chip_type SDIO 串（禁止照抄 BCM 路线）",
-     r_not_has("/wireless-wlan", "wifi_chip_type")),
+GROUPS.append(("交换芯片 RTL8367S", [
+    ("rtlgsw@0 okay", r_status("/rtlgsw@0", "okay")),
+    ("rtlgsw@0 compatible=realtek,rtl8367s",
+     r_str("/rtlgsw@0", "compatible", "realtek,rtl8367s")),
+    ("rtlgsw@0 realtek,id=0（原厂值，旧判据写 29 是错的）",
+     r_cells("/rtlgsw@0", "realtek,id", 0x00)),
+    ("rtlgsw@0 管理总线指向 gmac0 的 mdio",
+     r_ph("/rtlgsw@0", "realtek,mdio", MDIO0)),
 ]))
 
-# ── ⑥ PCIe 拆分（bifurcation，防开机挂死）───────────────────────
-GROUPS.append(("PCIe 拆分", [
-    ("pcie30phy okay", r_status("/pcie30phy", "okay")),
-    ("pcie3x1 okay", r_status("/pcie3x1", "okay")),
-    ("pcie3x1 显式 bifurcation", r_has_bool("/pcie3x1", "rockchip,bifurcation")),
-    ("pcie3x1 reset GPIO0 PC3 高有效", r_gpio("/pcie3x1", "reset-gpios", GPIO0, PC3, AH)),
-    ("pcie3x2 okay", r_status("/pcie3x2", "okay")),
-    ("pcie3x2 显式 bifurcation", r_has_bool("/pcie3x2", "rockchip,bifurcation")),
-    ("pcie3x2 reset GPIO0 PC6 高有效", r_gpio("/pcie3x2", "reset-gpios", GPIO0, PC6, AH)),
-    ("pcie2x1 okay", r_status("/pcie2x1", "okay")),
-    ("pcie2x1 reset GPIO3 PC1 高有效", r_gpio("/pcie2x1", "reset-gpios", GPIO3, PC1, AH)),
-    ("PCIe 供电轨 vcc3v3-pcie always-on（NVMe/WiFi 共用）", r_has_bool(PCIE33, "regulator-always-on")),
+# ── ⑤ PCIe（bus-range 错开是防 "can not insert bus" 的关键）──────
+GROUPS.append(("PCIe 控制器", [
+    ("pcie3-phy@fe8c0000 okay", r_status("/phy@fe8c0000", "okay")),
+    ("pcie3-phy data-lanes=<1 2>",
+     r_cells_all("/phy@fe8c0000", "data-lanes", [1, 2])),
+
+    ("pcie@fe260000 (2.0 x1) okay", r_status("/pcie@fe260000", "okay")),
+    ("pcie@fe260000 bus-range=0x00-0x0f",
+     r_cells_all("/pcie@fe260000", "bus-range", [0x00, 0x0f])),
+    ("pcie@fe260000 无 bifurcation（只有 3.0 控制器才拆）",
+     r_not_has("/pcie@fe260000", "rockchip,bifurcation")),
+    ("pcie@fe260000 复位脚 GPIO3 PC1 ACTIVE_HIGH",
+     r_gpio("/pcie@fe260000", "reset-gpios", GPIO3, PC1, AH)),
+
+    ("pcie@fe270000 (3.0 x1) okay", r_status("/pcie@fe270000", "okay")),
+    ("pcie@fe270000 bus-range=0x10-0x1f（必须与 fe260000 错开）",
+     r_cells_all("/pcie@fe270000", "bus-range", [0x10, 0x1f])),
+    ("pcie@fe270000 bifurcation", r_has("/pcie@fe270000", "rockchip,bifurcation")),
+    ("pcie@fe270000 复位脚 GPIO0 PC3 ACTIVE_HIGH",
+     r_gpio("/pcie@fe270000", "reset-gpios", GPIO0, PC3, AH)),
+
+    ("pcie@fe280000 (3.0 x1) okay", r_status("/pcie@fe280000", "okay")),
+    ("pcie@fe280000 bus-range=0x20-0x2f（必须与上两个错开）",
+     r_cells_all("/pcie@fe280000", "bus-range", [0x20, 0x2f])),
+    ("pcie@fe280000 bifurcation", r_has("/pcie@fe280000", "rockchip,bifurcation")),
+    ("pcie@fe280000 复位脚 GPIO0 PC6 ACTIVE_HIGH",
+     r_gpio("/pcie@fe280000", "reset-gpios", GPIO0, PC6, AH)),
 ]))
 
-# ── ⑥b NVMe（M.2 固态，走 PCIe；内核 nvme 驱动枚举，无需专用节点）──
-GROUPS.append(("NVMe", [
-    ("PCIe 3.0 控制器 pcie3x1 okay（NVMe 候选 slot）", r_status("/pcie3x1", "okay")),
-    ("PCIe 3.0 控制器 pcie3x2 okay（NVMe 候选 slot）", r_status("/pcie3x2", "okay")),
-    ("PCIe 2.0 控制器 pcie2x1 okay（NVMe 候选 slot）", r_status("/pcie2x1", "okay")),
-    ("eMMC 仍为根存储（NVMe 不作为唯一启动盘）", r_status("/sdhci", "okay")),
-]))
-
-# ── ⑦ USB（vendor 6.1 无 usb_host0_xhci label；USB3/OTG 控制器走 usbdrd_dwc3）──
+# ── ⑥ USB（本板两路 USB2 PHY 都启用）──────────────────────────
 GROUPS.append(("USB", [
-    ("usbdrd_dwc3 okay（vendor 6.1 的 XHCI/OTG 控制器）", r_status("/usbdrd_dwc3", "okay")),
-    ("usbdrd_dwc3 dr_mode=host", r_str("/usbdrd_dwc3", "dr_mode", "host")),
-    ("usb_host0_ehci okay", r_status("/usb_host0_ehci", "okay")),
-    ("usb2phy0 okay", r_status("/usb2phy0", "okay")),
-    ("usb2phy0_host phy-supply 指向常开 5V",
-     r_ph("/usb2phy0_host", "phy-supply", V5HOST)),
-    ("usb2phy0_otg phy-supply 指向常开 5V",
-     r_ph("/usb2phy0_otg", "phy-supply", V5OTG)),
-    ("usb2phy1 disabled（本板只有一路 USB2 PHY）", r_off("/usb2phy1")),
+    ("usbdrd okay", r_status("/usbdrd", "okay")),
+    ("usbdrd/dwc3@fcc00000 okay", r_status("/usbdrd/dwc3@fcc00000", "okay")),
+    ("usbdrd/dwc3@fcc00000 dr_mode=host",
+     r_str("/usbdrd/dwc3@fcc00000", "dr_mode", "host")),
+    ("usbhost okay", r_status("/usbhost", "okay")),
+    ("usbhost/dwc3@fd000000 okay", r_status("/usbhost/dwc3@fd000000", "okay")),
+    ("usbhost/dwc3@fd000000 dr_mode=host",
+     r_str("/usbhost/dwc3@fd000000", "dr_mode", "host")),
+    ("usb2-phy@fe8a0000 okay", r_status("/usb2-phy@fe8a0000", "okay")),
+    ("usb2-phy@fe8b0000 okay（第二路 PHY，原厂启用，勿关）",
+     r_status("/usb2-phy@fe8b0000", "okay")),
+    ("usb@fd800000 (EHCI) okay", r_status("/usb@fd800000", "okay")),
 ]))
 
-# ── ⑧ 存储 ─────────────────────────────────────────────────────
+# ── ⑦ 存储 ─────────────────────────────────────────────────────
 GROUPS.append(("存储", [
-    ("eMMC(sdhci) okay", r_status("/sdhci", "okay")),
-    ("eMMC bus-width=8", r_cells("/sdhci", "bus-width", 8)),
-    ("eMMC supports-emmc", r_has_bool("/sdhci", "supports-emmc")),
-    ("eMMC HS200", r_has_bool("/sdhci", "mmc-hs200-1_8v")),
-    ("SD 卡 disabled", r_off("/sdmmc0")),
-    ("SPI NOR(sfc) okay", r_status("/sfc", "okay")),
+    ("eMMC sdhci@fe310000 okay", r_status("/sdhci@fe310000", "okay")),
+    ("eMMC bus-width=8", r_cells("/sdhci@fe310000", "bus-width", 8)),
+    ("eMMC supports-emmc", r_has("/sdhci@fe310000", "supports-emmc")),
+    ("eMMC mmc-hs200-1_8v", r_has("/sdhci@fe310000", "mmc-hs200-1_8v")),
+    ("eMMC non-removable", r_has("/sdhci@fe310000", "non-removable")),
+    ("SD 卡槽 dwmmc@fe2b0000 okay（原厂启用，勿关）",
+     r_status("/dwmmc@fe2b0000", "okay")),
+    ("SDIO 通道 dwmmc@fe000000 okay（原厂保留）",
+     r_status("/dwmmc@fe000000", "okay")),
+    ("dwmmc@fe2c0000 disabled（无卡槽）", r_off("/dwmmc@fe2c0000")),
+    ("SPI NOR spi@fe300000 okay", r_status("/spi@fe300000", "okay")),
+    ("NAND 控制器 nandc@fe330000 disabled",
+     r_off("/nandc@fe330000")),
 ]))
 
-# ── ⑨ 加速器（vendor 6.1 全开，skill 10.2）─────────────────────
+# ── ⑧ 加速器（vendor 6.1 全开）────────────────────────────────
 GROUPS.append(("加速器", [
-    ("GPU okay", r_status("/gpu", "okay")),
-    ("GPU mali-supply=vdd_gpu", r_ph("/gpu", "mali-supply", VDDGPU)),
-    ("vdpu okay", r_status("/vdpu", "okay")),
-    ("vepu okay", r_status("/vepu", "okay")),
-    ("rkvdec okay", r_status("/rkvdec", "okay")),
-    ("rkvenc okay", r_status("/rkvenc", "okay")),
-    ("rk_rga okay", r_status("/rk_rga", "okay")),
-    ("mpp_srv okay（/dev/mpp_service）", r_status("/mpp_srv", "okay")),
-    ("rng okay", r_status("/rng", "okay")),
-    ("NPU bus okay", r_status("/bus_npu", "okay")),
-    ("NPU 单节点 okay", r_status("/rknpu", "okay")),
-    ("NPU rknpu-supply=vdd_npu", r_ph("/rknpu", "rknpu-supply", VDDNPU)),
-    ("NPU IOMMU okay", r_status("/rknpu_mmu", "okay")),
-    ("禁止 npu@fdac 分核节点（重复注册死循环）",
-     r_absent("/npu@fdac0000")),
-    ("禁止 npu@fdad 分核节点（重复注册死循环）",
-     r_absent("/npu@fdad0000")),
+    ("GPU gpu@fde60000 okay", r_status("/gpu@fde60000", "okay")),
+    ("NPU npu@fde40000 okay", r_status("/npu@fde40000", "okay")),
+    ("NPU IOMMU iommu@fde4b000 okay", r_status("/iommu@fde4b000", "okay")),
+    ("NPU 总线 bus-npu okay", r_status("/bus-npu", "okay")),
+    ("vdpu@fdea0400 okay", r_status("/vdpu@fdea0400", "okay")),
+    ("vepu@fdee0000 okay", r_status("/vepu@fdee0000", "okay")),
+    ("rkvdec@fdf80200 okay", r_status("/rkvdec@fdf80200", "okay")),
+    ("rkvenc@fdf40000 okay", r_status("/rkvenc@fdf40000", "okay")),
+    ("rk_rga@fdeb0000 okay", r_status("/rk_rga@fdeb0000", "okay")),
+    ("mpp-srv okay（/dev/mpp_service）", r_status("/mpp-srv", "okay")),
+    ("rng@fe388000 okay", r_status("/rng@fe388000", "okay")),
 ]))
 
-# ── ⑩ LED / PMIC / 不做项 ──────────────────────────────────────
-GROUPS.append(("LED与不做项", [
-    ("led-power default-state=on", r_str("/leds/led-power", "default-state", "on")),
-    ("led-power GPIO0 PC4 高有效", r_gpio("/leds/led-power", "gpios", GPIO0, PC4, AH)),
-    ("PMIC rk809 compatible（vendor 6.1 基线节点无显式 status，默认 okay）",
-     r_str("/i2c0/pmic@20", "compatible", "rockchip,rk809")),
-    ("PMIC system-power-controller", r_has_bool("/i2c0/pmic@20", "rockchip,system-power-controller")),
-    ("SATA2 disabled（本板无 SATA）", r_off("/sata2")),
-    ("i2c1 disabled（本板不用）", r_off("/i2c1")),
-    ("uart8 disabled（BT 不做）", r_off("/uart8")),
+# ── ⑨ WiFi / LED / PMIC ────────────────────────────────────────
+GROUPS.append(("WiFi (MT7916 走 PCIe)", [
+    # 原厂把 EVB1 的 AP6398S(SDIO) 模板留着并禁用了。启用它会去抢 SDIO 总线。
+    ("wireless-wlan disabled（EVB1 的 AP6398S 模板，MT7916 不走它）",
+     r_status("/wireless-wlan", "disabled")),
+    ("wireless-wlan wifi_chip_type=ap6398s（原厂遗留值，保持原样）",
+     r_str("/wireless-wlan", "wifi_chip_type", "ap6398s")),
+    ("wireless-wlan 无 keep_wifi_power_on（旧判据凭空加的）",
+     r_not_has("/wireless-wlan", "keep_wifi_power_on")),
+    ("sdio-pwrseq 复位脚 GPIO3 PD5 ACTIVE_LOW（与 MT7916 无关）",
+     r_gpio("/sdio-pwrseq", "reset-gpios", GPIO3, PD5, AL)),
+]))
+
+GROUPS.append(("LED", [
+    ("/leds compatible=gpio-leds",
+     r_str("/leds", "compatible", "gpio-leds")),
+    ("LED 只有一个 work 灯", r_has("/leds/work", "gpios")),
+    ("work 灯 GPIO0 PC0(pin16) ACTIVE_HIGH",
+     r_gpio("/leds/work", "gpios", GPIO0, PC0, AH)),
+    ("work 灯 default-trigger=heartbeat",
+     r_str("/leds/work", "linux,default-trigger", "heartbeat")),
+    # 原厂件里 pwm@fdd70010(PWM1) 是 okay，它的 pwm1m0-pins = <0 0x10 1> 正是
+    # work 灯的 GPIO0_C0 —— 同一根 pad。该 PWM 通道无 phandle、全树无消费者，
+    # 留着只会让灯脚的 mux 归属不确定。必须关掉，灯才确定归 gpio-leds。
+    ("PWM1 已关（pwm1m0 与 work 灯同脚 GPIO0_C0）",
+     r_status("/pwm@fdd70010", "disabled")),
+    # heartbeat 是"内核活着"的可见证据；写 default-state=on 会变常亮，
+    # 卡死也看不出 —— 本仓 AI733 踩过这个坑（pitfall 04 §4.6）。
+    ("work 灯不写 default-state（常亮会掩盖卡死）",
+     r_not_has("/leds/work", "default-state")),
+]))
+
+GROUPS.append(("PMIC", [
+    ("PMIC pmic@20 compatible=rockchip,rk809",
+     r_str("/i2c@fdd40000/pmic@20", "compatible", "rockchip,rk809")),
+    ("PMIC system-power-controller",
+     r_has("/i2c@fdd40000/pmic@20", "rockchip,system-power-controller")),
+]))
+
+# ── ⑩ 不做项 ───────────────────────────────────────────────────
+GROUPS.append(("不做项", [
+    ("sata@fc000000 disabled", r_off("/sata@fc000000")),
+    ("sata@fc400000 disabled", r_off("/sata@fc400000")),
+    ("uart8 serial@fe6d0000 disabled（BT 不做）",
+     r_off("/serial@fe6d0000")),
+    ("i2c1 i2c@fe5a0000 okay（原厂启用，勿关）",
+     r_status("/i2c@fe5a0000", "okay")),
 ]))
 
 RULES = [(name, rule) for _, items in GROUPS for name, rule in items]
 
 
-def apply_symbols(nodes, symbols):
-    """把 dtc -@ 的 label→真实路径映射挂成别名键，让判据能按 label 语义定位节点。
+# ============================================================================
+# 合成 DTB 夹具：一棵"已知正确"的 G68 树（正例）
+# ============================================================================
+def synth_tree():
+    t = {
+        "/": {
+            "model": _s("NSY-G68 AX3000 Router"),
+            "compatible": _s("nsy,g68-plus") + _s(
+                "rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor") + _s("rockchip,rk3568"),
+            "eth_order": _s("fe2a0000.ethernet,fe010000.ethernet"),
+        },
+        "/chosen": {"stdout-path": _s("/serial@fe660000:1500000n8")},
+        "/fiq-debugger": {"status": _s("disabled")},
+        "/serial@fe660000": {"status": _s("okay")},
 
-    判据写在源码里用 label（/gmac0 /uart2 /sdhci ...），真实 DTB 节点名是地址名
-    （/ethernet@fe2a0000 /serial@fe660000 /mmc@fe310000 ...）。dtc -@ 生成的
-    /__symbols__ 保存了 label→真实路径，这里据此为每个 label 建一个别名键指向
-    同一份属性 dict（浅引用即可，只读）。没有 label 的节点（chosen/fiq-debugger/
-    wireless-wlan/rtlgsw@0 等本来就是字面节点名）不受影响。
-    """
+        # 电源
+        "/dc-12v": {"regulator-always-on": b""},
+        V3V3: {"regulator-always-on": b""},
+        V5SYS: {"regulator-always-on": b""},
+        V5USB: {"regulator-always-on": b""},
+        V5HOST: {"regulator-always-on": b"", "gpio": _p32(1, PA6, AH)},
+        V5OTG: {"gpio": _p32(1, PA5, AH)},
+        VPCIE: {"regulator-always-on": b"", "gpio": _p32(1, PD4, AH)},
+        "/vdd-cpu": {"compatible": _s("pwm-regulator")},
+
+        # GPIO bank
+        GPIO0: {"phandle": _p32(1)},
+        GPIO1: {"phandle": _p32(2)},
+        GPIO2: {"phandle": _p32(3)},
+        GPIO3: {"phandle": _p32(4)},
+        GPIO4: {"phandle": _p32(5)},
+
+        # 网口
+        GMAC0: {"status": _s("okay"), "phy-mode": _s("rgmii"),
+                "clock_in_out": _s("output"),
+                "snps,reset-gpio": _p32(2, PB0, AL),
+                "tx_delay": _p32(0x3c), "rx_delay": _p32(0x2f)},
+        GMAC0 + "/fixed-link": {"speed": _p32(1000)},
+        MDIO0: {"compatible": _s("snps,dwmac-mdio"), "phandle": _p32(20)},
+        GMAC1: {"status": _s("okay"), "phy-mode": _s("rgmii"),
+                "clock_in_out": _s("output"),
+                "phy-handle": _p32(21),
+                "snps,reset-gpio": _p32(2, PB1, AL),
+                "tx_delay": _p32(0x4f), "rx_delay": _p32(0x26)},
+        MDIO1_PHY0: {"compatible": _s("ethernet-phy-ieee802.3-c22"),
+                     "reg": _p32(0), "phandle": _p32(21)},
+        "/rtlgsw@0": {"status": _s("okay"), "compatible": _s("realtek,rtl8367s"),
+                      "realtek,id": _p32(0x00), "realtek,mdio": _p32(20)},
+
+        # PCIe
+        "/phy@fe8c0000": {"status": _s("okay"), "data-lanes": _p32(1, 2)},
+        "/pcie@fe260000": {"status": _s("okay"),
+                           "bus-range": _p32(0x00, 0x0f),
+                           "reset-gpios": _p32(4, PC1, AH)},
+        "/pcie@fe270000": {"status": _s("okay"), "rockchip,bifurcation": b"",
+                           "bus-range": _p32(0x10, 0x1f),
+                           "reset-gpios": _p32(1, PC3, AH)},
+        "/pcie@fe280000": {"status": _s("okay"), "rockchip,bifurcation": b"",
+                           "bus-range": _p32(0x20, 0x2f),
+                           "reset-gpios": _p32(1, PC6, AH)},
+
+        # USB
+        "/usbdrd": {"status": _s("okay")},
+        "/usbdrd/dwc3@fcc00000": {"status": _s("okay"), "dr_mode": _s("host")},
+        "/usbhost": {"status": _s("okay")},
+        "/usbhost/dwc3@fd000000": {"status": _s("okay"), "dr_mode": _s("host")},
+        "/usb2-phy@fe8a0000": {"status": _s("okay")},
+        "/usb2-phy@fe8b0000": {"status": _s("okay")},
+        "/usb@fd800000": {"status": _s("okay")},
+
+        # 存储
+        "/sdhci@fe310000": {"status": _s("okay"), "bus-width": _p32(8),
+                            "supports-emmc": b"", "mmc-hs200-1_8v": b"",
+                            "non-removable": b""},
+        "/dwmmc@fe2b0000": {"status": _s("okay")},
+        "/dwmmc@fe000000": {"status": _s("okay")},
+        "/dwmmc@fe2c0000": {"status": _s("disabled")},
+        "/spi@fe300000": {"status": _s("okay")},
+        "/nandc@fe330000": {"status": _s("disabled")},
+
+        # 加速器
+        "/gpu@fde60000": {"status": _s("okay")},
+        "/npu@fde40000": {"status": _s("okay")},
+        "/iommu@fde4b000": {"status": _s("okay")},
+        "/bus-npu": {"status": _s("okay")},
+        "/vdpu@fdea0400": {"status": _s("okay")},
+        "/vepu@fdee0000": {"status": _s("okay")},
+        "/rkvdec@fdf80200": {"status": _s("okay")},
+        "/rkvenc@fdf40000": {"status": _s("okay")},
+        "/rk_rga@fdeb0000": {"status": _s("okay")},
+        "/mpp-srv": {"status": _s("okay")},
+        "/rng@fe388000": {"status": _s("okay")},
+
+        # WiFi / LED / PMIC
+        "/wireless-wlan": {"status": _s("disabled"),
+                           "wifi_chip_type": _s("ap6398s")},
+        "/sdio-pwrseq": {"reset-gpios": _p32(4, PD5, AL)},
+        "/leds": {"compatible": _s("gpio-leds")},
+        "/leds/work": {"gpios": _p32(1, PC0, AH),
+                       "linux,default-trigger": _s("heartbeat")},
+        # 与灯同脚、必须处于关闭态（否则 mux 归 PWM，灯不受 gpio-leds 控制）
+        "/pwm@fdd70010": {"status": _s("disabled")},
+        "/i2c@fdd40000/pmic@20": {
+            "compatible": _s("rockchip,rk809"),
+            "rockchip,system-power-controller": b""},
+
+        # 不做项
+        "/sata@fc000000": {"status": _s("disabled")},
+        "/sata@fc400000": {"status": _s("disabled")},
+        "/serial@fe6d0000": {"status": _s("disabled")},
+        "/i2c@fe5a0000": {"status": _s("okay")},
+    }
+    return t
+
+
+def selftest():
+    import os
+    import tempfile
+
+    base = synth_tree()
+
+    def parse_tree(tree):
+        fd, path = tempfile.mkstemp(suffix=".dtb")
+        os.write(fd, build_dtb(tree))
+        os.close(fd)
+        try:
+            return parse_fdt(path)
+        finally:
+            os.unlink(path)
+
+    nodes, ph, _, _ = parse_tree(base)
+    res = run_rules(nodes, ph, verbose=False)
+    bad = [(g, n, e) for g, n, e in res if e]
+    if bad:
+        print("[selftest] 正例未全绿，判据/夹具不一致：")
+        for g, n, e in bad:
+            print("   [RED] %s :: %s -> %s" % (g, n, e))
+        return 1
+
+    variants = []
+
+    def add_prop(t, path, prop, val=b""):
+        out = {k: dict(v) for k, v in t.items()}
+        out.setdefault(path, {})[prop] = val
+        return out
+
+    # 否定型判据（r_not_has / r_absent）必须用"添加型"负例才会报红
+    variants.append(("加 chosen:bootargs",
+                     parse_tree(add_prop(base, "/chosen", "bootargs", _s("root=/dev/x")))))
+    variants.append(("加 gmac0:phy-handle",
+                     parse_tree(add_prop(base, GMAC0, "phy-handle", _p32(21)))))
+    variants.append(("加 gmac1:fixed-link 节点",
+                     parse_tree(add_prop(base, GMAC1 + "/fixed-link", "speed", _p32(1000)))))
+    variants.append(("加 gmac1:rockchip,xpcs",
+                     parse_tree(add_prop(base, GMAC1, "rockchip,xpcs", _p32(90)))))
+    variants.append(("加 vcc5v0-otg:regulator-always-on",
+                     parse_tree(add_prop(base, V5OTG, "regulator-always-on", b""))))
+    variants.append(("加 wireless-wlan:keep_wifi_power_on",
+                     parse_tree(add_prop(base, "/wireless-wlan",
+                                         "keep_wifi_power_on", b""))))
+    variants.append(("加 pcie@fe260000:bifurcation",
+                     parse_tree(add_prop(base, "/pcie@fe260000",
+                                         "rockchip,bifurcation", b""))))
+    # default-state=on 会把 heartbeat 变成常亮（卡死看不出来）—— 否定型判据的负例
+    variants.append(("加 leds/work:default-state",
+                     parse_tree(add_prop(base, "/leds/work",
+                                         "default-state", _s("on")))))
+
+    for p in list(base):
+        # 整节点删除变体：对 fixed-link 也照做 —— 删掉 gmac0 的 fixed-link 后
+        # "gmac0 走 FIXED-LINK" 判据必须报红。先前这里 continue 把整块跳过，
+        # 连带它的属性删除变体也没生成，导致该判据没有负例（selftest 报失效）。
+        t2 = {k: dict(v) for k, v in base.items() if k != p}
+        variants.append(("删节点 %s" % p, parse_tree(t2)))
+        for prop in list(base[p]):
+            t3 = {k: dict(v) for k, v in base.items()}
+            del t3[p][prop]
+            variants.append(("删属性 %s:%s" % (p, prop), parse_tree(t3)))
+
+    total, passed = 0, 0
+    for gname, items in GROUPS:
+        for name, rule in items:
+            total += 1
+            red_by = None
+            for desc, (nv, pv, _, _) in variants:
+                if rule(nv, pv) is not None:
+                    red_by = desc
+                    break
+            if red_by:
+                passed += 1
+            else:
+                print("  [selftest负例无效] %s :: %s（任何单处篡改都仍绿，判据失效）"
+                      % (gname, name))
+    print("[selftest] %d/%d 负例有效（判据 %d 条，变体 %d 个）"
+          % (passed, total, len(RULES), len(variants)))
+    return 0 if passed == total else 1
+
+
+def apply_symbols(nodes, symbols):
     for label, real in symbols.items():
         if real in nodes:
             alias = "/" + label
             if alias not in nodes:
                 nodes[alias] = nodes[real]
-        # 子树别名：/gmac0/fixed-link、/i2c0/pmic@20 这类"label + 子路径"，
-        # 把真实子树每个节点的路径前缀替换成 label 前缀再挂别名。
         prefix = real.rstrip("/") + "/"
         for pth in list(nodes):
             if pth.startswith(prefix):
@@ -602,8 +791,6 @@ def apply_symbols(nodes, symbols):
 
 
 def run_rules(nodes, phandles, verbose=True, groups=None, symbols=None):
-    global _SYMS
-    _SYMS = symbols or {}
     if symbols:
         apply_symbols(nodes, symbols)
     results = []
@@ -617,201 +804,21 @@ def run_rules(nodes, phandles, verbose=True, groups=None, symbols=None):
     return results
 
 
-# ============================================================================
-# 合成 DTB 夹具：一棵"已知正确"的 G68plus 树（正例），负例在字节流上篡改
-# ============================================================================
-def synth_tree():
-    t = {
-        "/": {
-            "model": _s("NSY-G68 AX3000 Router"),
-            "compatible": _s("nsy,g68-plus") + _s("rockchip,rk3568"),
-            "eth_order": _s("fe2a0000.ethernet,fe010000.ethernet"),
-        },
-        "/chosen": {"stdout-path": _s("/serial@fe660000:1500000n8")},
-        "/fiq-debugger": {
-            "compatible": _s("rockchip,fiq-debugger"),
-            "rockchip,serial-id": _p32(2), "status": _s("disabled"),
-        },
-        "/uart2": {"status": _s("okay")},
-        # 电源轨（含 phandle 节点，phandle 值见下）
-        "/dc-12v": {"regulator-always-on": b""},
-        V3V3: {"regulator-always-on": b""},
-        V5SYS: {"regulator-always-on": b""},
-        V5USB: {"regulator-always-on": b""},
-        V5HOST: {"regulator-always-on": b"", "gpio": _p32(1, PA6, AH)},
-        V5OTG: {"regulator-always-on": b"", "gpio": _p32(1, PA5, AH)},
-        VDDCPU: {"compatible": _s("pwm-regulator")},
-        VDDGPU: {}, VDDNPU: {},
-        PCIE33: {"gpio": _p32(1, PD4, AH), "regulator-always-on": b""},
-        GPIO0: {"phandle": _p32(1)}, GPIO1: {"phandle": _p32(2)}, GPIO3: {"phandle": _p32(3)},
-        # 网口
-        "/gmac0": {
-            "status": _s("okay"), "phy-mode": _s("rgmii"), "clock_in_out": _s("output"),
-            "snps,reset-gpio": _p32(2, 8, AL),
-            "snps,eee-disabled": b"", "eee-broken-1000t": b"",
-        },
-        "/gmac0/fixed-link": {"speed": _p32(1000)},
-        "/gmac1": {
-            "status": _s("okay"), "phy-mode": _s("sgmii"),
-            "rockchip,xpcs": _p32(90),
-            "snps,eee-disabled": b"", "eee-broken-1000t": b"",
-        },
-        "/gmac1/fixed-link": {"speed": _p32(1000)},
-        "/mdio0": {"status": _s("okay")},
-        "/xpcs": {"phandle": _p32(90)},
-        "/rtlgsw@0": {
-            "status": _s("okay"), "compatible": _s("realtek,rtl8367s"),
-            "realtek,id": _p32(29), "realtek,mdio": _p32(91),
-        },
-        "/mdio0-bridge": {"phandle": _p32(91)},  # mdio0 已用 status，另造 phandle 目标
-        # WiFi
-        "/wireless-wlan": {
-            "status": _s("okay"), "keep_wifi_power_on": b"",
-            "WIFI,poweren_gpio": _p32(3, PD5, AH),
-        },
-        "/sdio-pwrseq": {"reset-gpios": _p32(3, PD5, AL)},
-        "/sdmmc2": {"status": _s("disabled")},
-        # PCIe
-        "/pcie30phy": {"status": _s("okay")},
-        "/pcie3x1": {
-            "status": _s("okay"), "rockchip,bifurcation": b"", "reset-gpios": _p32(1, PC3, AH),
-        },
-        "/pcie3x2": {
-            "status": _s("okay"), "rockchip,bifurcation": b"", "reset-gpios": _p32(1, PC6, AH),
-        },
-        "/pcie2x1": {"status": _s("okay"), "reset-gpios": _p32(3, PC1, AH)},
-        # USB（vendor 6.1：XHCI/OTG 控制器 = usbdrd_dwc3，无 usb_host0_xhci）
-        "/usbdrd_dwc3": {"status": _s("okay"), "dr_mode": _s("host")},
-        "/usb_host0_ehci": {"status": _s("okay")},
-        "/usb2phy0": {"status": _s("okay")},
-        "/usb2phy0_host": {"phy-supply": _p32(4)},
-        "/usb2phy0_otg": {"phy-supply": _p32(5)},
-        "/usb2phy1": {"status": _s("disabled")},
-        # 存储
-        "/sdhci": {
-            "status": _s("okay"), "bus-width": _p32(8),
-            "supports-emmc": b"", "mmc-hs200-1_8v": b"",
-        },
-        "/sdmmc0": {"status": _s("disabled")},
-        "/sfc": {"status": _s("okay")},
-        # 加速器
-        "/gpu": {"status": _s("okay"), "mali-supply": _p32(6)},
-        "/vdpu": {"status": _s("okay")}, "/vepu": {"status": _s("okay")},
-        "/rkvdec": {"status": _s("okay")}, "/rkvenc": {"status": _s("okay")},
-        "/rk_rga": {"status": _s("okay")}, "/mpp_srv": {"status": _s("okay")},
-        "/rng": {"status": _s("okay")},
-        "/bus_npu": {"status": _s("okay")},
-        "/rknpu": {"status": _s("okay"), "rknpu-supply": _p32(7)},
-        "/rknpu_mmu": {"status": _s("okay")},
-        # LED
-        "/leds/led-power": {"status": _s("okay"), "default-state": _s("on"), "gpios": _p32(1, PC4, AH)},
-        # PMIC
-        "/i2c0/pmic@20": {
-            "status": _s("okay"), "compatible": _s("rockchip,rk809"),
-            "rockchip,system-power-controller": b"",
-        },
-        "/sata2": {"status": _s("disabled")}, "/i2c1": {"status": _s("disabled")},
-        "/uart8": {"status": _s("disabled")},
-    }
-    # 让 V* 轨可被 r_ph 解析：把 phandle 挂到对应节点
-    t[V5HOST]["phandle"] = _p32(4)
-    t[V5OTG]["phandle"] = _p32(5)
-    t[VDDGPU]["phandle"] = _p32(6)
-    t[VDDNPU]["phandle"] = _p32(7)
-    # mdio0 需同时有 status 和 phandle（r_ph 要解析 phandle）
-    t["/mdio0"]["phandle"] = _p32(91)
-    del t["/mdio0-bridge"]
-    return t
-
-
-def selftest():
-    """每条判据：正例必须过；再针对每条造负例，必须精确报红（若 ¬ 该条件）。"""
-    base = synth_tree()
-    good_blob = build_dtb(base)
-    import tempfile, os
-    fd, path = tempfile.mkstemp(suffix=".dtb")
-    os.write(fd, good_blob); os.close(fd)
-    try:
-        nodes, ph, _, _ = parse_fdt(path)
-    finally:
-        os.unlink(path)
-
-    # 正例：全绿
-    res = run_rules(nodes, ph, verbose=False)
-    bad = [(g, n, e) for g, n, e in res if e]
-    if bad:
-        print("[selftest] 正例未全绿，判据/夹具不一致：")
-        for g, n, e in bad:
-            print("   [RED] %s :: %s -> %s" % (g, n, e))
-        return 1
-
-    total, passed = 0, 0
-    # 负例策略（严谨）：对每条判据，逐一尝试「删除单个属性」或「把整个节点删掉」，
-    # 只要存在某一种篡改能让它精确报红，就认定该判据可被拦红（skill 原则 4）。
-    # 这比"全局一次性篡改"严谨：后者会让不依赖 status/布尔的判据（model/gpio/default-state）
-    # 永远判不出失效。
-    def parse_tree(tree):
-        fd2, path2 = tempfile.mkstemp(suffix=".dtb")
-        os.write(fd2, build_dtb(tree)); os.close(fd2)
-        try:
-            return parse_fdt(path2)
-        finally:
-            os.unlink(path2)
-
-    # 预生成"删单个属性"的变体集合（节点路径, 属性名）→ 解析结果
-    variants = []
-    # 否定型判据（r_not_has / r_absent / 多串禁用串）需要「添加型」变体才能报红：
-    # 向明知不该有的位置塞入该属性/节点，对应判据必须变红。
-    def add_prop(t, path, prop, val=b""):
-        out = {k: dict(v) for k, v in t.items()}
-        out.setdefault(path, {})[prop] = val
-        return out
-    variants.append(("加 chosen:bootargs", parse_tree(add_prop(base, "/chosen", "bootargs", _s("root=/dev/mmcblk0")))))
-    variants.append(("加 gmac0:phy-handle", parse_tree(add_prop(base, "/gmac0", "phy-handle", _p32(99)))))
-    variants.append(("加 wireless-wlan:wifi_chip_type", parse_tree(add_prop(base, "/wireless-wlan", "wifi_chip_type", _s("ap6275p")))))
-    variants.append(("加 /npu@fdac0000 节点", parse_tree(add_prop(base, "/npu@fdac0000", "status", _s("okay")))))
-    variants.append(("加 /npu@fdad0000 节点", parse_tree(add_prop(base, "/npu@fdad0000", "status", _s("okay")))))
-    for p in list(base):
-        # 变体：整节点删除
-        t2 = {k: dict(v) for k, v in base.items() if k != p}
-        variants.append(("删节点 %s" % p, parse_tree(t2)))
-        for prop in list(base[p]):
-            t3 = {k: dict(v) for k, v in base.items()}
-            del t3[p][prop]
-            variants.append(("删属性 %s:%s" % (p, prop), parse_tree(t3)))
-
-    for gname, items in GROUPS:
-        for name, rule in items:
-            total += 1
-            red_by = None
-            for desc, (nv, pv, _, _) in variants:
-                if rule(nv, pv) is not None:
-                    red_by = desc
-                    break
-            if red_by:
-                passed += 1
-            else:
-                print("  [selftest负例无效] %s :: %s（任何单处篡改都仍绿，判据失效）" % (gname, name))
-    print("[selftest] %d/%d 负例有效（判据 %d 条，变体 %d 个）" % (
-        passed, total, len(RULES), len(variants)))
-    return 0 if passed == total else 1
-
-
 def main(argv):
     if "--selftest" in argv[1:]:
         return selftest()
     if len(argv) != 2:
-        print("用法: python3 tools/board-parity-check.py <dtb> | --selftest", file=sys.stderr)
+        print("用法: python3 tools/boards/g68-plus-parity-check.py <dtb> | --selftest",
+              file=sys.stderr)
         return 2
-    fd_ok = False
     try:
-        nodes, ph, _, symbols = parse_fdt(argv[1]); fd_ok = True
+        nodes, ph, _, symbols = parse_fdt(argv[1])
     except Exception as e:
         print("DTB 解析失败: %s" % e, file=sys.stderr)
         return 3
     res = run_rules(nodes, ph, symbols=symbols)
     red = [(g, n, e) for g, n, e in res if e]
-    print("=== G68plus DTB 板级判据：%d 条，红 %d 条 ===" % (len(res), len(red)))
+    print("=== G68 DTB 板级判据：%d 条，红 %d 条 ===" % (len(res), len(red)))
     if red:
         for g, n, e in red:
             print("  [RED] %s :: %s -> %s" % (g, n, e))

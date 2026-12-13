@@ -4,11 +4,11 @@
 |---|---|
 | 板 id | `g68-plus` |
 | SoC | `rk3568`（RK3568 / AX3000 路由器：2×GMAC → RTL8367S 五口交换 + MT7916 WiFi6） |
-| 板级设备树 | `dts/rk3568-g68-plus.dts` + `dtsi` |
+| 板级设备树 | `dts/rk3568-g68-plus.dts`（**单一完全展开件，无 dtsi、无 #include**） |
 | 编出的 DTB | `rk3568-g68-plus.dtb`（`[build].boot_fdt_file = rockchip/rk3568-g68-plus.dtb`） |
 | 内核 | vendor 6.1（`rk35xx-vendor-6.1`），`radxa-e25-rk3568_defconfig` |
-| 取证基线 | `bsp-source`：只有厂商源码件（`truth/` 里是 .dts 源件，没有可比 DTB） |
-| 全树审计 | `none`（没有 DTB 基线，审计无从比） |
+| 取证基线 | `factory-dtb`：原厂 SPI NOR 备份 `@0x300800` 的内核 dtb（114007 B / 734 节点 / 5193 行），反编译件见 `truth/rk3568-nsy-g68-plus.dts.factory-spi` |
+| 全树审计 | `none`（dd 出来的是 dtb 不是源码树，走本板专属 102 条判据 `tools/boards/g68-plus-parity-check.py`） |
 | 网口 | eth0/eth1 = 两路 GMAC `fe2a0000` / `fe010000`，经 RTL8367S 扩五口 |
 | 无线 | MT7916（PCIe，AX3000，mt7915e）；**未上板**（接哪个 slot 待 lspci 确认） |
 | 实机状态 | **本板是六块板里唯一没上过板的** —— 有产物、有判据，但没有实机验收 |
@@ -18,8 +18,9 @@
 | 件 | 为什么必须有 |
 |---|---|
 | `eth_order`（必须写） | 迁移前只写了 udev 规则，istorenext 找不到口；两 GMAC 经交换芯片扩五口，顺序即身份。 |
-| `WL_REG_ON = GPIO3_PD5` + `keep_wifi_power_on` | MT7916 上电时序；缺固件时 WiFi 起不来但整机照常，所以只 warn 不 err。 |
+| ~~`WL_REG_ON = GPIO3_PD5` + `keep_wifi_power_on`~~ | **已按原厂件删掉这条**：原厂 dtb 里 `wireless-wlan` 是 `status="disabled"` 的 `ap6398s`(SDIO) 模板位，既无 `WL_REG_ON` 也无 `keep_wifi_power_on`。本板 WiFi 是 **PCIe MT7916**，供电随 PCIe slot，不在设备树里。 |
 | 反断言：overlay 里不得出现用户态 EEE 关闭脚本 | 1000T EEE 必须由设备树 `eee-broken-1000t` 关；脚本件会与 PHY 属性打架并掩盖真因。 |
+| `pwm@fdd70010`(PWM1) 必须 `disabled` | 它的 `pwm1m0-pins` 就是 work 灯的 `GPIO0_C0`（同一根 pad），且该通道无消费者。不关掉 = 灯脚 mux 归属不确定。灯本身完全沿用原厂写法（PC0/ACTIVE_HIGH/heartbeat），未造任何新触发。 |
 
 ## 本目录文件
 

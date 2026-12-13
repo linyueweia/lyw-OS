@@ -47,7 +47,7 @@ bus = "pcie"
 driver = "mt7915e"
 iface = "wlan0"
 verified = false             # 未上板：MT7916 接哪个 PCIe slot 待 lspci 确认
-note = "MT7916 PCIe（AX3000），WL_REG_ON=GPIO3_PD5 + keep_wifi_power_on；固件由 mt76/mt7915e 提供"
+note = "原厂 dtb 根 compatible 含 rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor；MT7916 走 PCIe（AX3000），供电随 slot，设备树里无 WL_REG_ON/keep_wifi_power_on。GPIO3 PD5 是 sdio-pwrseq 复位脚（ap6398s 模板位），与本板 WiFi 无关"
 
 [roceos]
 extension = "g68-plus-roceos"
@@ -63,16 +63,25 @@ note = """
 """
 
 [truth]
-kind = "bsp-source"            # 厂商/第三方 BSP 源码件（非固件提取）
+kind = "factory-dtb"           # 整机固件提取件（SPI NOR @0x300800 的 dtb → dtc 反编译）
 sha256sums = "truth/SHA256SUMS"
-source = "厂商 BSP + roc-k40pro 参考树（iNextOS vendor 6.1）"
+source = "NSY-G68 原厂 SPI 备份 @0x300800（114007 B / 734 节点 / 5193 行）；反编译结果与 dtb 已做逐行复核"
+note = """
+这是「flash 里那一份」，不是设计稿。判定依据不是 model 字符串（沿用 EVB1 是
+Rockchip SDK 习惯），而是：全 SPI 6 份 FDT 中唯一 734 节点的完整 SoC 树、
+compatible 含 mt7916、且含 rtlgsw@0(RTL8367S)——EVB1 硬件上没有这颗芯片。
+"""
 
 [dts]
-files = ["dts/rk3568-g68-plus.dts", "dts/rk3568-g68-plus.dtsi"]
+# 原厂件是**完全展开的单一 dts**（不含任何 #include），所以没有 dtsi，
+# 也不依赖远端内核树的 include 链 —— 这正是"不再跨内核抄字符串"的物证。
+files = ["dts/rk3568-g68-plus.dts"]
 
 [gates]
 audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
-min_nodes = 900   # 防 dtc 漏 -@ 把 /pinctrl/* 整段丢掉（RK3588≈1500，RK3568≈980）
+min_nodes = 700  # 原厂件实测 734 节点。本板走自定义判据
+                 # （tools/boards/g68-plus-parity-check.py，102 条），
+                 # 该值仅作 generic-parity 的旁证下限：低于它就说明 dts 被截断
 parity = "tools/boards/g68-plus-parity-check.py"
 console_rootfs = true
 image_gate = true
