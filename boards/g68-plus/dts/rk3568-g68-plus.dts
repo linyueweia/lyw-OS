@@ -11,9 +11,10 @@
  *   · 内核属性（compatible/status/reg-names）按本树 6.1 驱动契约裁定。
  *
  * 板级关键事实（来源见 truth/SOURCE.md 与 tools/boards/g68-plus-parity-check.py）：
- *   - 双 GMAC 皆 RGMII：gmac0(fe2a0000) fixed-link→RTL8367S(tx 0x3c/rx 0x2f)；
+ *   - 双 GMAC 皆 RGMII：gmac0(fe2a0000) fixed-link→RTL8367S DSA 五口(tx 0x3c/rx 0x2f)；
  *     gmac1(fe010000) 真 PHY phy-handle→mdio/phy@0(tx 0x4f/rx 0x26)；
- *   - RTL8367S rtlgsw@0 realtek,id=0；WiFi=MT7916 走 PCIe（AP6398S 模板保持 disabled）；
+ *   - RTL8367S 走 6.1 标准 DSA：mdio0/switch@29 realtek,rtl8365mb（binding 覆盖 RTL8367S），
+ *     port@0-4=lan1-4/wan + port@7 CPU→gmac0；WiFi=MT7916 走 PCIe（AP6398S 模板保持 disabled）；
  *   - 单一 work 灯 gpio0 PC0 + heartbeat；串口 stdout-path=serial@fe660000:1500000n8；
  *   - 3 组 PCIe bus-range 错开 00-0f/10-1f/20-2f，仅 3.0 两组 bifurcation。
  * 不再包含：厂商全量 SoC 树 / 反编译数字 phandle / 实机日志倒逼的伪接口适配。
@@ -29,8 +30,8 @@
 #include "rk3568.dtsi"
 
 / {
-	/* ROCEOS-BRINGUP: G68plus 双口 = gmac0(RGMII→RTL8367S) + gmac1(SGMII→RTL8367S)。
-	 * vendor 6.1 事实：gmac0=fe2a0000、gmac1=fe010000（rk3568.dtsi label）。
+	/* G68plus 网口：gmac0(RGMII)→RTL8367S DSA 五口交换(lan1-4/wan)；
+	 * gmac1(RGMII)→板载真 PHY，独立口。vendor 6.1 事实：gmac0=fe2a0000、gmac1=fe010000。
 	 * eth_order 必须与 alias ethernet0=&gmac0 自洽：fe2a0000 在前即 eth0。 */
 	/* 原厂 SPI 真值：保留 EVB1 硬件溯源串 + 本板身份串 */
 	model = "NSY-G68 AX3000 Router";
@@ -328,16 +329,71 @@
 		};
 	};
 
-	/* RTL8367S 交换芯片：G68plus 5 口千兆的核心，挂 mdio0 */
-	rtlgsw@0 {
-		compatible = "realtek,rtl8367s";
-		realtek,mdio = <&mdio0>;
-		mii-bus = <&mdio0>;
-		realtek,id = <0x00>;
-		cpu_port = <7>;
-		realtek,extif1 = <0 0 11 1 1 1 1 1 2>;
-		realtek,extif2 = <0 0 1 1 1 1 1 1 2>;
-		status = "okay";
+	/* RTL8367S 交换芯片：G68plus 5 口千兆的核心。
+	 * 6.1 vendor 树 DSA 契约：RTL8367S 由 realtek,rtl8365mb 驱动认领
+	 * （Documentation/devicetree/bindings/net/dsa/realtek.yaml 明确列出 RTL8367S；
+	 *  realtek-smi.c / realtek-mdio.c 的 of_match 只认 rtl8366rb / rtl8365mb，
+	 *  原厂 4.19 私有串 realtek,rtl8367s 在 6.1 内核无驱动认领）。
+	 * 结构对齐 6.1 binding 示例 + 飞牛 6.18 同板 DTS：port@0..4 用户口各带 PHY，
+	 * port@7 = CPU 口接 gmac0（fixed-link）。这样 Linux 识别 5 个独立口、可配 VLAN。 */
+};
+
+&mdio0 {
+	switch@29 {
+		compatible = "realtek,rtl8365mb";
+		reg = <29>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port@0 {
+				reg = <0>;
+				label = "lan1";
+				phy-handle = <&sw_phy0>;
+			};
+			port@1 {
+				reg = <1>;
+				label = "lan2";
+				phy-handle = <&sw_phy1>;
+			};
+			port@2 {
+				reg = <2>;
+				label = "lan3";
+				phy-handle = <&sw_phy2>;
+			};
+			port@3 {
+				reg = <3>;
+				label = "lan4";
+				phy-handle = <&sw_phy3>;
+			};
+			port@4 {
+				reg = <4>;
+				label = "wan";
+				phy-handle = <&sw_phy4>;
+			};
+			port@7 {
+				reg = <7>;
+				ethernet = <&gmac0>;
+				phy-mode = "rgmii";
+				tx-internal-delay-ps = <0>;
+				rx-internal-delay-ps = <0>;
+				fixed-link {
+					speed = <1000>;
+					full-duplex;
+				};
+			};
+		};
+
+		mdio {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			sw_phy0: ethernet-phy@0 { reg = <0>; };
+			sw_phy1: ethernet-phy@1 { reg = <1>; };
+			sw_phy2: ethernet-phy@2 { reg = <2>; };
+			sw_phy3: ethernet-phy@3 { reg = <3>; };
+			sw_phy4: ethernet-phy@4 { reg = <4>; };
+		};
 	};
 };
 

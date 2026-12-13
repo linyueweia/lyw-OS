@@ -70,6 +70,8 @@ note = """
 这是「flash 里那一份」，不是设计稿。判定依据不是 model 字符串（沿用 EVB1 是
 Rockchip SDK 习惯），而是：全 SPI 6 份 FDT 中唯一 734 节点的完整 SoC 树、
 compatible 含 mt7916、且含 rtlgsw@0(RTL8367S)——EVB1 硬件上没有这颗芯片。
+（注：这是原厂真值文件里的私有节点名；本仓 DTS 按 6.1 DSA 契约改写成
+ mdio0/switch@29 realtek,rtl8365mb，见 [dts] 段与 docs/README.md。）
 """
 
 [dts]
@@ -82,9 +84,9 @@ files = ["dts/rk3568-g68-plus.dts"]
 
 [gates]
 audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
-min_nodes = 900  # 6.1 dtsi 打底后实测 1007 节点（T68M/K1 同档 ≈900-980）。
+min_nodes = 900  # 6.1 dtsi 打底后实测 1021 节点（含 DSA 五口 switch；T68M/K1 同档 ≈900-980）。
                  # 该值仅作 generic-parity 旁证下限：低于它就说明 dts 被截断
                  # （尤其 dtc 漏 -@ 会丢掉 /pinctrl/* 整段）。
-parity = "tools/boards/g68-plus-parity-check.py"   # 107 条，绑真值板级事实
+parity = "tools/boards/g68-plus-parity-check.py"   # 115 条，绑真值板级事实 + 6.1 DSA 五口
 console_rootfs = true
 image_gate = true

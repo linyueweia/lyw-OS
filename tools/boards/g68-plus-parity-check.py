@@ -15,7 +15,7 @@
   来源判定（不是靠 model 字符串，model 沿用 EVB1 是 Rockchip SDK 习惯）：
     · 全 SPI 6 份 FDT 中唯一 733+ 节点的完整 SoC 树；
     · compatible 含 mt7916（本机 WiFi 型号）；
-    · 含 rtlgsw@0（RTL8367S 交换芯片）—— EVB1 硬件上根本没有这颗芯片。
+    · 含 RTL8367S 交换芯片（本仓按 6.1 DSA 走 mdio0/switch@29 realtek,rtl8365mb）—— EVB1 硬件上根本没有这颗芯片。
   ⇒ 它是 ODM 在 EVB1 基础件上为 G68 改出来的产线件，即本板硬件真值。
 
 ════════════════════════════════════════════════════════════════════════════
@@ -452,14 +452,31 @@ GROUPS.append(("网口 gmac1 (WAN 侧)", [
     ("gmac1 rx_delay=0x26", r_cells(GMAC1, "rx_delay", 0x26)),
 ]))
 
-GROUPS.append(("交换芯片 RTL8367S", [
-    ("rtlgsw@0 okay", r_status("/rtlgsw@0", "okay")),
-    ("rtlgsw@0 compatible=realtek,rtl8367s",
-     r_str("/rtlgsw@0", "compatible", "realtek,rtl8367s")),
-    ("rtlgsw@0 realtek,id=0（原厂值，旧判据写 29 是错的）",
-     r_cells("/rtlgsw@0", "realtek,id", 0x00)),
-    ("rtlgsw@0 管理总线指向 gmac0 的 mdio",
-     r_ph("/rtlgsw@0", "realtek,mdio", MDIO0)),
+# 交换芯片 RTL8367S：6.1 vendor 树无 realtek,rtl8367s 驱动（realtek-smi/mdio.c
+# 的 of_match 只认 rtl8366rb/rtl8365mb；realtek.yaml binding 明列 RTL8367S 归 rtl8365mb）。
+# 故按 6.1 binding 示例 + 飞牛 6.18 同板结构走标准 DSA switch@29：
+# 5 用户口(lan1-4/wan)各带 PHY + port@7 CPU 口接 gmac0 → Linux 识别 5 口、可配 VLAN。
+SW = MDIO0 + "/switch@29"
+GROUPS.append(("交换芯片 RTL8367S (DSA 五口)", [
+    ("switch@29 compatible=realtek,rtl8365mb（6.1 覆盖 RTL8367S，原厂私有 rtl8367s 在 6.1 无驱动）",
+     r_str(SW, "compatible", "realtek,rtl8365mb")),
+    ("switch@29 reg=<29>（挂 gmac0 mdio 的地址）",
+     r_cells(SW, "reg", 29)),
+    ("port@0 label=lan1", r_str(SW + "/ports/port@0", "label", "lan1")),
+    ("port@1 label=lan2", r_str(SW + "/ports/port@1", "label", "lan2")),
+    ("port@2 label=lan3", r_str(SW + "/ports/port@2", "label", "lan3")),
+    ("port@3 label=lan4", r_str(SW + "/ports/port@3", "label", "lan4")),
+    ("port@4 label=wan", r_str(SW + "/ports/port@4", "label", "wan")),
+    ("port@7 CPU 口 ethernet 指回 gmac0（DSA master）",
+     r_ph(SW + "/ports/port@7", "ethernet", GMAC0)),
+    ("port@7 phy-mode=rgmii",
+     r_str(SW + "/ports/port@7", "phy-mode", "rgmii")),
+    ("port@7 fixed-link speed=1000",
+     r_cells(SW + "/ports/port@7/fixed-link", "speed", 1000)),
+    ("port@0 phy-handle 指向 switch 内 mdio 的 PHY",
+     r_ph(SW + "/ports/port@0", "phy-handle", SW + "/mdio/ethernet-phy@0")),
+    ("port@4 phy-handle 指向 switch 内 mdio 的 PHY",
+     r_ph(SW + "/ports/port@4", "phy-handle", SW + "/mdio/ethernet-phy@4")),
 ]))
 
 # ── ⑤ PCIe（bus-range 错开是防 "can not insert bus" 的关键）──────
@@ -647,11 +664,31 @@ def synth_tree():
 
         # 网口
         GMAC0: {"status": _s("okay"), "phy-mode": _s("rgmii"),
-                "clock_in_out": _s("output"),
+                "clock_in_out": _s("output"), "phandle": _p32(30),
                 "snps,reset-gpio": _p32(2, PB0, AL),
                 "tx_delay": _p32(0x3c), "rx_delay": _p32(0x2f)},
         GMAC0 + "/fixed-link": {"speed": _p32(1000)},
         MDIO0: {"compatible": _s("snps,dwmac-mdio"), "phandle": _p32(20)},
+
+        # RTL8367S DSA 五口（6.1 rtl8365mb binding）
+        SW: {"compatible": _s("realtek,rtl8365mb"), "reg": _p32(29)},
+        SW + "/ports": {},
+        SW + "/ports/port@0": {"reg": _p32(0), "label": _s("lan1"),
+                               "phy-handle": _p32(31)},
+        SW + "/ports/port@1": {"reg": _p32(1), "label": _s("lan2")},
+        SW + "/ports/port@2": {"reg": _p32(2), "label": _s("lan3")},
+        SW + "/ports/port@3": {"reg": _p32(3), "label": _s("lan4")},
+        SW + "/ports/port@4": {"reg": _p32(4), "label": _s("wan"),
+                               "phy-handle": _p32(35)},
+        SW + "/ports/port@7": {"reg": _p32(7), "ethernet": _p32(30),
+                               "phy-mode": _s("rgmii")},
+        SW + "/ports/port@7/fixed-link": {"speed": _p32(1000)},
+        SW + "/mdio": {},
+        SW + "/mdio/ethernet-phy@0": {"reg": _p32(0), "phandle": _p32(31)},
+        SW + "/mdio/ethernet-phy@1": {"reg": _p32(1), "phandle": _p32(32)},
+        SW + "/mdio/ethernet-phy@2": {"reg": _p32(2), "phandle": _p32(33)},
+        SW + "/mdio/ethernet-phy@3": {"reg": _p32(3), "phandle": _p32(34)},
+        SW + "/mdio/ethernet-phy@4": {"reg": _p32(4), "phandle": _p32(35)},
         GMAC1: {"status": _s("okay"), "phy-mode": _s("rgmii"),
                 "clock_in_out": _s("output"),
                 "phy-handle": _p32(21),
@@ -659,8 +696,6 @@ def synth_tree():
                 "tx_delay": _p32(0x4f), "rx_delay": _p32(0x26)},
         MDIO1_PHY0: {"compatible": _s("ethernet-phy-ieee802.3-c22"),
                      "reg": _p32(0), "phandle": _p32(21)},
-        "/rtlgsw@0": {"status": _s("okay"), "compatible": _s("realtek,rtl8367s"),
-                      "realtek,id": _p32(0x00), "realtek,mdio": _p32(20)},
 
         # PCIe（reg/reg-names 三段是 6.1 驱动硬要求，缺 config 会 NULL deref Oops）
         "/phy@fe8c0000": {"status": _s("okay"), "data-lanes": _p32(1, 2)},
