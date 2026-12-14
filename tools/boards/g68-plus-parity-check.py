@@ -47,7 +47,9 @@
         但本板 WiFi 走 PCIe、该通道无卡且 DTS 无 sdmmc2m0_* pinctrl 组
         （实机刷 "No normal/idle pinctrl state" 20+ 行/次）⇒ 本板 status="disabled"。
         第二路 USB2 PHY(fe8b0000) 也是 okay；i2c1 也是 okay。
-  LED：只有一个 work 灯，gpio0 PC0(pin16) + heartbeat。旧判据的 led-power/PC4/默认常亮不存在。
+  LED：两颗独立灯 —— 电源灯 led-power=gpio0 PC4(pin20)+default-state=on+pinctrl led-power-en
+       （飞牛 6.18 同板 DTS 真值，实机 2026-12-14 逐脚验证 PC4 才是靠近 DC 的可控灯），
+       工作灯 work=gpio0 PC0(pin16)+heartbeat（原厂 4.19 DTB）。PC0 拉高/拉低不影响电源灯。
   PMIC：rk809 @ i2c@fdd40000，system-power-controller。
 
 判据绑语义不绑字面量：phandle 解析成节点路径再比、数值按 cell 比、多串 compatible 拆开比。
@@ -360,7 +362,7 @@ GPIO4 = "/pinctrl/gpio@fe770000"
 # 全局引脚号（include/dt-bindings/pinctrl/rockchip.h）：PA0=0 PB0=8 PC0=16 PD0=24
 PA5, PA6 = 5, 6
 PB0, PB1 = 8, 9
-PC0, PC1, PC3, PC6 = 16, 17, 19, 22
+PC0, PC1, PC3, PC4, PC6 = 16, 17, 19, 20, 22
 PD4, PD5 = 28, 29
 
 AH, AL = 0, 1        # GPIO_ACTIVE_HIGH / LOW
@@ -599,15 +601,21 @@ GROUPS.append(("WiFi (MT7916 走 PCIe)", [
 GROUPS.append(("LED", [
     ("/leds compatible=gpio-leds",
      r_str("/leds", "compatible", "gpio-leds")),
-    ("LED 只有一个 work 灯", r_has("/leds/work", "gpios")),
+    # 工作灯：原厂 4.19 DTB 真值。heartbeat 是"内核活着"的可见证据，
+    # 写 default-state=on 会变常亮、卡死也看不出 —— AI733 踩过（pitfall 04 §4.6）。
+    ("LED 有 work 工作灯", r_has("/leds/work", "gpios")),
     ("work 灯 GPIO0 PC0(pin16) ACTIVE_HIGH",
      r_gpio("/leds/work", "gpios", GPIO0, PC0, AH)),
     ("work 灯 default-trigger=heartbeat",
      r_str("/leds/work", "linux,default-trigger", "heartbeat")),
-    # heartbeat 是"内核活着"的可见证据；写 default-state=on 会变常亮，
-    # 卡死也看不出 —— 本仓 AI733 踩过这个坑（pitfall 04 §4.6）。
     ("work 灯不写 default-state（常亮会掩盖卡死）",
      r_not_has("/leds/work", "default-state")),
+    # 电源灯：飞牛 6.18 同板 DTS 真值，实机逐脚验证靠近 DC 的可控灯 = PC4。
+    ("LED 有 led-power 电源灯", r_has("/leds/led-power", "gpios")),
+    ("电源灯 GPIO0 PC4(pin20) ACTIVE_HIGH",
+     r_gpio("/leds/led-power", "gpios", GPIO0, PC4, AH)),
+    ("电源灯 default-state=on（上电常亮）",
+     r_str("/leds/led-power", "default-state", "on")),
 ]))
 
 GROUPS.append(("PMIC", [
@@ -756,6 +764,8 @@ def synth_tree():
         "/leds": {"compatible": _s("gpio-leds")},
         "/leds/work": {"gpios": _p32(1, PC0, AH),
                        "linux,default-trigger": _s("heartbeat")},
+        "/leds/led-power": {"gpios": _p32(1, PC4, AH),
+                            "default-state": _s("on")},
         "/i2c@fdd40000/pmic@20": {
             "compatible": _s("rockchip,rk809"),
             "rockchip,system-power-controller": b""},

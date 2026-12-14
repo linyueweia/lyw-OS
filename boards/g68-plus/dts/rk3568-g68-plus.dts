@@ -325,13 +325,25 @@
 	};
 
 	/* ROCEOS-BRINGUP: iNextOS 无用户态点灯，LED 必须 default-state="on"（skill 10.10） */
-	/* 原厂真值：只有一个 work 灯，gpio0 PC0(pin16) + heartbeat */
+	/* 飞牛官方 6.18 同板 DTS 真值（BOOT_dtb_rockchip_rk3568-nsy-g68-plus.dts）：
+	 *   led-power = gpio0 PC4(pin20) + default-state="on"（常亮）+ pinctrl led-power-en。
+	 *   实机 2026-12-14 逐脚验证：靠近 DC 的可控灯 = PC4，拉高亮/拉低灭；
+	 *   PC0(work) 拉高/拉低对该灯无影响 ⇒ PC4 才是电源灯，PC0 是独立的工作灯。
+	 * 原厂 4.19 SPI DTB 另有 work=gpio0 PC0 + heartbeat（上电心跳，非电源灯）。
+	 * 两颗灯并列：电源灯常亮 + 工作灯心跳，各自独立，互不干扰。 */
 	leds {
 		compatible = "gpio-leds";
 		work_led: work {
 			label = "work";
 			linux,default-trigger = "heartbeat";
 			gpios = <&gpio0 RK_PC0 GPIO_ACTIVE_HIGH>;
+		};
+		led_power: led-power {
+			label = "led-power";
+			default-state = "on";
+			gpios = <&gpio0 RK_PC4 GPIO_ACTIVE_HIGH>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&led_power_en>;
 		};
 	};
 
