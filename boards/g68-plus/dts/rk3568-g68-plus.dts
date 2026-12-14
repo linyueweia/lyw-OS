@@ -44,8 +44,9 @@
 
 	aliases {
 		ethernet0 = &gmac0;
-		/* 不写 ethernet1=&gmac1：gmac1 已 disabled，留着只会让 eth_order /
-		 * istorenext 的枚举多算一个口。 */
+		/* rk356x.dtsi 基类定义了 ethernet1=&gmac1；gmac1 在本板无 PHY 已 disabled，
+		 * 继承来的 alias 必须显式删除，否则 istorenext 会多枚举一个永远 DOWN 的 eth1。 */
+		/delete-property/ ethernet1;
 		mmc0 = &sdhci;
 	};
 

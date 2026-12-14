@@ -28,21 +28,25 @@
 ════════════════════════════════════════════════════════════════════════════
 本板关键硬件事实（全部摘自真值，勿凭记忆改）
 ════════════════════════════════════════════════════════════════════════════
-  网口（两口都 RGMII，拓扑不同，旧判据把 gmac1 写成 SGMII+fixed-link 是错的）：
+  网口（面板 5 口全挂在 RTL8367S 上；gmac1 实机无 PHY，必须 disabled — 2026-12-14 实锤）：
     · gmac0 = ethernet@fe2a0000 → RGMII → FIXED-LINK → RTL8367S 交换芯片
               管理通道走自己的 mdio 子节点，RTL8367S 挂在这条总线上
               reset = gpio1 PB0 ACTIVE_LOW，tx_delay 0x3c / rx_delay 0x2f
-    · gmac1 = ethernet@fe010000 → RGMII → 真 PHY（phy-handle → 自己的 mdio/phy@0）
-              没有 fixed-link，也没有 rockchip,xpcs
-              reset = gpio1 PB1 ACTIVE_LOW，tx_delay 0x4f / rx_delay 0x26
+              DSA 从口 lan1-4/wan 即面板 5 口；gmac0 是 conduit（eth0）不上面板。
+    · gmac1 = ethernet@fe010000 → 原厂模板写 RGMII + 真 PHY，但本板 phy_id=0x0000ffff
+              （mdio 地址 0 无人应答，无 PHY）⇒ DMA 软复位永远失败、eth1 永远 DOWN、
+              roceos 还会把死口塞进 br-lan1。故本板 status="disabled"，且无 ethernet1 alias。
+              原厂那套 phy-handle/tx_delay/rx_delay 只是未适配的模板位，不可照抄。
   WiFi：MT7916 走 PCIe 标准枚举。wireless-wlan 是 EVB1 给 AP6398S(SDIO) 留的模板，
         原厂 status="disabled" 且带 wifi_chip_type="ap6398s" —— 保持原样，不许启用。
         GPIO3_PD5 是 sdio-pwrseq 的复位脚，与 MT7916 无关。
   PCIe 三个控制器 bus-range 必须错开（0x00-0x0f / 0x10-0x1f / 0x20-0x2f）：
         写重叠会得到 "pci_bus 0000:01: can not insert [bus 01-ff] under [bus 00-0f]"。
         只有 3.0 的两个控制器带 rockchip,bifurcation；2.0 的 pcie2x1 没有。
-  SD 卡槽(as sdmmc0=fe2b0000)与 SDIO 通道(sdmmc2=fe000000)原厂都是 okay；
-        第二路 USB2 PHY(fe8b0000) 也是 okay；i2c1 也是 okay —— 旧判据要求它们 disabled，全错。
+  SD 卡槽(sdmmc0=fe2b0000)原厂 okay、本板保留；SDIO 通道(sdmmc2=fe000000)原厂模板写 okay，
+        但本板 WiFi 走 PCIe、该通道无卡且 DTS 无 sdmmc2m0_* pinctrl 组
+        （实机刷 "No normal/idle pinctrl state" 20+ 行/次）⇒ 本板 status="disabled"。
+        第二路 USB2 PHY(fe8b0000) 也是 okay；i2c1 也是 okay。
   LED：只有一个 work 灯，gpio0 PC0(pin16) + heartbeat。旧判据的 led-power/PC4/默认常亮不存在。
   PMIC：rk809 @ i2c@fdd40000，system-power-controller。
 
@@ -380,8 +384,10 @@ GROUPS.append(("根节点身份", [
     ("compatible 保留原厂 EVB1 串（硬件真值可溯源）",
      r_str_any("/", "compatible",
                "rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor")),
-    ("eth_order 与 alias 自洽：gmac0(fe2a0000)=eth0 在前",
-     r_str("/", "eth_order", "fe2a0000.ethernet,fe010000.ethernet")),
+    ("eth_order 只列 gmac0（gmac1 无 PHY 已 disabled，多写会枚举出死口 eth1）",
+     r_str("/", "eth_order", "fe2a0000.ethernet")),
+    ("无 ethernet1 alias（gmac1 disabled，alias 会让它被多算一个口）",
+     r_not_has("/aliases", "ethernet1")),
     ("chosen 无 bootargs（否则盖掉 boot.scr 的 root=UUID）",
      r_not_has("/chosen", "bootargs")),
     ("chosen.stdout-path 指向 uart2@1500000",
@@ -436,20 +442,14 @@ GROUPS.append(("网口 gmac0 (LAN 侧)", [
 ]))
 
 GROUPS.append(("网口 gmac1 (WAN 侧)", [
-    ("gmac1 okay", r_status(GMAC1, "okay")),
-    # 关键：原厂 gmac1 是 RGMII + 真 PHY，不是 SGMII + XPCS。
-    ("gmac1 phy-mode=rgmii（不是 sgmii）", r_str(GMAC1, "phy-mode", "rgmii")),
-    ("gmac1 clock_in_out=output", r_str(GMAC1, "clock_in_out", "output")),
-    ("gmac1 有 phy-handle 指向自己的 mdio/phy@0",
-     r_ph(GMAC1, "phy-handle", MDIO1_PHY0)),
-    ("gmac1 无 fixed-link（与 gmac0 拓扑不同）",
-     r_absent(GMAC1 + "/fixed-link")),
-    ("gmac1 无 rockchip,xpcs（旧判据凭空加的 SGMII 属性）",
+    # 本板实锤（2026-12-14）：gmac1 无 PHY（phy_id=0xffff），保留 okay 会刷
+    # "Failed to reset the dma" 且多一个永远 DOWN 的 eth1。必须 disabled，
+    # 原厂那套 RGMII+真 PHY 的模板属性一律不得残留（残留也起不来，只是噪音）。
+    ("gmac1 disabled（本板无 PHY，phy_id=0xffff）", r_off(GMAC1)),
+    ("gmac1 无 phy-handle 残留",
+     r_not_has(GMAC1, "phy-handle")),
+    ("gmac1 无 rockchip,xpcs 残留",
      r_not_has(GMAC1, "rockchip,xpcs")),
-    ("gmac1 复位脚 GPIO1 PB1 ACTIVE_LOW（与 gmac0 的 PB0 不同）",
-     r_gpio(GMAC1, "snps,reset-gpio", GPIO1, PB1, AL)),
-    ("gmac1 tx_delay=0x4f", r_cells(GMAC1, "tx_delay", 0x4f)),
-    ("gmac1 rx_delay=0x26", r_cells(GMAC1, "rx_delay", 0x26)),
 ]))
 
 # 交换芯片 RTL8367S：6.1 vendor 树无 realtek,rtl8367s 驱动（realtek-smi/mdio.c
@@ -560,8 +560,8 @@ GROUPS.append(("存储", [
     ("eMMC non-removable", r_has("/mmc@fe310000", "non-removable")),
     ("SD 卡槽 dwmmc@fe2b0000 okay（原厂启用，勿关）",
      r_status("/mmc@fe2b0000", "okay")),
-    ("SDIO 通道 dwmmc@fe000000 okay（原厂保留）",
-     r_status("/mmc@fe000000", "okay")),
+    ("SDIO 通道 dwmmc@fe000000 disabled（本板 WiFi 走 PCIe，无 SDIO 卡且缺 pinctrl）",
+     r_off("/mmc@fe000000")),
     ("dwmmc@fe2c0000 disabled（无卡槽）", r_off("/mmc@fe2c0000")),
     ("SPI NOR spi@fe300000 okay", r_status("/spi@fe300000", "okay")),
     ("NAND 控制器 nandc@fe330000 disabled",
@@ -639,8 +639,9 @@ def synth_tree():
             "model": _s("NSY-G68 AX3000 Router"),
             "compatible": _s("nsy,g68-plus") + _s(
                 "rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor") + _s("rockchip,rk3568"),
-            "eth_order": _s("fe2a0000.ethernet,fe010000.ethernet"),
+            "eth_order": _s("fe2a0000.ethernet"),
         },
+        "/aliases": {"ethernet0": _p32(0)},  # 只列 gmac0；ethernet1 属死口，不许出现
         "/chosen": {"stdout-path": _s("/serial@fe660000:1500000n8")},
         "/fiq-debugger": {"status": _s("disabled")},
         "/serial@fe660000": {"status": _s("okay")},
@@ -689,13 +690,8 @@ def synth_tree():
         SW + "/mdio/ethernet-phy@2": {"reg": _p32(2), "phandle": _p32(33)},
         SW + "/mdio/ethernet-phy@3": {"reg": _p32(3), "phandle": _p32(34)},
         SW + "/mdio/ethernet-phy@4": {"reg": _p32(4), "phandle": _p32(35)},
-        GMAC1: {"status": _s("okay"), "phy-mode": _s("rgmii"),
-                "clock_in_out": _s("output"),
-                "phy-handle": _p32(21),
-                "snps,reset-gpio": _p32(2, PB1, AL),
-                "tx_delay": _p32(0x4f), "rx_delay": _p32(0x26)},
-        MDIO1_PHY0: {"compatible": _s("ethernet-phy-ieee802.3-c22"),
-                     "reg": _p32(0), "phandle": _p32(21)},
+        # 本板 gmac1 无 PHY：正例必须是 disabled 且无 PHY 模板属性
+        GMAC1: {"status": _s("disabled")},
 
         # PCIe（reg/reg-names 三段是 6.1 驱动硬要求，缺 config 会 NULL deref Oops）
         "/phy@fe8c0000": {"status": _s("okay"), "data-lanes": _p32(1, 2)},
@@ -735,7 +731,7 @@ def synth_tree():
                             "supports-emmc": b"", "mmc-hs200-1_8v": b"",
                             "non-removable": b""},
         "/mmc@fe2b0000": {"status": _s("okay")},
-        "/mmc@fe000000": {"status": _s("okay")},
+        "/mmc@fe000000": {"status": _s("disabled")},
         "/mmc@fe2c0000": {"status": _s("disabled")},
         "/spi@fe300000": {"status": _s("okay")},
         "/nandc@fe330000": {"status": _s("disabled")},
@@ -809,10 +805,14 @@ def selftest():
                      parse_tree(add_prop(base, "/chosen", "bootargs", _s("root=/dev/x")))))
     variants.append(("加 gmac0:phy-handle",
                      parse_tree(add_prop(base, GMAC0, "phy-handle", _p32(21)))))
-    variants.append(("加 gmac1:fixed-link 节点",
-                     parse_tree(add_prop(base, GMAC1 + "/fixed-link", "speed", _p32(1000)))))
-    variants.append(("加 gmac1:rockchip,xpcs",
+    variants.append(("把 gmac1 设回 okay（无 PHY 却启用，应报红）",
+                     parse_tree(add_prop(base, GMAC1, "status", _s("okay")))))
+    variants.append(("给 gmac1 加 phy-handle 残留（应报红）",
+                     parse_tree(add_prop(base, GMAC1, "phy-handle", _p32(21)))))
+    variants.append(("给 gmac1 加 rockchip,xpcs 残留（应报红）",
                      parse_tree(add_prop(base, GMAC1, "rockchip,xpcs", _p32(90)))))
+    variants.append(("加 ethernet1 alias（死口不该被枚举，应报红）",
+                     parse_tree(add_prop(base, "/aliases", "ethernet1", _p32(1)))))
     variants.append(("加 vcc5v0-otg:regulator-always-on",
                      parse_tree(add_prop(base, V5OTG, "regulator-always-on", b""))))
     variants.append(("加 wireless-wlan:keep_wifi_power_on",
