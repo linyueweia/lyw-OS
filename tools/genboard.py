@@ -189,9 +189,29 @@ def render_workflow(bid, cfg):
     这里刻意不从 board.toml 推任何「跑什么」：跑什么由 build.yml 与板级判据决定，
     本文件只回答「谁来点它」。多推一个字段，就多一处和权威版走散的机会。
     """
+    # 单板工作流的 gate 把板写死、没有 outputs.boards；publish 若沿用 build.yml
+    # 的按板 matrix（fromJSON(needs.gate.outputs.boards)），作业展开时求值失败，
+    # 表现为「构建成功、publish 没出现、run 结论 failure」。默认保持原样，只有
+    # board.toml 显式写 [workflow] publish_matrix = false 的板才去掉该 matrix。
+    if cfg.get("workflow", {}).get("publish_matrix", True):
+        pub_strategy = (
+            "strategy:\n"
+            "      fail-fast: false\n"
+            "      matrix:\n"
+            "        board: ${{ fromJSON(needs.gate.outputs.boards) }}"
+        )
+    else:
+        pub_strategy = (
+            "\n".join([
+                "# 单板工作流板是写死的，不需要 matrix（gate 也没有 outputs.boards）；",
+                "# 写成 fromJSON(needs.gate.outputs.boards) 会在作业展开时求值失败，",
+                "# 表现为「整机构建成功、publish 作业根本没出现、run 结论 failure」。",
+            ])
+        )
     vals = {
         "@WF_BOARD@": bid,
         "@WF_BOARD_NAME@": cfg["board"]["name"],
+        "@WF_PUBLISH_STRATEGY@": pub_strategy,
     }
     out = open(TMPL_WORKFLOW, encoding="utf-8").read()
     for k, v in vals.items():

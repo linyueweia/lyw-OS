@@ -425,9 +425,10 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
-    # 单板工作流板是写死的，不需要 matrix（gate 也没有 outputs.boards）；
-    # 写成 fromJSON(needs.gate.outputs.boards) 会在作业展开时求值失败，
-    # 表现为「整机构建成功、publish 作业根本没出现、run 结论 failure」。
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJSON(needs.gate.outputs.boards) }}
     # 同一块板的两次发布串行：并发给同一个 tag 传附件会互相覆盖（--clobber 也救不了并发）
     concurrency:
       group: publish-hinlink-h88k
