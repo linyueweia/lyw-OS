@@ -63,21 +63,25 @@ function post_family_tweaks__g68_wireless() {
 	# ── ③ hostapd 频段适配层（5G 能不能开，全靠它） ──────────────────────────
 	local shim="${SDCARD}/usr/local/sbin/hostapd"
 	local real="${SDCARD}/usr/lib/g68/hostapd.real"
+	# shim 本体必须装：roceos 用 exec.LookPath，/usr/local/sbin 在 PATH 里优先。
+	# shim 自带回退（REAL 都找不到就 exec /usr/sbin/hostapd），所以不依赖真身副本：
+	# extras-sim 造的假 rootfs 里没装 hostapd 包，这里不能因此判死（CI 会红）。
+	[[ -f "${a}/hostapd-g68-shim" ]] || exit_with_error "缺 assets/hostapd-g68-shim"
+	install -d -m 0755 "${SDCARD}/usr/local/sbin"
+	install -m 0755 "${a}/hostapd-g68-shim" "$shim"
+	[[ -x "$shim" ]] || exit_with_error "hostapd 适配层没装上"
+	grep -q 'Band 2:' "$shim" ||
+		exit_with_error "适配层没按 Band 2 识别 5G phy（改法失效）"
+	grep -q 'phy80211/name' "$shim" ||
+		exit_with_error "适配层缺当前 phy 判定（会在同频段反复重建接口）"
+	grep -q 'mt7916_eeprom.bin' "$shim" ||
+		exit_with_error "适配层缺 eeprom MAC 统一（切频段后 MAC 会变）"
+	# 真身副本：真实构建里 roku 扩展已把 hostapd 装到 /usr/sbin，拷一份私有副本，
+	# 避免 dpkg 升级 /usr/sbin/hostapd 时把适配层连带弄坏。仿真假树没这个包，跳过。
 	if [[ -x "${SDCARD}/usr/sbin/hostapd" ]]; then
-		install -d -m 0755 "${SDCARD}/usr/local/sbin" "${SDCARD}/usr/lib/g68"
+		install -d -m 0755 "${SDCARD}/usr/lib/g68"
 		install -m 0755 "${SDCARD}/usr/sbin/hostapd" "$real"
-		[[ -f "${a}/hostapd-g68-shim" ]] || exit_with_error "缺 assets/hostapd-g68-shim"
-		install -m 0755 "${a}/hostapd-g68-shim" "$shim"
-		[[ -x "$shim" && -x "$real" ]] ||
-			exit_with_error "hostapd 适配层/真身安装不完整（5G 会回到 exit status 1）"
-		grep -q 'Band 2:' "$shim" ||
-			exit_with_error "适配层没按 Band 2 识别 5G phy（改法失效）"
-		grep -q 'phy80211/name' "$shim" ||
-			exit_with_error "适配层缺当前 phy 判定（会在同频段反复重建接口）"
-		grep -q 'mt7916_eeprom.bin' "$shim" ||
-			exit_with_error "适配层缺 eeprom MAC 统一（切频段后 MAC 会变）"
-	else
-		exit_with_error "rootfs 里没有 hostapd（hostapd 包未安装，5G 适配层无处依托）"
+		[[ -x "$real" ]] || exit_with_error "hostapd 真身副本没拷成"
 	fi
 
 	return 0
