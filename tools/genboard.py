@@ -204,8 +204,8 @@ def render_workflow(bid, cfg):
         pub_strategy = (
             "\n".join([
                 "# 单板工作流板是写死的，不需要 matrix（gate 也没有 outputs.boards）；",
-                "# 写成 fromJSON(needs.gate.outputs.boards) 会在作业展开时求值失败，",
-                "# 表现为「整机构建成功、publish 作业根本没出现、run 结论 failure」。",
+                "    # 写成 fromJSON(needs.gate.outputs.boards) 会在作业展开时求值失败，",
+                "    # 表现为「整机构建成功、publish 作业根本没出现、run 结论 failure」。",
             ])
         )
     vals = {
