@@ -1,0 +1,19 @@
+# G68 Plus: MT7916 (PCIe) 第二 wiphy 固定为 wlan1
+#
+# 为什么需要这一条（消除 udev rename 告警）：
+#   MT7916 是 DBDC 双 phy，两个 netdev 挂在同一张 PCIe 卡（0000:01:00.0）上。
+#   70-g68-wlan0.link 把主接口钉成 wlan0；第二个 phy 的内核原名是 wlan1，
+#   落到 systemd 的 99-default.link（NamePolicy=... path），按同一 PCI 路径
+#   算出的可预测名也是 wlp1s0 —— 与第一个撞名。
+#   切频段时 hostapd 适配层 iw dev del + iw phy interface add 动态重建接口，
+#   内核临时分配 wlan1，systemd 又想改成 wlp1s0，而该名已被占用：
+#     wlan1: Failed to rename network interface N from 'wlan1' to 'wlp1s0': File exists
+#   把 wlan1 也用内核名钉死，systemd 不再参与改名，告警消失。
+#
+# 只匹配内核原名 wlan1：主接口 wlan0 仍由 70-g68-wlan0.link 管，互不干扰。
+# 实机验证：加此规则后新建接口稳定保持 wlan1、无任何 rename 报错，wlan0 不受影响。
+[Match]
+OriginalName=wlan1
+
+[Link]
+Name=wlan1

@@ -12,13 +12,16 @@
 #   efuse 读不到就保留默认（日志 "eeprom load fail, use default bin"）。
 #   上游通用那份 offset 0x04 的 MAC 是全 0 → "Invalid MAC address, using random address"，
 #   每次开机 MAC 都变，roceos 按 MAC 记的绑定全部失效、5G 也无法做校准。
-#   本板这一份来自原厂 iStoreOS rootfs（lib/firmware/mediatek/mt7916_eeprom.bin），
-#   offset 0x04 = 00:0c:43:26:60:00，是这台机器真正的出厂 MAC 与校准。
+#   本板这一份从原厂固件 NSY-G68.img @0x1fe0000 抠出（4KB 对齐、magic 16790000），
+#   offset 0x04 = 00:0c:43:26:60:98，是这台机器真正的出厂 MAC；0x362/0x495-0x4be
+#   还带原厂 TX 功率校准（曾误用第三方适配系统的 eeprom，这些字节全 0、MAC 末位 00）。
 #
-# 三、为什么接口必须叫 wlan0
+# 三、为什么接口必须叫 wlan0 / 第二接口叫 wlan1
 #   mt7915e 内核原名就是 wlan0，但 systemd 的可预测命名会把它改成 wlp1s0；
 #   roceos 二进制里硬编码 /sys/class/net/wlan0，名字一变就"未检测到"。
-#   用 .link 钉死（只匹配 OriginalName=wlan0，第二 wiphy 的 wlan1 不受影响）。
+#   用 .link 钉死：70-g68-wlan0.link 管主接口（OriginalName=wlan0），
+#   70-g68-wlan1.link 管第二 wiphy（OriginalName=wlan1）——两个 phy 共用同一
+#   PCI BDF，systemd 按 path 都会算成 wlp1s0 而撞名，第二条消除该 rename 告警。
 #
 # 四、为什么还要 hostapd 适配层
 #   驱动对 MT7916 硬编码 DBDC（init.c: 非 mt7915 直接 ret=true），芯片被拆成
@@ -44,10 +47,16 @@ function post_family_tweaks__g68_wireless() {
 		install -m 0644 "${a}/${f}" "${fw}/${f}"
 	done
 
-	# 通用 eeprom 的 MAC 全 0，会让驱动随机生成地址 —— 必须在构建期就证伪。
+	# eeprom 必须是这台机器的原厂件（NSY-G68.img @0x1fe0000），不是第三方适配件。
+	# 通用件/第三方件 MAC 末位 00 且 0x362/0x495+ 的 TX 校准全 0；原厂件 MAC 末位 98。
+	# 双重断言：MAC 必须等于原厂值 + 整块 SHA256 必须等于原厂件 —— 任一不符就构建失败。
 	mac=$(od -An -tx1 -j 4 -N 6 "${fw}/mt7916_eeprom.bin" 2>/dev/null | tr -d ' \n')
-	[[ -n "$mac" && "$mac" != "000000000000" ]] ||
-		exit_with_error "mt7916_eeprom.bin 的 MAC 全 0（放成上游通用件了，会导致 MAC 随机）"
+	[[ "$mac" == "000c43266098" ]] ||
+		exit_with_error "mt7916_eeprom.bin 的 MAC=$mac 非原厂 000c43266098（第三方件会丢 TX 校准）"
+	# 用子串匹配而非精确比较：extras-sim 假环境的 sha256sum 输出可能带前导转义符。
+	local want_sha="807ae2ad80dc17cf17eaecb417bbd9cc0432c9a4db2244f1c9b0a75741527157"
+	sha256sum "${fw}/mt7916_eeprom.bin" 2>/dev/null | grep -q "$want_sha" ||
+		exit_with_error "mt7916_eeprom.bin 非原厂件（混入了通用/第三方校准）"
 	(( $(stat -c%s "${fw}/mt7916_wm.bin") > 1000000 )) ||
 		exit_with_error "mt7916_wm.bin 体积异常（截断的固件会让 probe 失败）"
 
@@ -59,6 +68,16 @@ function post_family_tweaks__g68_wireless() {
 		"${SDCARD}/etc/systemd/network/70-g68-wlan0.link"
 	grep -q 'OriginalName=wlan0' "${SDCARD}/etc/systemd/network/70-g68-wlan0.link" ||
 		exit_with_error ".link 未按 OriginalName=wlan0 匹配（会把第二个 wiphy 也抢走）"
+	# 第二 wiphy 同样钉名：两 phy 共用 PCI BDF，systemd 按 path 都会算成 wlp1s0 撞名，
+	# 切频段动态重建接口时触发 "Failed to rename ... to wlp1s0: File exists"。
+	[[ -f "${a}/70-g68-wlan1.link" ]] ||
+		exit_with_error "缺 assets/70-g68-wlan1.link"
+	install -m 0644 "${a}/70-g68-wlan1.link" \
+		"${SDCARD}/etc/systemd/network/70-g68-wlan1.link"
+	grep -q 'OriginalName=wlan1' "${SDCARD}/etc/systemd/network/70-g68-wlan1.link" ||
+		exit_with_error "wlan1 .link 未按 OriginalName=wlan1 匹配"
+	grep -q 'Name=wlan1' "${SDCARD}/etc/systemd/network/70-g68-wlan1.link" ||
+		exit_with_error "wlan1 .link 缺 Name=wlan1（rename 告警会回来）"
 
 	# ── ③ hostapd 频段适配层（5G 能不能开，全靠它） ──────────────────────────
 	local shim="${SDCARD}/usr/local/sbin/hostapd"

@@ -59,7 +59,7 @@ bus = "pcie"
 driver = "mt7915e"
 iface = "wlan0"
 verified = true               # 实机：2.4G(ch6)/5G(ch157) 均可 AP-ENABLED，wlan0 桥进 br-lan1
-note = "原厂 dtb 根 compatible 含 rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor；MT7916 走 PCIe（AX3000），供电随 slot，设备树里无 WL_REG_ON/keep_wifi_power_on。GPIO3 PD5 是 sdio-pwrseq 复位脚（ap6398s 模板位），与本板 WiFi 无关。实机事实：驱动对 MT7916 硬编码 DBDC → 2.4G/5G 各一个 wiphy，故由 extras 的 hostapd 适配层按 hw_mode 迁移 wlan0 选 phy；固件为 mt7916_* 四个 + 原厂 eeprom（MAC 00:0c:43:26:60:00）"
+note = "原厂 dtb 根 compatible 含 rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor；MT7916 走 PCIe（AX3000），供电随 slot，设备树里无 WL_REG_ON/keep_wifi_power_on。GPIO3 PD5 是 sdio-pwrseq 复位脚（ap6398s 模板位），与本板 WiFi 无关。实机事实：驱动对 MT7916 硬编码 DBDC → 2.4G/5G 各一个 wiphy，故由 extras 的 hostapd 适配层按 hw_mode 迁移 wlan0 选 phy；固件为 mt7916_* 四个 + 原厂 eeprom（NSY-G68.img @0x1fe0000 抠出，MAC 00:0c:43:26:60:98，含原厂 TX 校准）"
 
 [roceos]
 extension = "g68-plus-roceos"
@@ -79,7 +79,7 @@ hooks = ["extras/hostapd-band-shim.sh"]
 # 钩子要装进镜像的静态文件（stage.py 按 [extras].assets 铺到 userpatches/assets/<id>/）。
 # 必须声明：钩子内联进 csc 后，构建树里没有 boards/<id>/ 这一层，
 # 钩子若还写 ${SRC}/boards/... 就会拖到 customize-image 阶段才 exit_with_error。
-assets = ["assets/hostapd-g68-shim", "assets/70-g68-wlan0.link",
+assets = ["assets/hostapd-g68-shim", "assets/70-g68-wlan0.link", "assets/70-g68-wlan1.link",
           "assets/mt7916_rom_patch.bin", "assets/mt7916_wm.bin", "assets/mt7916_wa.bin",
           "assets/mt7916_eeprom.bin", "assets/mt7916_eeprom_backup.bin"]
 
