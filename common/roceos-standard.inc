@@ -236,12 +236,17 @@ function roceos__wireless_fixup() {
 		;;
 	# MT7916：PCIe，固件由 mt76/mediatek 提供；缺了 WiFi 起不来，但板子照常能起。
 	mt7916)
+		# 驱动里写死的是 mt7916_* 四个名字（`strings mt7915e.ko` 可证：
+		# mediatek/mt7916_{rom_patch,wm,wa,eeprom}.bin）。这里早先查的是
+		# mt7915_* —— 与 MT7916 无关，等于永远查不到、warn 也永远不响。
+		# 「缺任何一个就整机构建失败」由板级 extras 钩子承担（它能控制自己的
+		# 安装顺序）；本处只做可见性提示，不与钩子顺序耦合。
 		local mt_cnt=0 mtf
-		for mtf in mt7915_wa.bin mt7915_wm.bin mt7915_rom_patch.bin; do
+		for mtf in mt7916_rom_patch.bin mt7916_wm.bin mt7916_wa.bin mt7916_eeprom.bin; do
 			[[ -e "${SDCARD}/lib/firmware/mediatek/$mtf" ]] && mt_cnt=$((mt_cnt + 1))
 		done
-		if (( mt_cnt == 0 )); then
-			display_alert "MT7916 固件不在 rootfs（WiFi 需构建后补 mediatek 固件）" "$EXTENSION" "warn"
+		if (( mt_cnt != 4 )); then
+			display_alert "MT7916 固件不全（${mt_cnt}/4）—— 驱动 probe 会 -2，wlan0 不出现" "$EXTENSION" "warn"
 		fi
 		;;
 	none) ;;

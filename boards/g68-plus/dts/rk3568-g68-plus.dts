@@ -30,17 +30,22 @@
 #include "rk3568.dtsi"
 
 / {
-	/* G68plus 网口：gmac0(RGMII)→RTL8367S DSA 五口交换(lan1-4/wan)；
-	 * gmac1(RGMII)→板载真 PHY，独立口。vendor 6.1 事实：gmac0=fe2a0000、gmac1=fe010000。
-	 * eth_order 必须与 alias ethernet0=&gmac0 自洽：fe2a0000 在前即 eth0。 */
+	/* G68plus 网口：**面板只有 5 个物理口**，全部挂在 RTL8367S 交换芯片上，
+	 * 由 DSA 从口暴露：lan1 / lan2 / lan3 / lan4 / wan。
+	 *   gmac0(fe2a0000) RGMII fixed-link → switch port@7（CPU/conduit），内核里叫 eth0，
+	 *     **不是面板口**：它只承载 DSA tag，物理口转发的帧由从口收，eth0 自己收不到。
+	 *   gmac1(fe010000) 原厂虽标 PHY，但实机 phy_id=0x0000ffff（无 PHY），
+	 *     DMA 复位必失败并多出一个永远 down 的 eth1 —— 已被下游 &gmac1 disabled 关掉。
+	 * eth_order 只留 gmac0：多写的 fe010000 会让 istorenext 去找一个不存在的口。 */
 	/* 原厂 SPI 真值：保留 EVB1 硬件溯源串 + 本板身份串 */
 	model = "NSY-G68 AX3000 Router";
 	compatible = "nsy,g68-plus", "rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor", "rockchip,rk3568";
-	eth_order = "fe2a0000.ethernet,fe010000.ethernet";
+	eth_order = "fe2a0000.ethernet";
 
 	aliases {
 		ethernet0 = &gmac0;
-		ethernet1 = &gmac1;
+		/* 不写 ethernet1=&gmac1：gmac1 已 disabled，留着只会让 eth_order /
+		 * istorenext 的枚举多算一个口。 */
 		mmc0 = &sdhci;
 	};
 
@@ -739,31 +744,27 @@
 	};
 };
 
-/* 原厂真值：gmac1 = RGMII + 真PHY(phy-handle→mdio/phy@0)，无fixed-link、无xpcs */
+/* gmac1(fe010000)：**本板无 PHY，必须 disabled**（2026-12-14 实机实锤，非推测）
+ *
+ *   原厂件把它写成 "RGMII + 真PHY(mdio1/phy@0)"，照抄会得到一条永远起不来的网口：
+ *     /sys/class/mdio_bus/stmmac-1/stmmac-1:00/phy_id = 0x0000ffff   ← 地址 0 无人应答
+ *     rk_gmac-dwmac fe010000.ethernet: Failed to reset the dma
+ *     rk_gmac-dwmac fe010000.ethernet eth1: stmmac_hw_setup: DMA engine initialization failed
+ *     rk_gmac-dwmac fe010000.ethernet eth1: __stmmac_open: Hw setup failed   （一次开机 37 行）
+ *   机理：RGMII 的 RXC 由对端 PHY 提供，PHY 不存在 ⇒ 没有时钟 ⇒ DMA 软复位永远等不到完成。
+ *
+ *   本板 5 个物理网口全部挂在 RTL8367S 上（port@0..4 = lan1-4/wan，port@7 = CPU→gmac0），
+ *   gmac1 没有对应网口。保留 okay 的代价是：eth1 永远 DOWN、DMA 报错刷屏，
+ *   而 roceos 还会把这条死口塞进 br-lan1（见实机 br-lan1 成员表），平白多一个 disabled 成员。
+ *   若将来真有第二颗 PHY 的 SKU，改回 okay 并同时补 mdio1/phy@N 的真实地址。 */
 &gmac1 {
-	assigned-clocks = <&cru SCLK_GMAC1_RX_TX>, <&cru SCLK_GMAC1>;
-	assigned-clock-parents = <&cru SCLK_GMAC1_RGMII_SPEED>;
-	assigned-clock-rates = <0 125000000>;
-	status = "okay";
-	phy-mode = "rgmii";
-	clock_in_out = "output";
-	snps,reset-gpio = <&gpio1 RK_PB1 GPIO_ACTIVE_LOW>;
-	snps,reset-active-low;
-	snps,reset-delays-us = <0 20000 100000>;
-	tx_delay = <0x4f>;
-	rx_delay = <0x26>;
-	pinctrl-names = "default";
-	pinctrl-0 = <&gmac1m1_miim &gmac1m1_tx_bus2 &gmac1m1_rx_bus2
-		     &gmac1m1_rgmii_clk &gmac1m1_rgmii_bus>;
-	phy-handle = <&rgmii_phy1>;
+	status = "disabled";
 };
 
-/* 原厂真值：gmac1 的 mdio 下挂一个标准 c22 PHY */
+/* mdio1 上的 phy@0 是原厂件留下的幽灵节点（实测 phy_id=0xffff，无驱动绑定）。
+ * gmac1 已 disabled，这里同步关掉，避免注册一条挂着 Generic PHY 的空 MDIO 总线。 */
 &mdio1 {
-	rgmii_phy1: phy@0 {
-		compatible = "ethernet-phy-ieee802.3-c22";
-		reg = <0>;
-	};
+	status = "disabled";
 };
 
 /* ---------- USB（vendor 6.1：父节点 usb2phy0/1，port 子节点 u2phy0_host / u2phy0_otg 等；XHCI 走 dwc3 父节点）---------- */
@@ -904,18 +905,18 @@
 
 /* WiFi=PCIe(MT7916)，原厂 sdmmc2 保持 disabled */
 /* 原厂真值：SDIO 通道(mmc@fe000000) okay */
+/* sdmmc2(mmc@fe000000)：**本板必须 disabled**（2026-12-14 实机实锤）
+ *
+ *   原厂件写 okay + cap-sdio-irq + sdio_pwrseq(gpio3 PD5)，那是给 SDIO WiFi
+ *   （AP6398S 一类）准备的模板位。本板 WiFi 走 PCIe(MT7916)，这条 SDIO 通道上没有卡。
+ *   代价（实机开机 dmesg 反复刷，一次启动 20+ 行）：
+ *     dwmmc_rockchip fe000000.mmc: No normal pinctrl state
+ *     dwmmc_rockchip fe000000.mmc: No idle pinctrl state
+ *   原因：本 DTS 里根本没有 sdmmc2m0_bus4/cmd/clk 这三个 pinctrl 组，
+ *   pinctrl-0 解析为空 ⇒ 控制器拿不到 normal/idle 状态，只有 mmc0（eMMC）被枚举出来。
+ *   另：sdio_pwrseq 用的是 ap6398s 模板的复位脚，与本板 WiFi 无关，一并去掉。 */
 &sdmmc2 {
-	bus-width = <4>;
-	cap-sd-highspeed;
-	cap-sdio-irq;
-	disable-wp;
-	keep-power-in-suspend;
-	sd-uhs-sdr104;
-	mmc-pwrseq = <&sdio_pwrseq>;
-	non-removable;
-	pinctrl-names = "default";
-	pinctrl-0 = <&sdmmc2m0_bus4 &sdmmc2m0_cmd &sdmmc2m0_clk>;
-	status = "okay";
+	status = "disabled";
 };
 
 &sfc {

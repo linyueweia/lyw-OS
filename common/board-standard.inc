@@ -70,16 +70,36 @@ function post_family_tweaks__std_network() {
 	done
 
 	printf '%s\n' "$order_csv" > "${SDCARD}/etc/eth_order"
-	echo "DEFAULT_INTERFACE=${BOARD_DEFAULT_IFACE}" > "${SDCARD}/root/.default-network"
+	if [[ "${BOARD_ADMIN_MODE:-static}" == "delegate" ]]; then
+		# ── 委托模式（DSA 五口板首选）：网络身份整体交给 iNextOS/roceos ──
+		# 与官方镜像同形态：interfaces 只留 lo，且**不写** /root/.default-network。
+		# 三条实测反例（本板全踩过，症状都是"灯亮但后台进不去"）：
+		#   1) 地址落 eth0：eth0 是 RTL8367S 的 DSA conduit，物理口的帧由从口收，
+		#      eth0 自己一帧都收不到 → 地址在也永远超时；
+		#   2) 地址落 br-lan：桥没有任何人创建（无 bridge_ports），ifup 直接失败；
+		#   3) 写了 .default-network：iNextOS 判定"网络已配置"，不再自建 br-lan1
+		#      与 DHCP → 插线不分配地址，首访无门。
+		# 委托后 iNextOS 按 DSA 从口自建桥（lan1-4/wan + 无线）并发 DHCP，
+		# 5 个物理口自动全部纳入，不依赖我们猜桥名（br-lan / br-lan1 各家不同）。
+		cat > "${SDCARD}/etc/network/interfaces" <<- EOF
+		# Managed by iNextOS - 网卡配置由路由管理接管
+		# 请勿手动编辑此文件，使用 Web 管理界面配置网络
+		auto lo
+		iface lo inet loopback
+		EOF
+		rm -f "${SDCARD}/root/.default-network"
+	else
+		echo "DEFAULT_INTERFACE=${BOARD_DEFAULT_IFACE}" > "${SDCARD}/root/.default-network"
 
-	cat > "${SDCARD}/etc/network/interfaces" <<- EOF
+		cat > "${SDCARD}/etc/network/interfaces" <<- EOF
 		auto lo
 		iface lo inet loopback
 		auto ${BOARD_ADMIN_IFACE}
 		iface ${BOARD_ADMIN_IFACE} inet static
 		    address ${BOARD_ADMIN_IP}
 		    netmask ${BOARD_ADMIN_NETMASK}
-	EOF
+		EOF
+	fi
 
 	# 构建期回读断言：写进去的东西必须真的在里面（防 heredoc/变量为空等静默失败）
 	grep -qx "$order_csv" "${SDCARD}/etc/eth_order" ||
@@ -89,9 +109,22 @@ function post_family_tweaks__std_network() {
 	# 注意：heredoc 用 `<<-` 只剥 tab，行内还留着对齐用的空格 ——
 	# 断言必须容忍前导空白，否则会在"内容明明写对了"的情况下 exit_with_error。
 	# （这条曾被 hooks-sim.py 抓出来：断言从未在本地执行过，一直等着真构建才炸。）
-	grep -qE "^[[:space:]]*address[[:space:]]+${BOARD_ADMIN_IP}\$" \
-		"${SDCARD}/etc/network/interfaces" ||
-		exit_with_error "interfaces 未写入管理地址 ${BOARD_ADMIN_IP}"
+	if [[ "${BOARD_ADMIN_MODE:-static}" == "delegate" ]]; then
+		# 委托模式的正向断言（缺一不可）：
+		#   interfaces 不得再出现 address —— 出现就意味着又走回"构建期硬塞地址"，
+		#   iNextOS 会据此认为网络已配置，桥和 DHCP 都不会来；
+		#   .default-network 不得存在 —— 同上，它是"已配置"的第二个信号。
+		if grep -qE "^[[:space:]]*address[[:space:]]+" "${SDCARD}/etc/network/interfaces"; then
+			exit_with_error "委托模式下 /etc/network/interfaces 仍含 address（iNextOS 将不再建桥）"
+		fi
+		if [[ -e "${SDCARD}/root/.default-network" ]]; then
+			exit_with_error "委托模式下不应存在 /root/.default-network"
+		fi
+	else
+		grep -qE "^[[:space:]]*address[[:space:]]+${BOARD_ADMIN_IP}\$" \
+			"${SDCARD}/etc/network/interfaces" ||
+			exit_with_error "interfaces 未写入管理地址 ${BOARD_ADMIN_IP}"
+	fi
 	for dev in "${BOARD_ETH_ORDER[@]}"; do
 		[[ "$dev" == *".ethernet" || "$dev" =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]$ ]] ||
 			exit_with_error "口序元素既不是 <基址>.ethernet 也不是 PCI BDF：$dev"
@@ -113,6 +146,13 @@ function post_family_tweaks__std_network() {
 #      `ip addr add` 静默失败、地址永远加不上（口不在桥里时必现）。
 #      必须先 `[ -e .../master ]`。
 function post_family_tweaks__std_admin_ip_watchdog() {
+	# 委托模式下地址由 iNextOS 自己加在它建的桥上（实测 br-lan1 + DHCP）。
+	# 这里再塞一个 192.168.100.1 只会变成第二个地址，并可能和面板里设的 LAN 网段
+	# 打架（192.168.1.1 vs 192.168.100.1 同桥并存），所以直接跳过。
+	if [[ "${BOARD_ADMIN_MODE:-static}" == "delegate" ]]; then
+		display_alert "$BOARD" "管理地址守护：委托模式跳过（地址由 iNextOS 负责）" "$EXTENSION" "info"
+		return 0
+	fi
 	[[ "${BOARD_ADMIN_WATCHDOG:-yes}" == "yes" ]] || {
 		display_alert "$BOARD" "管理地址守护：本板关闭（使用既有机制）" "$EXTENSION" "info"
 		return 0

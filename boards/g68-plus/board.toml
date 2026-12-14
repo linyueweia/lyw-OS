@@ -30,15 +30,27 @@ bootfs_type = "fat"
 networking_stack = "none"
 
 [network]
+admin_mode = "delegate"          # 网络身份整体交给 iNextOS：interfaces 只留 lo，不写 .default-network
+admin_ip_watchdog = false        # 委托模式下地址由 iNextOS 负责，守护会多塞一个地址/抢网段
 admin_ip = "192.168.100.1"
 admin_netmask = "255.255.255.0"
-admin_interface = "eth0"
-default_interface = "eth0"
-# vendor 6.1 事实：gmac0=fe2a0000、gmac1=fe010000（与 DTS alias ethernet0=&gmac0 自洽）
-order = ["fe2a0000.ethernet", "fe010000.ethernet"]
-roles = ["lan", "auto"]
+# 管理地址必须落在**桥**上，绝不能落 eth0 —— 这是本板首访进不去后台的真因：
+#   eth0(fe2a0000) 是 RTL8367S 的 CPU/DSA conduit，不是面板上的网口。
+#   DSA tag 把来自物理口的帧交给从口(lan1-4/wan)，eth0 自己收不到任何 L2 帧，
+#   所以「IP 在 eth0」= 网口灯亮、ARP 不进、192.168.100.1 永远超时。
+admin_interface = "br-lan"
+default_interface = "br-lan"
+# 只有一个真实 MAC：gmac1(fe010000) 实机 phy_id=0xffff（无 PHY），DTS 已 disabled。
+# 5 个物理网口都在交换机上，由 DSA 从口暴露，不属于 eth_order。
+order = ["fe2a0000.ethernet"]
+roles = ["lan"]
 blacklist_modules = []
-note = "两 GMAC 经 RTL8367S 交换芯片扩五口；eth_order 必须写（迁移前只写了 udev 规则，istorenext 会找不到口）"
+# DSA 从口 -> 一个桥，桥拿管理地址 + 自带 DHCP，开箱即有地址（不用手动设静态 IP）。
+# 实机验证：br-lan 含 lan1-4/wan、IP 落桥、PC 侧 ARP/HTTP 均通。
+lan_bridge = "br-lan"
+lan_bridge_ports = ["lan1", "lan2", "lan3", "lan4", "wan"]
+lan_dhcp_range = "192.168.100.100,192.168.100.200"
+note = "两 GMAC 经 RTL8367S 交换芯片扩五口；gmac1 无 PHY 已 disabled ⇒ eth_order 只剩 fe2a0000；管理地址落 br-lan（DSA 桥），不落 eth0"
 
 [wireless]
 enabled = true
@@ -46,8 +58,8 @@ chip = "mt7916"
 bus = "pcie"
 driver = "mt7915e"
 iface = "wlan0"
-verified = false             # 未上板：MT7916 接哪个 PCIe slot 待 lspci 确认
-note = "原厂 dtb 根 compatible 含 rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor；MT7916 走 PCIe（AX3000），供电随 slot，设备树里无 WL_REG_ON/keep_wifi_power_on。GPIO3 PD5 是 sdio-pwrseq 复位脚（ap6398s 模板位），与本板 WiFi 无关"
+verified = true               # 实机：2.4G(ch6)/5G(ch157) 均可 AP-ENABLED，wlan0 桥进 br-lan1
+note = "原厂 dtb 根 compatible 含 rockchip,rk3568-evb1-ddr4-v10-linux-mt7916-spi-nor；MT7916 走 PCIe（AX3000），供电随 slot，设备树里无 WL_REG_ON/keep_wifi_power_on。GPIO3 PD5 是 sdio-pwrseq 复位脚（ap6398s 模板位），与本板 WiFi 无关。实机事实：驱动对 MT7916 硬编码 DBDC → 2.4G/5G 各一个 wiphy，故由 extras 的 hostapd 适配层按 hw_mode 迁移 wlan0 选 phy；固件为 mt7916_* 四个 + 原厂 eeprom（MAC 00:0c:43:26:60:00）"
 
 [roceos]
 extension = "g68-plus-roceos"
@@ -61,6 +73,15 @@ note = """
 ```本板尚未上过实机``：本扩展的断言与其它五板同源，但 DTS/扩展全绿不等于
 这台机器能起 —— 见 LEGACY-README 里 6 项待确认。
 """
+
+[extras]
+hooks = ["extras/hostapd-band-shim.sh"]
+# 钩子要装进镜像的静态文件（stage.py 按 [extras].assets 铺到 userpatches/assets/<id>/）。
+# 必须声明：钩子内联进 csc 后，构建树里没有 boards/<id>/ 这一层，
+# 钩子若还写 ${SRC}/boards/... 就会拖到 customize-image 阶段才 exit_with_error。
+assets = ["assets/hostapd-g68-shim", "assets/70-g68-wlan0.link",
+          "assets/mt7916_rom_patch.bin", "assets/mt7916_wm.bin", "assets/mt7916_wa.bin",
+          "assets/mt7916_eeprom.bin", "assets/mt7916_eeprom_backup.bin"]
 
 [truth]
 kind = "factory-dtb"           # 整机固件提取件（SPI NOR @0x300800 的 dtb → dtc 反编译）

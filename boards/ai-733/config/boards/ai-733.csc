@@ -46,10 +46,20 @@ BOARD_ADMIN_NETMASK="255.255.255.0"
 BOARD_ADMIN_IFACE="eth0"
 BOARD_DEFAULT_IFACE="eth0"
 BOARD_BLACKLIST_MODULES=("r8168")
+# ── DSA 板专用：物理口在交换芯片上，管理地址必须落桥 ─────────────────────────
+# 空值（默认）= 传统单口板，行为不变。
+# 非空 = 由 common/board-standard.inc ②c 建桥并 enslave 这些从口，
+#   管理地址与该桥同源；eth0 是 DSA conduit，绝不能挂 IP（收不到物理口的帧）。
+BOARD_LAN_BRIDGE=""
+BOARD_LAN_BRIDGE_PORTS=()
+BOARD_LAN_DHCP_RANGE=""
 BOARD_DTB_PKG="linux-dtb-vendor-rk35xx"
 # 管理地址守护（common/board-standard.inc ②b）：默认开。
 # roceos 会重写 /etc/network/interfaces 抹掉管理地址，interfaces 只能管开机那一刻。
 BOARD_ADMIN_WATCHDOG="yes"
+# 管理地址落盘方式：static=构建期写进 interfaces（默认）；delegate=只留 lo，交给 iNextOS。
+# DSA 多口板必须 delegate —— 桥名/桥成员只有 iNextOS 自己知道，猜 br-lan 会 ifup 失败。
+BOARD_ADMIN_MODE="static"
 
 # ── 无线：登记事实，不参与 eth_order ─────────────────────────────────────────
 # wlan0 由驱动（brcmfmac / aic8800 / mt7915e）自建，udev 不改名、interfaces 不配。

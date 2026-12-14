@@ -1,0 +1,74 @@
+#!/bin/bash
+# /usr/sbin/hostapd —— G68 Plus 的 MT7916 频段适配层
+#
+# 背景（实机 + 源码双证据）：
+#   MT7916 在 vendor 6.1 的 mt7915 驱动里是**双 radio**：
+#     mt7915_band_config() 对 mt7916 直接 `ret = true`（DBDC），
+#     于是 band0 的 wiphy 只有 2.4G，band1 的 wiphy 只有 5G，两个独立 netdev。
+#   而 iNextOS/roceos 只用**一个**接口名（硬编码查 /sys/class/net/wlan0）起 AP，
+#   所以后台切 5G 时，hostapd 仍然把 ch157 施加在 2.4G 那个 phy 上 →
+#   `wlan0: interface state DISABLED->DISABLED / AP-DISABLED`，PUT 返回 500。
+#
+# 本层做一件事：hostapd 启动前，读它自己的 conf（hw_mode=a/g），
+#   把 interface= 指定的网卡**迁到与频段匹配的那个 phy**，然后 exec 真身。
+#   对 roceos 完全透明：它仍以为自己在用 wlan0。
+#
+# 不做的事：不改配置、不起服务、不动桥（bridge= 由 hostapd 自己加）。
+set -u
+# 真身位置：构建期由 g68-plus 的 extras 钩子把原 hostapd 拷到 /usr/lib/g68/，
+# 这样 /usr/sbin/hostapd 被 dpkg 覆盖/升级也不会把适配层连带弄坏。
+# 回退到 /usr/sbin/hostapd.real：兼容手动部署过的那一代。
+REAL=/usr/lib/g68/hostapd.real
+[ -x "$REAL" ] || REAL=/usr/sbin/hostapd.real
+[ -x "$REAL" ] || exec /usr/sbin/hostapd "$@"
+
+# hostapd 的调用形态：hostapd [options] <conf>，conf 恒为最后一个参数。
+conf="${!#:-}"
+if [ ! -f "$conf" ]; then
+	exec "$REAL" "$@"
+fi
+
+iface=$(sed -n 's/^[[:space:]]*interface=\([^[:space:]]*\).*/\1/p' "$conf" | head -1)
+mode=$(sed -n 's/^[[:space:]]*hw_mode=\([^[:space:]]*\).*/\1/p' "$conf" | head -1)
+[ -n "$iface" ] && [ -n "$mode" ] || exec "$REAL" "$@"
+
+case "$mode" in
+a) want5=1 ;;          # 802.11a / ac / ax on 5GHz
+*) want5=0 ;;
+esac
+
+phy5=""
+phy24=""
+for p in /sys/class/ieee80211/phy*; do
+	[ -e "$p" ] || continue
+	n=${p##*/}
+	if iw phy "$n" info 2>/dev/null | grep -q '^[[:space:]]*Band 2:'; then
+		[ -n "$phy5" ] || phy5=$n
+	else
+		[ -n "$phy24" ] || phy24=$n
+	fi
+done
+
+if [ "$want5" = 1 ]; then target=$phy5; else target=$phy24; fi
+cur=$(cat "/sys/class/net/$iface/phy80211/name" 2>/dev/null || true)
+
+if [ -n "$target" ] && [ "$cur" != "$target" ]; then
+	# MAC 必须跨频段保持一致：两个 phy 各有自己的 efuse MAC（band0=00:0c:43:xx、
+	# band1=82:0c:43:xx，82 是本地管理位置位），不统一的话后台每切一次频段
+	# MAC 就变一次，roceos 按 MAC 记的绑定/白名单全部失效。
+	# 取 eeprom 里的出厂 MAC（offset 0x04，六个字节），与 2.4G 口天然一致。
+	base_mac=$(od -An -tx1 -j 4 -N 6 /lib/firmware/mediatek/mt7916_eeprom.bin 2>/dev/null |
+		awk 'NF==6 {printf "%s:%s:%s:%s:%s:%s", $1, $2, $3, $4, $5, $6}')
+
+	# 顺序不能变：先 down，再离开桥，再删；否则 iw dev del 会因
+	# "Failed to remove interface from bridge" 失败（hostapd 报的正是这句）。
+	ip link set "$iface" down 2>/dev/null
+	ip link set "$iface" nomaster 2>/dev/null
+	iw dev "$iface" del 2>/dev/null
+	iw phy "$target" interface add "$iface" type managed 2>/dev/null
+	[ -n "${base_mac:-}" ] && ip link set dev "$iface" address "$base_mac" 2>/dev/null
+	ip link set "$iface" up 2>/dev/null
+	echo "g68-hostapd-shim: $iface -> $target (hw_mode=$mode, mac=${base_mac:-phy-default})" >&2
+fi
+
+exec "$REAL" "$@"

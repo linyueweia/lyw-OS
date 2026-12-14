@@ -1,0 +1,15 @@
+# G68 Plus: MT7916 (PCIe) 主 wiphy 固定为 wlan0
+#
+# 为什么需要这一条：
+#   mt7915e 注册 netdev 时用的是内核默认名 wlan0，但 systemd 的可预测命名
+#   (99-default.link 的 NamePolicy=... path) 会把它改写成 wlp1s0。
+#   iNextOS/roceos 的无线检测是硬编码 /sys/class/net/wlan0（其二进制内可直接
+#   抓到该字符串），名字一变，后台就显示“未检测到 WiFi 网卡 / 未启用”。
+#   AI-733、DC-A588 的 [wireless].iface 同样是 wlan0，口径一致。
+#
+# 只匹配内核原名 wlan0：MT7916 的第二个 wiphy（内核名 wlan1，phy3）不受影响。
+[Match]
+OriginalName=wlan0
+
+[Link]
+Name=wlan0

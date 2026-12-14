@@ -165,6 +165,14 @@ def render(bid, cfg):
         "@ADMIN_IFACE@": net["admin_interface"],
         "@DEFAULT_IFACE@": net["default_interface"],
         "@ADMIN_WATCHDOG@": "yes" if net.get("admin_ip_watchdog", True) else "no",
+        # static（默认）= 构建期把管理地址写进 /etc/network/interfaces；
+        # delegate      = 只留 lo，网络身份全部交给 iNextOS/roceos（DSA 多口板首选，
+        #                 见 common/board-standard.inc ②：桥名不可猜、CPU 口收不到帧）。
+        "@ADMIN_MODE@": net.get("admin_mode", "static"),
+        # DSA 板：管理地址只能落桥（CPU 口收不到物理口的帧）。空值 = 传统单口板。
+        "@LAN_BRIDGE@": net.get("lan_bridge", ""),
+        "@LAN_BRIDGE_PORTS@": bash_array(net.get("lan_bridge_ports", [])),
+        "@LAN_DHCP_RANGE@": net.get("lan_dhcp_range", ""),
         "@WIRELESS_ENABLED@": "yes" if wl.get("enabled") else "no",
         "@WIRELESS_CHIP@": wl.get("chip", "none"),
         "@WIRELESS_BUS@": wl.get("bus", "none"),
@@ -223,10 +231,25 @@ def validate(bid, cfg):
             errs.append(f"network.order 元素非法（要 <基址>.ethernet 或 PCI BDF）: {dev}")
     if net.get("roles") and len(net["roles"]) != len(order):
         errs.append("network.roles 与 network.order 长度不一致")
-    if net["default_interface"] not in [f"eth{i}" for i in range(len(order))]:
-        errs.append(f"network.default_interface={net['default_interface']!r} 不在口序范围内")
-    if net["admin_interface"] not in [f"eth{i}" for i in range(len(order))]:
-        errs.append(f"network.admin_interface={net['admin_interface']!r} 不在口序范围内")
+    # 合法取值 = eth0..ethN，或（DSA 板）声明的桥名：管理地址只能落桥，
+    # 落 CPU 口(eth0) 就是"网口灯亮、后台永远超时"那类故障。
+    br_name = net.get("lan_bridge", "")
+    ok_ifaces = [f"eth{i}" for i in range(len(order))] + ([br_name] if br_name else [])
+    if net["default_interface"] not in ok_ifaces:
+        errs.append(f"network.default_interface={net['default_interface']!r} 既不在口序范围内也不是桥名 {br_name!r}")
+    if net["admin_interface"] not in ok_ifaces:
+        errs.append(f"network.admin_interface={net['admin_interface']!r} 既不在口序范围内也不是桥名 {br_name!r}")
+    br_ports = net.get("lan_bridge_ports") or []
+    if br_name:
+        if not br_ports:
+            errs.append("network.lan_bridge 已声明但 lan_bridge_ports 为空（桥没有成员口）")
+        for p in br_ports:
+            if not re.match(r"^[a-z][a-z0-9]*$", p):
+                errs.append(f"network.lan_bridge_ports 元素非法（要内核接口名）: {p!r}")
+        if net["admin_interface"] != br_name:
+            errs.append(f"network.lan_bridge={br_name!r} 时 admin_interface 必须是桥名（不是 CPU 口）")
+    elif br_ports:
+        errs.append("network.lan_bridge_ports 已声明但 lan_bridge 为空")
     # 无线：有就要说清是什么接口；接口名不得混进 eth_order（那是有线改名的字段）
     wl = cfg.get("wireless", {})
     if wl.get("enabled"):
