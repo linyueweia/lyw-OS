@@ -33,6 +33,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import sys
 from types import SimpleNamespace
 
@@ -196,9 +197,39 @@ def check_checkout_depth(doc: dict) -> list[str]:
     return ["gate 作业里没有 checkout 步骤 —— 策划器根本算不出改动分片"]
 
 
+def check_gate_outputs(doc: dict) -> list[str]:
+    """引用的 needs.gate.outputs.<key> 必须真被 gate 作业声明。
+
+    2026-12 真事：单板工作流 board-*.yml 的 publish 作业照抄了 build.yml 的
+    matrix:「board: ${{ fromJSON(needs.gate.outputs.boards) }}」，但单板 gate
+    把板写死、没有 outputs.boards。build 成功后 GitHub 展开 publish 作业时
+    fromJSON('') 求值失败，整次 run 直接判 failure，且 publish 连 job 记录都
+    不出现 —— 表现就是「构建成功、发布失败」。本判据在本地/CI 静态比对
+    gate.outputs 声明与所有 needs.gate.outputs.* 引用，不等一次 90 分钟构建。
+    """
+    jobs = doc.get("jobs") or {}
+    gate = jobs.get("gate")
+    if not isinstance(gate, dict):
+        return []
+    declared = set((gate.get("outputs") or {}).keys())
+    fails: list[str] = []
+    for name, job in jobs.items():
+        if name == "gate":
+            continue
+        blob = json.dumps(job or {}, ensure_ascii=False)
+        for key in sorted(set(re.findall(r"needs\.gate\.outputs\.([A-Za-z0-9_-]+)", blob))):
+            if key not in declared:
+                fails.append(
+                    f"作业「{name}」引用了 needs.gate.outputs.{key}，但 gate 未声明该输出 "
+                    f"—— 表达式求值/矩阵展开会失败（典型表现：构建成功、publish 作业不出现、"
+                    f"整次 run 判 failure）"
+                )
+    return fails
+
+
 def lint(doc: dict) -> list[str]:
     jobs = doc.get("jobs") or {}
-    fails: list[str] = list(check_checkout_depth(doc))
+    fails: list[str] = list(check_checkout_depth(doc)) + check_gate_outputs(doc)
     events, tasks, counts = dims(doc)
 
     # workflow 级 concurrency = 整个 run 串行，且 GitHub 只保留一个 pending run：
@@ -326,7 +357,10 @@ jobs:
 
 SELFTEST_FIXED = """\
 jobs:
-  gate: {}
+  gate:
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      boards: ${{ steps.plan.outputs.boards }}
   upstream:
     needs: gate
     if: needs.gate.outputs.count != '0'
@@ -419,6 +453,24 @@ jobs:
 """)
     if not any("连带按住" in f for f in lint(single_bad)):
         fails.append("负例（单板工作流缺状态函数）没被抓到")
+
+    # 第六负例：单板工作流引用 needs.gate.outputs.boards，但 gate 没有声明该输出
+    # （单板 publish 照抄 build.yml matrix → 构建成功后展开作业失败）
+    undeclared = yaml.safe_load("""\
+on: workflow_dispatch
+jobs:
+  gate: {}
+  publish:
+    needs: gate
+    if: "!cancelled()"
+    strategy:
+      matrix:
+        board: ${{ fromJSON(needs.gate.outputs.boards) }}
+""")
+    if not any("needs.gate.outputs.boards" in f and "未声明" in f for f in lint(undeclared)):
+        fails.append("负例（引用未声明的 needs.gate.outputs.boards）没被抓到")
+    if any("未声明" in f for f in lint(fixed)):
+        fails.append("正例（未引用 gate outputs）被误判为未声明输出")
 
     # 生成版一致性：拿真仓的两份文件当夹具（真产物才验得出生成器有没有走散）
     real_build = os.path.join(ROOT, ".github", "workflows", "build.yml")

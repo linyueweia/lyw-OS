@@ -104,9 +104,3 @@ min_nodes = 900  # 6.1 dtsi 打底后实测 1021 节点（含 DSA 五口 switch�
 parity = "tools/boards/g68-plus-parity-check.py"   # 115 条，绑真值板级事实 + 6.1 DSA 五口
 console_rootfs = true
 image_gate = true
-
-[workflow]
-# 本板单板工作流的 publish 作业不使用按板 matrix（单板 gate 没有 outputs.boards，
-# 沿用 build.yml 的 fromJSON(needs.gate.outputs.boards) 会让作业展开失败）。
-# 其余板保持原样不动。
-publish_matrix = false
