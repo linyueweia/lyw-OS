@@ -296,21 +296,22 @@
 	};
 };
 
-&hdmi0 {
-	/* fnOS 真值树 DTB hdmi@fde80000 status = disabled；私有显示链路不做。 */
-	status = "disabled";
-};
-
+/* HDMI 显示输出：本板物理 HDMI OUT 走 HDMI1（fdea0000）。
+ * hdmi0/1 与显示路由由 rk3588-media-drm.dtsi 打开，HDMI TX PHY 与 VOP 由
+ * rk3588-hdmi-display.dtsi 打开；这里只保留板级事实：
+ *   - HDMI1 enable-gpios = gpio3 RK_PC7 高有效（真值树 fdea0000 同款）；
+ *   - 关掉 &hdptxphy0/1（6.1 vendor 树里是 DP PHY phy@fed60000/70000），
+ *     否则与 HDMI TX PHY hdmiphy@fed60000/70000 抢同一寄存器窗 → EBUSY。 */
 &hdmi1 {
-	status = "disabled";
+	enable-gpios = <&gpio3 RK_PC7 GPIO_ACTIVE_HIGH>;
 };
 
 &hdptxphy0 {
-	status = "okay";
+	status = "disabled";
 };
 
 &hdptxphy1 {
-	status = "okay";
+	status = "disabled";
 };
 
 /*
@@ -767,3 +768,5 @@
 
 /* 公共框架：硬编解码 + 显示路由（见 common/dts/rk3588-media-drm.dtsi） */
 #include "rk3588-media-drm.dtsi"
+/* 本板需要 HDMI 输出画面：打开 HDMI TX PHY 与 VOP（见 common/dts/rk3588-hdmi-display.dtsi） */
+#include "rk3588-hdmi-display.dtsi"

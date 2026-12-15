@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * common/dts/rk3588-hdmi-display.dtsi —— RK3588 可选 HDMI 显示输出层（按板 include）
+ *
+ * 定位：media-drm.dtsi 只把显示路由/媒体节点打开，目的是给 MPP 一个 DMA 分配器
+ * （/dev/dri/card0）；本文件在它之上把 HDMI TX PHY 与 VOP 一并拉起来，让 HDMI
+ * 口真正能出画面。没有显示需求的板不要 include，避免无谓占用 PHY 寄存器窗。
+ *
+ * 互斥约束（必须遵守，否则实机 EBUSY / display-subsystem 永不绑定）：
+ *   本文件使能的 hdptxphy_hdmi0/1（hdmiphy@fed60000/70000）与 DP PHY
+ *   hdptxphy0/1（phy@fed60000/70000）共用同一寄存器窗，二者互斥。
+ *   include 本文件的板级 DTS 必须把 &hdptxphy0 / &hdptxphy1 置为 disabled。
+ *   实机教训：AI-733 旧板级把 hdptxphy0/1 写 okay（6.18 真值树里那是 HDMI PHY），
+ *   照搬到 6.1 vendor 树后 hdmiphy 抢寄存器失败，display-subsystem 一直 deferred、
+ *   /sys/class/drm 里只有 NPU 的 card0，插 HDMI 线无信号。
+ *
+ * 所需前置：板级 DTS 已 #include "rk3588-media-drm.dtsi"（提供 hdmi0/1 与路由）。
+ */
+&hdptxphy_hdmi0 { status = "okay"; };
+&hdptxphy_hdmi1 { status = "okay"; };
+&vop { status = "okay"; };
+&vop_mmu { status = "okay"; };

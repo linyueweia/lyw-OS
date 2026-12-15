@@ -65,6 +65,7 @@ T68M 的板级 DTS 早就按官方 EVB 手写了完整的媒体块 + HDMI 路由
 |---|---|
 | `common/dts/rk3568-media-drm.dtsi` | RK3568 公共层：打开 mpp_srv / vdpu / vepu / rkvdec / rkvenc / iep / jpegd / rk_rga；打开官方 EVB 口径 HDMI 显示路由（hdmi + hdmi_in_vp0 + route-hdmi connect vp0_out_hdmi） |
 | `common/dts/rk3588-media-drm.dtsi` | RK3588 公共层：打开 mpp_srv / vdpu / iep / jpegd / rkvdec0-1 / rkvenc0-1（**不打开 vepu**，保持原厂 disabled 口径）；打开 hdmi0/1 + 对应 in_vp + route-hdmi0/1 |
+| `common/dts/rk3588-hdmi-display.dtsi` | RK3588 **可选**显示输出层（按板 include，不强制全板）：打开 `hdptxphy_hdmi0/1` 与 `vop`/`vop_mmu`，让 HDMI 口真正出画面；要求板级关掉同寄存器窗的 `hdptxphy0/1`（见第 8 节） |
 | `tools/stage.py` | 铺盘时把 `common/dts/*.dtsi` 与板级 DTS 一起铺进 `kernel/<dir>/dt/`，`#include` 闭合校验 |
 | `templates/workflow-board.yml.tmpl` | 单板 CI 的 DTS 预置步骤增加 `cp common/dts/*.dtsi kern/arch/arm64/boot/dts/rockchip/` |
 | `.github/workflows/build.yml` | 全仓 CI 的 DTS 预置步骤同上 |
@@ -79,7 +80,7 @@ T68M 的板级 DTS 早就按官方 EVB 手写了完整的媒体块 + HDMI 路由
 | `boards/g68-plus` | RK3568 | include + G68 quirk | 路由全 disabled、无 hdmi 路由；rkvenc/rkvdec supply 悬空 | 已实机验证 |
 | `boards/kickpi-k1` | RK3568 | include（幂等） | 已有完整手写块 | DTB 实质无变化（仅纳入统一标准） |
 | `boards/lyt-t68m` | RK3568 | include（幂等） | 已有完整手写块 | DTB 逐字节零变化（sha256 一致） |
-| `boards/ai-733` | RK3588 | include | 路由全 disabled、hdmi0/1 disabled、mpp_srv/vepu/jpegd/iep/rkvenc/rkvdec 全 disabled | 编译 + 门禁通过，待实机 |
+| `boards/ai-733` | RK3588 | include（+ 可选 hdmi-display） | 路由全 disabled、hdmi0/1 disabled、mpp_srv/vepu/jpegd/iep/rkvenc/rkvdec 全 disabled | 硬编 + HDMI 显示均已实机验证 |
 | `boards/dc-a588` | RK3588 | include | 路由全 disabled（hdmi0/1 与 vepu 原已按原厂口径正确） | 编译 + 门禁通过，待实机 |
 | `boards/hinlink-h88k` | RK3588 | include（幂等） | 已有完整手写块 | 编译 + 门禁通过 |
 
@@ -96,8 +97,10 @@ T68M 的板级 DTS 早就按官方 EVB 手写了完整的媒体块 + HDMI 路由
 - roceos 后台「编码能力」页点「重新探测」后显示：
   `硬件编码：h264_rkmpp hevc_rkmpp`。
 
-其余五块板：DTB 已在本地按 CI 同款 `cpp + dtc -@` 编译通过，通用判据 / 专属判据 /
-控制台门禁 / 全树审计全部通过；**尚未逐板刷机做 UI 复验**。
+AI-733 已单独实机验证（`h264_rkmpp` / `hevc_rkmpp` rc=0、`/dev/dri/card0` 由
+display-subsystem 注册）。其余四块板（kickpi-k1 / lyt-t68m / dc-a588 / hinlink-h88k）：
+DTB 已在本地按 CI 同款 `cpp + dtc -@` 编译通过，通用判据 / 专属判据 / 控制台门禁 /
+全树审计全部通过；**尚未逐板刷机做 UI 复验**。
 
 ## 5. 排障命令（现场快速核对）
 
@@ -130,3 +133,27 @@ dmesg | grep -iE 'rockchip-drm|bound fe.(40|0a)'
 - 不要把 `vepu` 加进 RK3588 公共层（与 `rkvenc` 重叠，dc-a588 判据有负例）。
 - DTS 里出现 `can NOT found any allocator` / `No crtc register` 时，先查显示路由，
   不要先怀疑 FFmpeg 或内核 ABI。
+
+## 8. 可选 HDMI 显示输出（AI-733 实机已验证）
+
+`media-drm.dtsi` 打开显示路由，只是为了 vop2 能注册 `/dev/dri/card0` 给 MPP 当 DMA
+分配器 —— 这时 HDMI 口通常仍无画面（官方 iNextOS 设备默认就是无头配置）。
+需要 HDMI 口真正出画面时，按板 include `common/dts/rk3588-hdmi-display.dtsi`：
+
+```dts
+#include "rk3588-media-drm.dtsi"
+#include "rk3588-hdmi-display.dtsi"   /* 仅在需要 HDMI 输出的板加 */
+```
+
+- **PHY 互斥（关键）**：`hdmiphy@fed60000/70000`（`hdptxphy_hdmi0/1`）与
+  `phy@fed60000/70000`（`hdptxphy0/1`，在 6.1 vendor 树里是 DP PHY）共用同一寄存器窗。
+  include 该 dtsi 的板必须把 `&hdptxphy0/1` 设 `disabled`，否则一方申请寄存器 EBUSY，
+  `display-subsystem` 永远 deferred、`/sys/class/drm` 只有 NPU 的 card0。
+  `tools/boards/generic-parity-check.py` 已有通用断言（两者同时 okay 即红）。
+- **AI-733 板级事实**：物理 HDMI OUT 走 HDMI1（`fdea0000`），`enable-gpios = <&gpio3 RK_PC7 GPIO_ACTIVE_HIGH>`；
+  6.1 树里 `&hdptxphy0/1` 置 disabled。改完编译产物与实机已验证 DTB 逐字节一致。
+- **实机现象**：dmesg 出现 `rockchip-drm … Initialized rockchip 4.0.0 … display-subsystem on minor 0`、
+  `dwhdmi-rockchip fdea0000.hdmi: use tmds mode`、`final tmdsclk = 148500000`，出现 `/dev/fb0`，
+  接显示器出登录界面；硬编同时仍为 `h264_rkmpp rc=0`。
+  该板 DDC 读 EDID 超时（`i2c read time out` → `failed to get edid`），因此退回 1080p60 兜底时序、
+  `card0-HDMI-A-1/2` 状态仍显示 disconnected —— 画面可用，但分辨率不自适应，EDID/DDC 属后续可选项。

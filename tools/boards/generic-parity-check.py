@@ -15,6 +15,8 @@
   ⑥ eth_order 里每个 <基址>.ethernet 节点必须 okay（否则该口永远不出现）
   ⑦ eth_order 里每个 PCI BDF：若 board.toml 声明了 pcie_map 就查对应节点 okay
   ⑧ DTB 节点数下限（防止 dtc 漏 -@ 把 pinctrl 组全丢掉）
+  ⑨ RK3588 HDMI TX PHY（hdmiphy@fed60000/70000）与 DP PHY（phy@fed60000/70000）
+     共用寄存器窗，二者不得同时 okay（否则一方申请寄存器 EBUSY，显示子系统绑定失败）
 
 用法：
   BOARD_ID=kickpi-k1 python3 tools/boards/generic-parity-check.py board.dtb
@@ -92,6 +94,15 @@ def verdict(nodes, cfg):
     else:
         ok("fiq-debugger 未占用 uart2")
 
+    # RK3588 HDMI TX PHY 与 DP PHY 互斥（同一寄存器窗，节点仅 RK3588 存在）
+    for _base in ("fed60000", "fed70000"):
+        _hdmi = _status(nodes, "/hdmiphy@" + _base)
+        _dp = _status(nodes, "/phy@" + _base)
+        if _hdmi == "okay" and _dp == "okay":
+            bad("@%s: hdmiphy 与 phy 同时 okay（共用寄存器窗，必有一方 EBUSY）" % _base)
+    if not any("同时 okay" in f for f in FAILS):
+        ok("HDMI TX PHY / DP PHY 无寄存器窗冲突")
+
     # 网口：<基址>.ethernet 必须 okay
     pmap = cfg.get("network", {}).get("pcie_map", {})
     for dev in cfg["network"]["order"]:
@@ -157,6 +168,9 @@ def selftest():
         ("fiq 未关", lambda t: t["/fiq-debugger"].update(status=b"okay\x00"), "fiq-debugger"),
         ("口没 okay", lambda t: t["/ethernet@fe2a0000"].update(status=b"disabled\x00"), "status=disabled"),
         ("节点数骤降", lambda t: [t.pop(k) for k in [k for k in t if k.startswith("/n")]], "节点数"),
+        ("HDMI/DP PHY 抢同寄存器窗",
+         lambda t: t.update({"/hdmiphy@fed60000": {"status": b"okay\x00"},
+                             "/phy@fed60000": {"status": b"okay\x00"}}), "同时 okay"),
     ]
     for name, mut, expect in cases:
         import copy
