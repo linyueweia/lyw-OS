@@ -145,6 +145,10 @@ post_family_tweaks__std_disable_smartmontools
                 chk(admin_iface in txt, "守护脚本没接 BOARD_ADMIN_IFACE")
                 chk("class/net/$1/master" in txt, "pick_iface 未先判 master 是否存在")
                 chk("while :" in txt, "守护脚本不是常驻循环")
+                if bridge_name:
+                    chk("ensure_iface()" in txt and "ip link add name" in txt
+                        and "master \"$ADMIN_IFACE\"" in txt,
+                        "DSA 桥板守护脚本缺 ensure_iface（首启 interfaces 被 istorenext 覆盖后建不出桥）")
                 syn = subprocess.run(["sh", "-n", s], capture_output=True, text=True)
                 chk(syn.returncode == 0, "守护脚本 sh -n 报错：%s" % syn.stderr.strip()[:200])
             chk(os.path.exists(want_link), "守护服务未启用（wants 链接缺失）")

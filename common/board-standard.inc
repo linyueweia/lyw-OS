@@ -141,13 +141,44 @@ function post_family_tweaks__std_admin_ip_watchdog() {
 	local s="${SDCARD}/usr/local/sbin/board-admin-ip.sh"
 	install -d -m 0755 "${SDCARD}/usr/local/sbin" "${SDCARD}/etc/systemd/system"
 
+	# 2026-12-15 实机（G68 首启不进后台）根因：
+	#   istorenext-init-network.service 在首启读 /root/.default-network 后，用自己的
+	#   简单模板**覆盖** /etc/network/interfaces（只剩 auto <iface> + address/netmask，
+	#   把 bridge-ports/bridge-stp/bridge-fd 全抹掉）→ ifup 建不出 br-lan →
+	#   `Cannot find device "br-lan"` → DSA 五口全 DOWN → 192.168.100.1 永不落地。
+	#   镜像门禁 ⑪ 要求该服务必须挂在 networking.service 上（不能简单 disable 了事），
+	#   所以守护脚本要能自愈：桥不在就建桥、成员口不在桥里就 ensalve、口没 up 就 up，
+	#   最后把管理地址落到桥上。非桥板保持原脚本逐字节不变。
+	local bp_decl="" bridge_fn="" bridge_call=""
+	if [[ -n "${BOARD_BRIDGE_NAME:-}" ]]; then
+		local bp_str
+		bp_str="$(IFS=' '; echo "${BOARD_BRIDGE_PORTS[*]}")"
+		bp_decl=$'\n'"BRIDGE_PORTS=\"${bp_str}\""
+		bridge_fn=$'\n'"$(cat <<'EOF'
+ensure_iface() {
+	if [ ! -e "$SYSFS/class/net/$ADMIN_IFACE" ]; then
+		ip link add name "$ADMIN_IFACE" type bridge 2>/dev/null
+	fi
+	ip link set "$ADMIN_IFACE" up 2>/dev/null
+	for p in $BRIDGE_PORTS; do
+		[ -e "$SYSFS/class/net/$p" ] || continue
+		ip link set "$p" up 2>/dev/null
+		m=$(readlink -f "$SYSFS/class/net/$p/master" 2>/dev/null)
+		[ "$(basename "$m" 2>/dev/null)" = "$ADMIN_IFACE" ] || ip link set "$p" master "$ADMIN_IFACE" 2>/dev/null
+	done
+}
+EOF
+)"
+		bridge_call="ensure_iface; "
+	fi
+
 	cat > "$s" <<- EOS
 	#!/bin/sh
 	# 由 common/board-standard.inc 生成（勿手改）：保持 ${BOARD_ADMIN_IP} 在位
 	SYSFS=\${BOARD_SYSFS:-/sys}
 	ADMIN_IP="${BOARD_ADMIN_IP}"
 	ADMIN_MASK="${BOARD_ADMIN_NETMASK}"
-	ADMIN_IFACE="${BOARD_ADMIN_IFACE}"
+	ADMIN_IFACE="${BOARD_ADMIN_IFACE}"${bp_decl}
 
 	# 管理口在桥里 → 返回桥名；否则返回自己。必须先判 -e（见 board-standard.inc 注释）。
 	pick_iface() {
@@ -156,10 +187,10 @@ function post_family_tweaks__std_admin_ip_watchdog() {
 		else
 			echo "\$1"
 		fi
-	}
+	}${bridge_fn}
 
 	while :; do
-		t=\$(pick_iface "\$ADMIN_IFACE")
+		${bridge_call}t=\$(pick_iface "\$ADMIN_IFACE")
 		if ! ip -4 addr show dev "\$t" 2>/dev/null | grep -q "\$ADMIN_IP/"; then
 			ip link set "\$t" up 2>/dev/null
 			ip addr add "\$ADMIN_IP/\$ADMIN_MASK" dev "\$t" 2>/dev/null
@@ -191,6 +222,12 @@ function post_family_tweaks__std_admin_ip_watchdog() {
 	grep -q 'class/net/\$1/master' "$s" ||
 		exit_with_error "pick_iface 没先判 master 是否存在（历史坑：readlink -f 会把口名变成 master）"
 	grep -q 'while :' "$s" || exit_with_error "守护脚本不是常驻循环"
+	if [[ -n "${BOARD_BRIDGE_NAME:-}" ]]; then
+		grep -q 'ensure_iface()' "$s" ||
+			exit_with_error "DSA 桥板守护脚本缺 ensure_iface（首启 interfaces 被 istorenext 覆盖后建不出桥）"
+		grep -q "BRIDGE_PORTS=\"${bp_str}\"" "$s" ||
+			exit_with_error "DSA 桥板守护脚本 BRIDGE_PORTS 与 board.toml 不一致"
+	fi
 	sh -n "$s" 2>/dev/null || exit_with_error "守护脚本有 shell 语法错误"
 	# 用 -e 而不是 -L：目标 unit 一定在，两者在真机上等价；-e 还能让 hooks-sim.py
 	# （Windows 上无法建真 symlink，用复制件模拟）跑同一段断言，不必为仿真开分支。
