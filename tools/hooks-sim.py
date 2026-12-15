@@ -64,6 +64,8 @@ BOARD_ADMIN_IP=%r
 BOARD_ADMIN_NETMASK=%r
 BOARD_ADMIN_IFACE=%r
 BOARD_DEFAULT_IFACE=%r
+BOARD_BRIDGE_NAME=%r
+BOARD_BRIDGE_PORTS=(%s)
 BOARD_BLACKLIST_MODULES=(%s)
 BOARD_DTB_PKG=%r
 BOARD_ADMIN_WATCHDOG=%r
@@ -94,6 +96,7 @@ post_family_tweaks__std_disable_smartmontools
        bash_arr(net.get("roles") or ["auto"] * len(net["order"])),
        admin_ip, net.get("admin_netmask", "255.255.255.0"),
        admin_iface, net["default_interface"],
+       net.get("bridge_name", ""), bash_arr(net.get("bridge_ports", [])),
        bash_arr(net.get("blacklist_modules", [])),
        build.get("dtb_pkg", "linux-dtb-rk35xx"),
        watchdog, build["partition_table"], build["bootfs_type"], INC)
@@ -120,6 +123,12 @@ post_family_tweaks__std_disable_smartmontools
         iface = open(os.path.join(sdcard, "etc/network/interfaces")).read() \
             if os.path.exists(os.path.join(sdcard, "etc/network/interfaces")) else ""
         chk("address %s" % admin_ip in iface, "interfaces 里没有管理地址")
+        bridge_name = net.get("bridge_name", "")
+        if bridge_name:
+            chk("iface %s inet static" % bridge_name in iface,
+                "DSA 桥板 interfaces 缺 iface %s inet static" % bridge_name)
+            chk("bridge-ports %s" % " ".join(net.get("bridge_ports", [])) in iface,
+                "DSA 桥板 interfaces 缺 bridge-ports 声明")
         dn = os.path.join(sdcard, "root/.default-network")
         chk(os.path.exists(dn) and net["default_interface"] in open(dn).read(),
             ".default-network 没写默认口")

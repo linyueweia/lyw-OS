@@ -72,14 +72,33 @@ function post_family_tweaks__std_network() {
 	printf '%s\n' "$order_csv" > "${SDCARD}/etc/eth_order"
 	echo "DEFAULT_INTERFACE=${BOARD_DEFAULT_IFACE}" > "${SDCARD}/root/.default-network"
 
-	cat > "${SDCARD}/etc/network/interfaces" <<- EOF
-		auto lo
-		iface lo inet loopback
-		auto ${BOARD_ADMIN_IFACE}
-		iface ${BOARD_ADMIN_IFACE} inet static
-		    address ${BOARD_ADMIN_IP}
-		    netmask ${BOARD_ADMIN_NETMASK}
-	EOF
+	if [[ -n "${BOARD_BRIDGE_NAME:-}" ]]; then
+		# DSA 交换板（坑库 02.5）：管理口是包含全部面板从口的桥，地址必须加在桥上
+		# （加在成员口会被桥吞掉）。用 ifupdown-ng 原生 bridge 语法声明，开机建桥，
+		# 不新增任何服务；未声明桥的板仍走下面的 plain static 路径，产物逐字节不变。
+		local bridge_ports_str
+		bridge_ports_str="$(IFS=' '; echo "${BOARD_BRIDGE_PORTS[*]}")"
+		cat > "${SDCARD}/etc/network/interfaces" <<- EOF
+			auto lo
+			iface lo inet loopback
+			auto ${BOARD_BRIDGE_NAME}
+			iface ${BOARD_BRIDGE_NAME} inet static
+			    address ${BOARD_ADMIN_IP}
+			    netmask ${BOARD_ADMIN_NETMASK}
+			    bridge-ports ${bridge_ports_str}
+			    bridge-stp off
+			    bridge-fd 0
+		EOF
+	else
+		cat > "${SDCARD}/etc/network/interfaces" <<- EOF
+			auto lo
+			iface lo inet loopback
+			auto ${BOARD_ADMIN_IFACE}
+			iface ${BOARD_ADMIN_IFACE} inet static
+			    address ${BOARD_ADMIN_IP}
+			    netmask ${BOARD_ADMIN_NETMASK}
+		EOF
+	fi
 
 	# 构建期回读断言：写进去的东西必须真的在里面（防 heredoc/变量为空等静默失败）
 	grep -qx "$order_csv" "${SDCARD}/etc/eth_order" ||

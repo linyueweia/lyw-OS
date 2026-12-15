@@ -47,7 +47,7 @@ BOARD_ADMIN_IFACE="@ADMIN_IFACE@"
 BOARD_DEFAULT_IFACE="@DEFAULT_IFACE@"
 BOARD_BLACKLIST_MODULES=(@BLACKLIST@)
 BOARD_DTB_PKG="@DTB_PKG@"
-# 管理地址守护（common/board-standard.inc ②b）：默认开。
+@BRIDGE_DECL@# 管理地址守护（common/board-standard.inc ②b）：默认开。
 # roceos 会重写 /etc/network/interfaces 抹掉管理地址，interfaces 只能管开机那一刻。
 BOARD_ADMIN_WATCHDOG="@ADMIN_WATCHDOG@"
 

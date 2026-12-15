@@ -164,6 +164,13 @@ def render(bid, cfg):
         "@ADMIN_MASK@": net.get("admin_netmask", "255.255.255.0"),
         "@ADMIN_IFACE@": net["admin_interface"],
         "@DEFAULT_IFACE@": net["default_interface"],
+        # DSA 交换板的可选管理桥：仅声明了 bridge_name 的板注入，其它板为空串。
+        # 模板据此决定是否生成 ifupdown-ng bridge 段 —— 未声明的板产物逐字节不变。
+        "@BRIDGE_DECL@": (
+            "# DSA 交换板管理桥：地址落在包含全部面板从口的桥上（坑库 02.5）\n"
+            "BOARD_BRIDGE_NAME=\"%s\"\nBOARD_BRIDGE_PORTS=(%s)\n" % (
+                net["bridge_name"], bash_array(net.get("bridge_ports", [])))
+        ) if net.get("bridge_name") else "",
         "@ADMIN_WATCHDOG@": "yes" if net.get("admin_ip_watchdog", True) else "no",
         "@WIRELESS_ENABLED@": "yes" if wl.get("enabled") else "no",
         "@WIRELESS_CHIP@": wl.get("chip", "none"),
@@ -223,10 +230,24 @@ def validate(bid, cfg):
             errs.append(f"network.order 元素非法（要 <基址>.ethernet 或 PCI BDF）: {dev}")
     if net.get("roles") and len(net["roles"]) != len(order):
         errs.append("network.roles 与 network.order 长度不一致")
-    if net["default_interface"] not in [f"eth{i}" for i in range(len(order))]:
-        errs.append(f"network.default_interface={net['default_interface']!r} 不在口序范围内")
-    if net["admin_interface"] not in [f"eth{i}" for i in range(len(order))]:
-        errs.append(f"network.admin_interface={net['admin_interface']!r} 不在口序范围内")
+    # 管理口/默认口合法值 = 口序里的 ethN；DSA 交换板额外允许声明的管理桥。
+    # 坑库 02.5：口在桥里就把地址加在桥上（加成员口会被桥吞掉）。bridge_name
+    # 是可选字段：未声明时行为与旧版完全一致，只有声明的板才多一个合法值。
+    legal_ifaces = [f"eth{i}" for i in range(len(order))]
+    bridge_name = net.get("bridge_name")
+    if bridge_name:
+        if not re.match(r"^br-[A-Za-z0-9_-]+$", bridge_name):
+            errs.append(f"network.bridge_name={bridge_name!r} 非法（须 br-<名字>）")
+        ports = net.get("bridge_ports", [])
+        if not ports:
+            errs.append("network.bridge_name 声明了但 bridge_ports 为空")
+        legal_ifaces.append(bridge_name)
+    elif net.get("bridge_ports"):
+        errs.append("network.bridge_ports 声明了但缺 bridge_name")
+    if net["default_interface"] not in legal_ifaces:
+        errs.append(f"network.default_interface={net['default_interface']!r} 不在口序范围或声明的桥内")
+    if net["admin_interface"] not in legal_ifaces:
+        errs.append(f"network.admin_interface={net['admin_interface']!r} 不在口序范围或声明的桥内")
     # 无线：有就要说清是什么接口；接口名不得混进 eth_order（那是有线改名的字段）
     wl = cfg.get("wireless", {})
     if wl.get("enabled"):

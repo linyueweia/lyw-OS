@@ -43,10 +43,13 @@ BOARD_ETH_ORDER=("fe2a0000.ethernet")
 BOARD_ETH_ROLES=("lan")
 BOARD_ADMIN_IP="192.168.100.1"
 BOARD_ADMIN_NETMASK="255.255.255.0"
-BOARD_ADMIN_IFACE="eth0"
-BOARD_DEFAULT_IFACE="eth0"
+BOARD_ADMIN_IFACE="br-lan"
+BOARD_DEFAULT_IFACE="br-lan"
 BOARD_BLACKLIST_MODULES=()
 BOARD_DTB_PKG="linux-dtb-vendor-rk35xx"
+# DSA 交换板管理桥：地址落在包含全部面板从口的桥上（坑库 02.5）
+BOARD_BRIDGE_NAME="br-lan"
+BOARD_BRIDGE_PORTS=("lan1" "lan2" "lan3" "lan4" "wan")
 # 管理地址守护（common/board-standard.inc ②b）：默认开。
 # roceos 会重写 /etc/network/interfaces 抹掉管理地址，interfaces 只能管开机那一刻。
 BOARD_ADMIN_WATCHDOG="yes"
