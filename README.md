@@ -272,6 +272,7 @@ smartmontools 未启用），离线几秒完成，已进 CI 的 `gate` job。它
 ## 七、文档索引
 
 - **自检总表**：[`tools/README.md`](tools/README.md) —— 每个脚本管什么、何时跑、有没有自测
+- **FFmpeg 硬编统一修复**：[`docs/FFmpeg硬编统一修复.md`](docs/FFmpeg硬编统一修复.md) —— 全仓六板 rkmpp 不可用的根因/公共 dtsi/实机验证/排障命令
 - **统一坑库**：[`docs/pitfalls/00-索引.md`](docs/pitfalls/00-索引.md) —— 现象→根因→处置→判据落点
   - [01 启动链](docs/pitfalls/01-启动链.md)（零输出 / uart2 / bootargs）
   - [02 网络与网口身份](docs/pitfalls/02-网络与网口身份.md)（PCIe 不上电 / eth_order / r8168 MAC / EEE）

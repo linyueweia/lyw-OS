@@ -1074,3 +1074,6 @@
 &wireless_wlan {
 	keep_wifi_power_on;
 };
+
+/* 公共框架：硬编解码 + 显示路由（见 common/dts/rk3588-media-drm.dtsi） */
+#include "rk3588-media-drm.dtsi"

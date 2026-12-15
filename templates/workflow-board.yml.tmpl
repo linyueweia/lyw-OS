@@ -202,6 +202,8 @@ jobs:
           # 板级 dtsi 在仓库里（不在内核树），必须先就位：fetch 脚本遇到本地已存在的
           # 文件会直接跳过，否则会去远端找同名文件、404 之后整条链断。
           cp boards/@WF_BOARD@/dts/*.dts* kern/arch/arm64/boot/dts/rockchip/
+          # 公共 dtsi（common/dts/*.dtsi，全板共用媒体/显示段落）与板级 dts 同铺
+          cp common/dts/*.dtsi kern/arch/arm64/boot/dts/rockchip/
           python3 tools/fetch_dts_chain.py kern "$dts"
           du -sh kern
 

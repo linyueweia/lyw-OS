@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * common/dts/rk3568-media-drm.dtsi —— RK3568 硬编解码 + 显示路由公共层（全板共用）
+ *
+ * 为什么必须统一：
+ *   1) jellyfin-ffmpeg 的 rkmpp 编码器初始化时需要 DRM 分配器（/dev/dri/card0）——
+ *      没有启用的 display-subsystem 路由，vop2 绑不上 CRTC，/dev/dri 不出现，
+ *      MPP 报 "Can NOT found allocator" 后 h264_rkmpp/hevc_rkmpp 直接 SIGSEGV；
+ *   2) mpp_srv / vdpu / vepu / rkvdec / rkvenc 在 rk356x.dtsi 里默认 disabled，
+ *      板级 DTS 不显式打开则 /dev/mpp_service 缺设备，硬编不可用。
+ *
+ * 写法照抄官方 EVB / T68M、K1 已实机验证的段落；本文件由构建树铺盘
+ * （stage.py / workflow / verify-all）随 boards/<id>/dts/*.dts* 一起拷进
+ * arch/arm64/boot/dts/rockchip/，板级 DTS 末尾 #include 即可。
+ * T68M 已有同源手写段落（且另有 HDMI PHY 校准表），不重复 include。
+ */
+&mpp_srv { status = "okay"; };
+
+&vdpu { status = "okay"; };
+&vdpu_mmu { status = "okay"; };
+&vepu { status = "okay"; };
+&vepu_mmu { status = "okay"; };
+&rkvdec { status = "okay"; };
+&rkvdec_mmu { status = "okay"; };
+&rkvenc { status = "okay"; };
+&rkvenc_mmu { status = "okay"; };
+&iep { status = "okay"; };
+&iep_mmu { status = "okay"; };
+&jpegd { status = "okay"; };
+&jpegd_mmu { status = "okay"; };
+&rk_rga { status = "okay"; };
+
+/* 显示子系统：至少一条可用路由，vop2 才会建 CRTC → /dev/dri/card0 出现。
+   BSP 默认 route-hdmi = disabled + connect=vp1_out_hdmi；官方 EVB 写法 =
+   hdmi okay + hdmi_in_vp0 okay + route_hdmi connect vp0_out_hdmi。 */
+&hdmi { status = "okay"; };
+&hdmi_in_vp0 { status = "okay"; };
+&hdmi_in_vp1 { status = "disabled"; };
+&route_hdmi {
+	status = "okay";
+	connect = <&vp0_out_hdmi>;
+};

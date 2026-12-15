@@ -994,3 +994,6 @@
 &usbhost30 {
 	status = "okay";
 };
+
+/* 公共框架：硬编解码 + 显示路由（见 common/dts/rk3568-media-drm.dtsi，统一全板标准） */
+#include "rk3568-media-drm.dtsi"

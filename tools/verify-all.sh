@@ -233,6 +233,7 @@ if [[ "$WITH_DTB" -eq 1 ]]; then
 		if ! cp boards/"$b"/dts/*.dts* "$kd/arch/arm64/boot/dts/rockchip/" 2>/dev/null; then
 			bad "$b 缺 dts 文件"; continue
 		fi
+		cp common/dts/*.dtsi "$kd/arch/arm64/boot/dts/rockchip/" 2>/dev/null || true
 		dts="$(ls boards/"$b"/dts/*.dts | head -1)"
 		base="$(basename "$dts")"
 		if ! python3 tools/fetch_dts_chain.py "$kd" "$dts" >"$TMPD/f-$b.log" 2>&1; then

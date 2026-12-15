@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * common/dts/rk3588-media-drm.dtsi —— RK3588 硬编解码 + 显示路由公共层（全板共用）
+ *
+ * 与 rk3568 同源问题：
+ *   1) 没有启用的 display-subsystem 路由 → vop2 无 CRTC → 无 /dev/dri/card0 →
+ *      MPP 无 DMA 分配器 → h264_rkmpp/hevc_rkmpp 初始化失败/段错误；
+ *   2) rk3588s.dtsi 里 mpp-srv / rkvenc-core / rkvdec-core / vdpu / iep / jpegd
+ *      全部默认 disabled，必须显式打开。
+ *
+ * 注意：RK3588 的 vepu 与 rkvenc 功能重叠，定昌原厂 DTB 明确保持 disabled
+ * （dc-a588 门禁有负例断言），故本文件不使能 vepu。
+ * 写法照抄官方 EVB / H88K、DC-A588 已确认的口径；板级 DTS 末尾 #include 即可。
+ */
+&mpp_srv { status = "okay"; };
+
+&vdpu { status = "okay"; };
+&vdpu_mmu { status = "okay"; };
+&iep { status = "okay"; };
+&iep_mmu { status = "okay"; };
+&jpegd { status = "okay"; };
+&jpegd_mmu { status = "okay"; };
+
+&rkvdec_ccu { status = "okay"; };
+&rkvdec0 { status = "okay"; };
+&rkvdec0_mmu { status = "okay"; };
+&rkvdec1 { status = "okay"; };
+&rkvdec1_mmu { status = "okay"; };
+&rkvenc_ccu { status = "okay"; };
+&rkvenc0 { status = "okay"; };
+&rkvenc0_mmu { status = "okay"; };
+&rkvenc1 { status = "okay"; };
+&rkvenc1_mmu { status = "okay"; };
+
+/* 显示子系统：vop2 需要有可用路由才建 CRTC，进而注册 /dev/dri/card0。
+   默认 route-hdmi0/1 在 rk3588s.dtsi 里是 disabled；官方 EVB 口径：
+   hdmi0/1 okay + 对应 in_vp0/in_vp1 okay + route_hdmi0/1 okay 且 connect 到 vp0/vp1。 */
+&hdmi0 { status = "okay"; };
+&hdmi0_in_vp0 { status = "okay"; };
+&route_hdmi0 {
+	status = "okay";
+	connect = <&vp0_out_hdmi0>;
+};
+&hdmi1 { status = "okay"; };
+&hdmi1_in_vp1 { status = "okay"; };
+&route_hdmi1 {
+	status = "okay";
+	connect = <&vp1_out_hdmi1>;
+};

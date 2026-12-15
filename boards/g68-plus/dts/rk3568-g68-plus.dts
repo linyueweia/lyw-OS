@@ -962,3 +962,33 @@
 		linux,cma-default;
 	};
 };
+
+/* ══════════════════════════════════════════════════════════════════
+ * 公共框架：RK3568 硬编解码 + 显示路由（见 common/dts/rk3568-media-drm.dtsi）
+ * ══════════════════════════════════════════════════════════════════ */
+#include "rk3568-media-drm.dtsi"
+
+/* G68 板级 quirk（实机 2026-12-15 验证）：
+ * 本板 PMIC(rk808 @0x20) 读 chip id 失败 → vdd_logic regulator 不存在，
+ * rkvenc/rkvdec 的 venc/vdec-supply 悬空会让 mpp_rkvenc / mpp_rkvdec2 永远
+ * EPROBE_DEFER（supports-device 缺 RKVENC/RKVDEC，hevc_rkmpp 初始化失败）。
+ * 去 supply + 去 OPP + IOMMU 双串 = 实机验证通过（h264_rkmpp / hevc_rkmpp 均可用）。 */
+&rkvenc {
+	/delete-property/ venc-supply;
+	/delete-property/ operating-points-v2;
+};
+&rkvdec {
+	/delete-property/ vdec-supply;
+	/delete-property/ operating-points-v2;
+	rockchip,disable-auto-freq;
+	assigned-clock-rates = <396000000 396000000 396000000 600000000>;
+};
+&rknpu_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };
+&vdpu_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };
+&jpegd_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };
+&vepu_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };
+&iep_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };
+&rkvenc_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };
+&rkvdec_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };
+&rkcif_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };
+&rkisp_mmu { compatible = "rockchip,rk3568-iommu", "rockchip,iommu-v2"; };

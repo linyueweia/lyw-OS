@@ -91,6 +91,11 @@ def stage_one(bid, dest, report):
             report.append(("missing", rel, "dts.files 声明但文件不存在"))
             continue
         put(src, os.path.join("kernel", kdir, "dt", os.path.basename(rel)))
+    # 4a) 公共 dtsi：common/dts/*.dtsi（媒体/显示等全板共用段落）与板级 dts 同铺进 dt/
+    common_dts = os.path.join(ROOT, "common", "dts")
+    if os.path.isdir(common_dts):
+        for f in sorted(glob.glob(os.path.join(common_dts, "*.dtsi"))):
+            put(f, os.path.join("kernel", kdir, "dt", os.path.basename(f)))
     # 4b) dts 里 #include 的仓内 dtsi 必须一起进树（漏一个，dtc 在 CI 才炸）
     dt_dir = os.path.join(dest, "kernel", kdir, "dt")
     for inc in includes_of(dt_dir):
