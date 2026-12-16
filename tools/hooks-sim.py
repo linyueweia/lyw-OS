@@ -141,14 +141,21 @@ post_family_tweaks__std_disable_smartmontools
             chk(os.path.exists(s) and os.access(s, os.X_OK), "守护脚本不存在/不可执行")
             if os.path.exists(s):
                 txt = open(s).read()
-                chk(admin_ip in txt, "守护脚本没接 BOARD_ADMIN_IP")
-                chk(admin_iface in txt, "守护脚本没接 BOARD_ADMIN_IFACE")
-                chk("class/net/$1/master" in txt, "pick_iface 未先判 master 是否存在")
                 chk("while :" in txt, "守护脚本不是常驻循环")
                 if bridge_name:
-                    chk("ensure_iface()" in txt and "ip link add name" in txt
-                        and "master \"$ADMIN_IFACE\"" in txt,
-                        "DSA 桥板守护脚本缺 ensure_iface（首启 interfaces 被 istorenext 覆盖后建不出桥）")
+                    # DSA 桥板：首启保地址 + 后台接管后撤桥（单一循环，无阶段分裂）
+                    chk(admin_ip in txt, "桥板守护脚本没接管理地址")
+                    chk(admin_iface in txt, "桥板守护脚本没接 BOARD_BRIDGE_NAME")
+                    chk("owned()" in txt, "桥板守护脚本缺后台接管判据 owned()")
+                    chk("ip link delete" in txt, "桥板守护脚本缺撤桥逻辑（否则双 IP）")
+                    chk("nomaster" in txt, "桥板守护脚本撤桥前未解绑 slave（带成员的桥删不掉）")
+                    chk("BRIDGE_PORTS=\"%s\"" % " ".join(net.get("bridge_ports", [])) in txt,
+                        "桥板守护脚本 BRIDGE_PORTS 与 board.toml 不一致")
+                else:
+                    # 非桥板：原脚本逐字节不变，断言也保持原样
+                    chk(admin_ip in txt, "守护脚本没接 BOARD_ADMIN_IP")
+                    chk(admin_iface in txt, "守护脚本没接 BOARD_ADMIN_IFACE")
+                    chk("class/net/$1/master" in txt, "pick_iface 未先判 master 是否存在")
                 syn = subprocess.run(["sh", "-n", s], capture_output=True, text=True)
                 chk(syn.returncode == 0, "守护脚本 sh -n 报错：%s" % syn.stderr.strip()[:200])
             chk(os.path.exists(want_link), "守护服务未启用（wants 链接缺失）")

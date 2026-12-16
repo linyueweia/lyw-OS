@@ -149,36 +149,69 @@ function post_family_tweaks__std_admin_ip_watchdog() {
 	#   镜像门禁 ⑪ 要求该服务必须挂在 networking.service 上（不能简单 disable 了事），
 	#   所以守护脚本要能自愈：桥不在就建桥、成员口不在桥里就 ensalve、口没 up 就 up，
 	#   最后把管理地址落到桥上。非桥板保持原脚本逐字节不变。
-	local bp_decl="" bridge_fn="" bridge_call=""
+	#
+	# 2026-12-16 实机二次定案（G68）：上面的「自愈建桥 + 死循环补 100.1」仍会双 IP。
+	#   完整时序（/var/log/roceos.log）：开机 ifupdown 依 interfaces 建 br-lan+100.1 →
+	#   用户在向导设新 IP → 后台自建 br-lan1 + 新 IP、把 lan1-4 迁过去、重写 interfaces
+	#   移除 br-lan（只改文件、不删运行时桥）→ 旧守护每 20s 又把 100.1 补回 br-lan →
+	#   两个 IP 并存直到重启。且后台建桥可能早至开机 60s，落在任何「首启等待窗口」内。
+	#   正解：单一常驻循环（不分段、不提前 hang）——
+	#     · 发现「非本桥的 br-* 桥持有 IPv4」（= 后台已接管）→ 先 nomaster 全部 slave
+	#       （带成员的桥删不掉，wan 口常被后台留在旧桥）→ flush/down/delete 本桥；
+	#     · 否则确保 br-lan + 100.1 在位（首启进向导）。
+	#   该分支只对声明 bridge_name 的板（目前仅 g68-plus）生效；非桥板脚本逐字节不变。
 	if [[ -n "${BOARD_BRIDGE_NAME:-}" ]]; then
 		local bp_str
 		bp_str="$(IFS=' '; echo "${BOARD_BRIDGE_PORTS[*]}")"
-		bp_decl=$'\n'"BRIDGE_PORTS=\"${bp_str}\""
-		bridge_fn=$'\n'"$(cat <<'EOF'
-ensure_iface() {
-	if [ ! -e "$SYSFS/class/net/$ADMIN_IFACE" ]; then
-		ip link add name "$ADMIN_IFACE" type bridge 2>/dev/null
-	fi
-	ip link set "$ADMIN_IFACE" up 2>/dev/null
-	for p in $BRIDGE_PORTS; do
-		[ -e "$SYSFS/class/net/$p" ] || continue
-		ip link set "$p" up 2>/dev/null
-		m=$(readlink -f "$SYSFS/class/net/$p/master" 2>/dev/null)
-		[ "$(basename "$m" 2>/dev/null)" = "$ADMIN_IFACE" ] || ip link set "$p" master "$ADMIN_IFACE" 2>/dev/null
+		cat > "$s" <<- EOS
+	#!/bin/sh
+	# 由 common/board-standard.inc 生成（勿手改）：首启保 ${BOARD_ADMIN_IP}，后台接管后撤桥
+	S=\${BOARD_SYSFS:-/sys}; B="${BOARD_BRIDGE_NAME}"; D="${BOARD_ADMIN_IP}"; M="${BOARD_ADMIN_NETMASK}"
+	BRIDGE_PORTS="${bp_str}"
+	ip4(){ ip -4 addr show dev "\$1" 2>/dev/null|grep -qE 'inet '; }
+	# 后台已接管 LAN：除本桥外存在任何带 IPv4 的 br-* 桥（docker0 等非 br-* 不计）
+	owned(){ for x in "\$S"/class/net/br-*; do [ -e "\$x" ]||continue; n=\${x##*/}; [ "\$n" = "\$B" ]&&continue; ip4 "\$n"&&return 0; done; return 1; }
+	build(){
+		[ -e "\$S/class/net/\$B" ]||ip link add name "\$B" type bridge 2>/dev/null
+		ip link set "\$B" up 2>/dev/null
+		for p in \$BRIDGE_PORTS; do
+			[ -e "\$S/class/net/\$p" ]||continue
+			ip link set "\$p" up 2>/dev/null
+			m=\$(readlink -f "\$S/class/net/\$p/master" 2>/dev/null)
+			[ "\$(basename "\$m" 2>/dev/null)" = "\$B" ]||ip link set "\$p" master "\$B" 2>/dev/null
+		done
+		ip4 "\$B"||ip addr add "\$D/\$M" dev "\$B" 2>/dev/null
+	}
+	remove(){
+		# 带成员的桥删不掉：先把所有 slave 解绑（wan 口常被后台留在旧桥）
+		for x in "\$S/class/net/\$B/brports/"*; do
+			[ -e "\$x" ]||continue; ip link set "\$(basename "\$x")" nomaster 2>/dev/null
+		done
+		ip -4 addr flush dev "\$B" 2>/dev/null
+		ip link set "\$B" down 2>/dev/null
+		ip link delete "\$B" 2>/dev/null
+	}
+	while :; do
+		if owned; then
+			[ -e "\$S/class/net/\$B" ]&&remove
+		else
+			build
+		fi
+		sleep 5
 	done
-}
-EOF
-)"
-		bridge_call="ensure_iface; "
-	fi
-
-	cat > "$s" <<- EOS
+	EOS
+	else
+		local bp_decl="" bridge_fn="" bridge_call=""
+		bp_decl=""
+		bridge_fn=""
+		bridge_call=""
+		cat > "$s" <<- EOS
 	#!/bin/sh
 	# 由 common/board-standard.inc 生成（勿手改）：保持 ${BOARD_ADMIN_IP} 在位
 	SYSFS=\${BOARD_SYSFS:-/sys}
 	ADMIN_IP="${BOARD_ADMIN_IP}"
 	ADMIN_MASK="${BOARD_ADMIN_NETMASK}"
-	ADMIN_IFACE="${BOARD_ADMIN_IFACE}"${bp_decl}
+	ADMIN_IFACE="${BOARD_ADMIN_IFACE}"
 
 	# 管理口在桥里 → 返回桥名；否则返回自己。必须先判 -e（见 board-standard.inc 注释）。
 	pick_iface() {
@@ -187,10 +220,10 @@ EOF
 		else
 			echo "\$1"
 		fi
-	}${bridge_fn}
+	}
 
 	while :; do
-		${bridge_call}t=\$(pick_iface "\$ADMIN_IFACE")
+		t=\$(pick_iface "\$ADMIN_IFACE")
 		if ! ip -4 addr show dev "\$t" 2>/dev/null | grep -q "\$ADMIN_IP/"; then
 			ip link set "\$t" up 2>/dev/null
 			ip addr add "\$ADMIN_IP/\$ADMIN_MASK" dev "\$t" 2>/dev/null
@@ -198,6 +231,7 @@ EOF
 		sleep 20
 	done
 	EOS
+	fi
 	chmod 0755 "$s"
 
 	cat > "${SDCARD}/etc/systemd/system/board-admin-ip.service" <<- EOU
@@ -218,15 +252,24 @@ EOF
 
 	# 构建期回读断言：内容必须在、语法必须过、启用链接必须真在（vfat/symlink 坑）
 	[[ -x "$s" ]] || exit_with_error "管理地址守护脚本缺失或不可执行"
-	grep -q "\$ADMIN_IP" "$s" || exit_with_error "守护脚本没接 BOARD_ADMIN_IP 变量"
-	grep -q 'class/net/\$1/master' "$s" ||
-		exit_with_error "pick_iface 没先判 master 是否存在（历史坑：readlink -f 会把口名变成 master）"
 	grep -q 'while :' "$s" || exit_with_error "守护脚本不是常驻循环"
 	if [[ -n "${BOARD_BRIDGE_NAME:-}" ]]; then
-		grep -q 'ensure_iface()' "$s" ||
-			exit_with_error "DSA 桥板守护脚本缺 ensure_iface（首启 interfaces 被 istorenext 覆盖后建不出桥）"
+		# DSA 桥板（目前仅 g68-plus）：首启保管理地址 + 后台接管后撤桥（单一循环）
+		grep -q "D=\"${BOARD_ADMIN_IP}\"" "$s" ||
+			exit_with_error "桥板守护脚本没接管理地址"
+		grep -q 'owned()' "$s" ||
+			exit_with_error "桥板守护脚本缺后台接管判据 owned()"
+		grep -q 'ip link delete' "$s" ||
+			exit_with_error "桥板守护脚本缺撤桥逻辑（后台接管后不清旧桥会双 IP）"
+		grep -q 'nomaster' "$s" ||
+			exit_with_error "桥板守护脚本撤桥前未解绑 slave（带成员的桥删不掉）"
 		grep -q "BRIDGE_PORTS=\"${bp_str}\"" "$s" ||
 			exit_with_error "DSA 桥板守护脚本 BRIDGE_PORTS 与 board.toml 不一致"
+	else
+		# 非桥板：原脚本逐字节不变，断言也保持原样
+		grep -q "\$ADMIN_IP" "$s" || exit_with_error "守护脚本没接 BOARD_ADMIN_IP 变量"
+		grep -q 'class/net/\$1/master' "$s" ||
+			exit_with_error "pick_iface 没先判 master 是否存在（历史坑：readlink -f 会把口名变成 master）"
 	fi
 	sh -n "$s" 2>/dev/null || exit_with_error "守护脚本有 shell 语法错误"
 	# 用 -e 而不是 -L：目标 unit 一定在，两者在真机上等价；-e 还能让 hooks-sim.py
