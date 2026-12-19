@@ -50,8 +50,9 @@ BOARD_DTB_PKG="linux-dtb-vendor-rk35xx"
 # DSA 交换板管理桥：地址落在包含全部面板从口的桥上（坑库 02.5）
 BOARD_BRIDGE_NAME="br-lan"
 BOARD_BRIDGE_PORTS=("lan1" "lan2" "lan3" "lan4" "wan")
-# 管理地址守护（common/board-standard.inc ②b）：默认开。
-# roceos 会重写 /etc/network/interfaces 抹掉管理地址，interfaces 只能管开机那一刻。
+# 管理地址守护（common/board-standard.inc ②b）：默认关（对齐官方口径）。
+# 官方 istorenext-init-network 首启写一次 100.1 即自禁用，无常驻补地址守护；
+# 仅声明 bridge_name 的 DSA 交换板（当前仅 g68-plus）才允许显式置 yes。
 BOARD_ADMIN_WATCHDOG="yes"
 
 # ── 无线：登记事实，不参与 eth_order ─────────────────────────────────────────

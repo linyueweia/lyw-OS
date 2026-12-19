@@ -65,6 +65,13 @@ jobs:
       - name: 全仓契约门禁（分区表统一 msdos / 公共字段同值 / 网口身份 / 取证件）
         run: python3 tools/contract-gate.py
 
+      # 官方偏离登记：未登记的自定义扩展/钩子/补丁/overlay/watchdog 直接红；
+      # 官方 pin 变了也红，强制按官方源码复核台账（不允许静默跟版）。
+      - name: 官方偏离登记门禁 + 负例自测
+        run: |
+          python3 tools/official-parity-gate.py --selftest
+          python3 tools/official-parity-gate.py
+
       - name: dts-lint 自测
         run: python3 tools/dts-lint.py --selftest
 

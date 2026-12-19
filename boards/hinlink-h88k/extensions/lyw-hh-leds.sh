@@ -8,9 +8,9 @@
 #   · 两颗 2.5G 口（RTL8125）的 RJ45 灯只在链路 ≥1G 点亮，100M 不亮 —— 这是 PHY
 #     行为，DTS 管不到、驱动也没开关，不要在这里"修"
 #
-# 地址守护（每 20s 补 192.168.100.1，跟随 br-lan1）已收敛到公共层：
-#   common/board-standard.inc → post_family_tweaks__std_admin_ip_watchdog
-#   本板 board.toml 未关（admin_ip_watchdog 默认 yes），行为与原扩展一致。
+# 首启管理地址已对齐官方口径（2026-12-19）：本板 board.toml 的
+# admin_ip_watchdog = false，构建期不装任何常驻补地址守护；100.1 由官方
+# istorenext-init-network 首启写一次（本扩展不再依赖 watchdog 行为）。
 # ══════════════════════════════════════════════════════════════════════════
 
 function post_family_tweaks__lyw_hh_leds() {

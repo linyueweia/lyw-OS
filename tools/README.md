@@ -9,7 +9,7 @@
 
 | 阶段 | 命令 | 管什么 | 红了意味着 |
 |---|---|---|---|
-| 提交前 | `bash tools/verify-all.sh` | 语法 + 契约 + 全部判据自测 + pin 唯一性 + 钩子/扩展/铺盘实跑 + CI 骨架（当前 153 项） | 不许 push |
+| 提交前 | `bash tools/verify-all.sh` | 语法 + 契约 + 官方偏离登记门禁 + 全部判据自测 + pin 唯一性 + 钩子/扩展/铺盘实跑 + CI 骨架（当前 157 项） | 不许 push |
 | 提交前（含编译） | `bash tools/verify-all.sh --with-dtb` | 再加：逐板抓内核 include 链 → cpp+dtc → 通用/专属判据 | DTS 编不出来或语义不对 |
 | CI gate | `python3 tools/contract-gate.py` | 生成物一致 / 分区表统一 / 公共字段同值 / 网口身份 / **首启网络 ④a** / 取证件指纹 | 契约破了，构建必歪 |
 | CI roceos | `check-roceos.py` → `roceos-sync.py` | 核对官方 `stable_arm` 最新版 → 重建载荷发 release → 同步全仓 pin | 跟版链断 / pin 停旧版 |
@@ -23,6 +23,7 @@
 | 脚本 | 作用 | 自测 |
 |---|---|---|
 | `contract-gate.py` | 全仓契约门禁：`board.toml`→csc 生成物一致、分区表必须 msdos、公共字段全仓同值、网口四文件同源、**首启网络 ④a（非桥板 `admin_ip_watchdog=false`；声明 `bridge_name` 的 DSA 桥板必须 `true` 且声明 `bridge_ports`）**、扩展存在、truth 指纹与 `official-roceos.txt`↔六板扩展 pin 同值 | `--selftest`（16/16） |
+| `official-parity-gate.py` | **官方偏离登记门禁**：读仓根 `official-deviations.toml`，自动扫描每板 extensions / extras.hooks / kernel_patches / overlay / admin_ip_watchdog / bridge_name / 分区表 —— 未登记即红；已登记但板上已不存在（失效登记）也红；evidence 路径必须存在；`official_pin` 必须等于 `last-upstream-sha`（官方一升级就红，强制复核台账）。标准件除外：`istorenext` 与本仓生成的 `*-roceos` 薄壳 | `--selftest`（10 例） |
 | `genboard.py` | 从 `boards/<id>/board.toml` 生成 `config/boards/<id>.conf`、`extensions/<roceos>.sh`（薄壳）、`.github/workflows/board-<id>.yml`；`--check` 只校验 | — |
 | `import-smoke.py` | 对 `tools/` 每个脚本做 `exec_module` 可加载检查（`--name__ != "__main__"`），抓搬目录/改名后的 import 断链 | 每轮 verify-all + CI gate |
 | `layout-lint.py` | 布局消费者门禁：workflow 引用的 `build/userpatches/<路径>` 必须真被 `stage.py` 铺出；禁用多一层 `userpatches/patch/`；含负例自测 | `--selftest` |

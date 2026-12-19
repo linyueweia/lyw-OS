@@ -19,7 +19,8 @@
 | `overlay/roceos-ai/{server.py,roceos-ai.service}` | roceos-ai 必须用**官方新版**：旧版无模型时每 5 秒崩溃重启（实机 NRestarts=206），且 OTA 期间旧后端被提前拉起 → 升级假成功。sha256 由扩展内断言钉死。 |
 | `[roceos].final_mount = "MOUNT"` | 本板 armbian 框架阶段 rootfs 挂载点是 `MOUNT`；公共层会先验证它确实是 rootfs 再动手 —— 拿错挂载点会把 `ln` 建到宿主机上，产出假绿。 |
 | `[roceos].use_overlay_ai = true` | 上面那两件走 overlay，不走扩展内联。 |
-| `extras/audio-naming.sh` | 声卡命名（本板 HDA/HDMI 混排，靠脚本归名）。 |
+| `extras/audio-naming.sh` | 声卡命名（本板 HDA/HDMI 混排，靠脚本归名）——复刻官方同名钩子。 |
+| `extras/lcd-fw-initrd.sh` | 官方 initrd 固件钩子（240x135 SPI LCD 固件打进 initrd）——迁移时曾漏挂，2026-12-19 按官方原文恢复。 |
 | `lyw-hh-clock` / `lyw-hh-leds` 扩展 | 时钟树与面板灯，属于本板硬件形态。 |
 
 ## 一处已收敛并改为官方口径的实现（别在板里再写一遍）

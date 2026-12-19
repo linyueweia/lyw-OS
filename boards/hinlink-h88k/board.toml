@@ -70,7 +70,8 @@ source = "-"
 files = ["dts/rk3588-hinlink-h88k.dts"]
 
 [extras]
-hooks = ["extras/audio-naming.sh"]
+# audio-naming：原样复刻官方同名钩子；lcd-fw-initrd：官方 initrd 固件钩子（迁移时曾漏挂，已恢复）
+hooks = ["extras/audio-naming.sh", "extras/lcd-fw-initrd.sh"]
 
 [overlay]
 # 构建期要铺进 userpatches/overlay/ 的板级文件（roceos 扩展硬依赖，缺了构建直接失败）。

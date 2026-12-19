@@ -39,7 +39,8 @@ function post_family_tweaks__std_partition_guard() {
 # /etc/eth_order         istorenext-init-network 用它决定「哪些口、什么顺序」
 # 70-persistent-net.rules  udev 按设备路径/BDF 改名 eth0..ethN
 # /root/.default-network   默认口（istorenext 首启找 LAN 的依据）
-# /etc/network/interfaces  兜底：即使 istorenext/roceos 都没跑，后台 IP 也必须可访问
+# /etc/network/interfaces  非桥板只写 lo 骨架（static 100.1 由官方脚本首启落盘）；
+#                          DSA 桥板例外，保留桥定义（官方脚本会整文件覆盖抹掉桥）
 #
 # 事实链（实机定案）：接口名不对 → istorenext 找不到口 → 它 disable 自己 →
 # 地址从未落地 → 「网卡灯亮、192.168.100.1 永远进不去」。所以四个文件必须同源。
@@ -127,13 +128,16 @@ function post_family_tweaks__std_network() {
 	return 0
 }
 
-# ── ②b 管理地址守护（可选，默认开）─────────────────────────────────────────
-# 为什么需要：roceos 启动后会重写 /etc/network/interfaces，把 istorenext 首次开箱
-# 落下的管理地址抹掉 → 后台再也进不去（h88k 实机 192.168.10.90 上量到的现象，
-# 2026-10-17）。interfaces 只是「开机那一刻」的兜底，撑不住后来者重写。
+# ── ②b 管理地址守护（可选，默认关；仅 DSA 桥板例外）──────────────────────
+# 对齐官方口径（docs/首启网络对齐官方口径-通用指导.md）：官方 istorenext-init-network
+# 只在首启写一次管理地址后自禁用，**没有**「每 20s 补地址」的常驻守护。
+# 本钩子默认关（BOARD_ADMIN_WATCHDOG 缺省 no）；只有声明 bridge_name 的 DSA 桥板
+# （当前仅 g68-plus，官方脚本会覆盖 interfaces 抹掉 bridge-ports）才显式开。
+# 板级与生成器不得再把缺省当打开 —— 否则 WAN 口会与 100.1 双 IP。
 #
-# 本钩子把「每 20s 确认管理地址在位，缺了就补」做成公共实现，板级不再各写一份。
-# 判据来自实机踩过的两个坑：
+# 为什么 DSA 桥板仍需它（G68 实机链）：官方首启脚本整文件覆盖 interfaces 会抹掉
+# bridge-ports → 建不出 br-lan → 面板口全 DOWN、100.1 永不落地；所以桥板保留
+# 桥定义 + 守护自愈（建桥/撤桥）。实现有两个实机坑：
 #   1) 管理口经常是某个桥（br-lan1 等）的成员，地址必须加在**桥**上；
 #      加在成员口上会被桥吞掉（实测静默失败）。
 #   2) 取 master 不能写 `m=$(readlink -f /sys/class/net/$t/master)` 再判非空 ——
@@ -141,7 +145,7 @@ function post_family_tweaks__std_network() {
 #      `ip addr add` 静默失败、地址永远加不上（口不在桥里时必现）。
 #      必须先 `[ -e .../master ]`。
 function post_family_tweaks__std_admin_ip_watchdog() {
-	[[ "${BOARD_ADMIN_WATCHDOG:-yes}" == "yes" ]] || {
+	[[ "${BOARD_ADMIN_WATCHDOG:-no}" == "yes" ]] || {
 		display_alert "$BOARD" "管理地址守护：本板关闭（使用既有机制）" "$EXTENSION" "info"
 		return 0
 	}

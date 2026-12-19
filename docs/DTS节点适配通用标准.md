@@ -197,7 +197,7 @@ MPP 无 DMA 分配器 → `h264_rkmpp`/`hevc_rkmpp` 初始化 SIGSEGV。硬编�
 | `tools/console-rootfs-gate.py` | 串口 console 与挂根判据 |
 | `tools/gates/…factory-parity-audit.py` | 全树审计，属性级白名单须写理由（坑库 05 §5.6） |
 | `tools/contract-gate.py` | 字段/口序/取证件/克隆板/首启网络对齐（④a） |
-| `tools/verify-all.sh`（153 项） | 上面全部 + 语法 + 钩子实跑 + 镜像门禁自测 |
+| `tools/verify-all.sh`（157 项） | 上面全部 + 语法 + 钩子实跑 + 镜像门禁自测 |
 | `bash tools/verify-all.sh --board <id> --with-dtb` | 真编译（抓链 → cpp + dtc -@ → 通用/专属判据） |
 
 > **全绿 ≠ 实机能起**：门禁守的是口径自洽与产物等价；唯一实机判据是串口到 `Reached target multi-user.target`

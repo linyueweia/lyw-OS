@@ -111,6 +111,8 @@ echo "==== 2) 契约（生成物一致 + 分区表统一 + 网口身份 + 取证
 run "genboard --check"        python3 tools/genboard.py --check
 run "contract-gate --selftest" python3 tools/contract-gate.py --selftest
 run "contract-gate"            python3 tools/contract-gate.py
+run "official-parity-gate --selftest" python3 tools/official-parity-gate.py --selftest
+run "official-parity-gate（官方偏离登记）" python3 tools/official-parity-gate.py
 
 echo
 echo "==== 2b) 板级 DTS 语法门（与 CI 的 dts job 同一条命令）===="
@@ -209,6 +211,7 @@ done
 runs "CI 跑 roceos 版本核对（check-roceos.py）" "grep -q 'tools/check-roceos.py' '$WF'"
 runs "CI 跑 roceos 跟版（roceos-sync.py）"     "grep -q 'tools/roceos-sync.py' '$WF'"
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
+runs "CI 跑 official-parity-gate"     "grep -q 'tools/official-parity-gate.py' '$WF'"
 runs "CI 跑 link-audit（文档断链）"    "grep -q 'tools/link-audit.py' '$WF'"
 runs "CI 跑编排推演"                "grep -q 'workflow-plan-lint.py' '$WF'"
 runs "CI 跑布局消费者"              "grep -q 'layout-lint.py' '$WF'"

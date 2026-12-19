@@ -1,0 +1,280 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# official-deviations.toml —— 全仓官方偏离登记（唯一机器可读台账）
+#
+# 语义：本仓构建产物与官方框架 jjm2473/armbian-easepi @ easepi-v26.02 的口径
+# 不完全一致的地方，**每一处都必须在这里显式登记**，写清：
+#   official      官方是什么（最好带来源：官方板级配置/框架默认值/源码文件名）
+#   ours          本仓是什么
+#   reason        为什么不一样（尽量写实机证据，不写"为了统一"这种空话）
+#   evidence      仓内证据路径列表（必须真实存在；机器门禁会逐条检查）
+#   classification 分类（机器只认这四个）：
+#       official-parity   复刻官方既有钩子/组件，只是按本仓结构落地
+#       hardware-required 板级硬件真实差异，必须保留（有实机证据）
+#       repo-policy       全仓工程口径（如 msdos 分区表、精简固件）
+#       pending-verify    历史遗留/疑似可收敛，但必须先实机验证再改
+#
+# 门禁：tools/official-parity-gate.py（接入 verify-all 与 CI gate）
+#   1) official_pin 必须等于 last-upstream-sha；官方一升级就报红，提示核对源码
+#      并复核本表（不会静默跟随）；
+#   2) 自动扫描每板的 extensions / extras.hooks / kernel_patches / overlay /
+#      admin_ip_watchdog / bridge_name / 分区表：出现未登记的偏离直接红；
+#      标准件不算偏离：istorenext、本仓生成的 *-roceos 薄壳、非 msdos 之外的默认值；
+#   3) 已登记条目若在板上已不存在（例如以后删掉了某个扩展）也红 = 失效登记，
+#      强制同步清理，避免台账变第二份谎言。
+#
+# 新增板默认 0 偏离：照模板生成的新板只带 istorenext + <id>-roceos（标准件），
+# 唯一自动继承的是本表的全局分区表条目（scope="*"）。一旦新板要加自定义扩展/
+# 内核补丁/钩子，必须同时在本表登记并给证据。
+# ══════════════════════════════════════════════════════════════════════════════
+
+schema = 1
+
+# 登记所依据的官方框架 pin（必须 == last-upstream-sha）
+official_pin = "e5ff78d69b82a43dcecc983483f1136f18de806a"
+
+# ── 全局：分区表 ─────────────────────────────────────────────────────────────
+[[deviation]]
+id = "partition-table-msdos"
+scope = "*"
+kind = "partition_table"
+subject = "msdos"
+official = "gpt（官方 easepi-a2/r1/r2/h88k 板级配置均为 IMAGE_PARTITION_TABLE=gpt）"
+ours = "msdos（MBR，全仓唯一允许值，contract-gate 强制）"
+classification = "repo-policy"
+reason = "GPT 备份头/last_usable_lba/保护 MBR count 按镜像文件大小计算，dd 进更大容量卡后内核严格时拒表 → 只出 mmcblkX 不出分区 → Waiting for root device（实机踩出）；MBR 无此字段，任何容量免修补。"
+evidence = ["docs/pitfalls/03-分区表与镜像.md"]
+
+# ── g68-plus：DSA 五口桥 + 唯一 watchdog 例外 + 无线适配层 ───────────────────
+[[deviation]]
+id = "g68-dsa-bridge"
+scope = "g68-plus"
+kind = "network_bridge"
+subject = "br-lan"
+official = "官方无 bridge_name/bridge_ports 机制：istorenext-init-network 首启整文件覆盖 interfaces"
+ours = "构建期保留 br-lan 桥定义（bridge-ports = lan1-4/wan），首启地址落桥"
+classification = "hardware-required"
+reason = "单 eth0 下挂 RTL8367S DSA 五口：官方脚本会抹掉 bridge-ports → 建不出 br-lan → 五口全 DOWN、100.1 永不落地；桥是本板能进后台的硬前提。"
+evidence = ["docs/首启网络对齐官方口径-通用指导.md", "boards/g68-plus/docs/README.md"]
+
+[[deviation]]
+id = "g68-admin-watchdog"
+scope = "g68-plus"
+kind = "admin_ip_watchdog"
+subject = "true"
+official = "官方无常驻补管理地址守护（istorenext-init-network 首启写一次即自禁用）"
+ours = "admin_ip_watchdog = true（公共层桥板分支：首启自愈建桥；后台建新桥接管后撤旧桥消除双 IP）"
+classification = "hardware-required"
+reason = "唯一登记例外：DSA 桥板必须有配套自愈才能保证首启进后台，并在后台接管后撤桥避免双 IP；非桥板一律 false（门禁强制）。"
+evidence = ["docs/首启网络对齐官方口径-通用指导.md", "boards/g68-plus/docs/README.md"]
+
+[[deviation]]
+id = "g68-extras-hostapd-shim"
+scope = "g68-plus"
+kind = "extras_hook"
+subject = "extras/hostapd-band-shim.sh"
+official = "官方无此钩子"
+ours = "装 MT7916 固件/原厂 eeprom/wlan0-wlan1 .link/双频 hostapd 适配层"
+classification = "hardware-required"
+reason = "本板无线为 MT7916（PCIe），armbian-firmware 只有 mt7915 固件且缺本板原厂 eeprom；roceos 硬编码 wlan0。实机已验收 2.4G/5G 可开。"
+evidence = ["boards/g68-plus/docs/README.md"]
+
+# ── ai-733：MCU 断电钩子 ────────────────────────────────────────────────────
+[[deviation]]
+id = "ai733-extras-mcu-poweroff"
+scope = "ai-733"
+kind = "extras_hook"
+subject = "extras/mcu-poweroff.sh"
+official = "官方板级配置无此钩子"
+ours = "装 systemd-shutdown hook，关机末段向 i2c4@0x40 MCU 发断电帧"
+classification = "pending-verify"
+reason = "本板 12V 总轨由 MCU 掌权，SoC 掉电后 MCU 会误判异常重新上电；逻辑与镜像门禁已入仓，仍待用户实机点一次关机确认后再升级为 hardware-required。"
+evidence = ["boards/ai-733/docs/README.md"]
+
+# ── hinlink-h88k：官方对齐恢复 + 板级真实差异 ──────────────────────────────
+[[deviation]]
+id = "h88k-kernel-target-vendor-only"
+scope = "hinlink-h88k"
+kind = "kernel_target"
+subject = "vendor"
+official = "KERNEL_TARGET=\"vendor,edge\"（官方 hinlink-h88k 板级配置）"
+ours = "kernel_target = \"vendor\""
+classification = "repo-policy"
+reason = "本仓只维护 vendor 6.1 线（全仓契约 KERNEL_TARGET=vendor）；只影响声明支持分支，不影响实际产物。"
+evidence = ["docs/全量核对报告-本仓vs官方框架.md"]
+
+[[deviation]]
+id = "h88k-firmware-minimal"
+scope = "hinlink-h88k"
+kind = "firmware"
+subject = ""
+official = "BOARD_FIRMWARE_INSTALL=\"-full\"（官方 hinlink-h88k 板级配置）"
+ours = "firmware = \"\"（精简 armbian-firmware，-full 会多约 1.2G）"
+classification = "repo-policy"
+reason = "全仓发布件走精简固件；无线等必需固件由板级钩子精确补齐，不整包铺 -full。"
+evidence = ["docs/全量核对报告-本仓vs官方框架.md"]
+
+[[deviation]]
+id = "h88k-extras-audio-naming"
+scope = "hinlink-h88k"
+kind = "extras_hook"
+subject = "extras/audio-naming.sh"
+official = "官方 hinlink-h88k 板级配置的同名钩子 post_family_tweaks__hinlink_h88k_naming_audios"
+ours = "按本仓 extras 机制内联，内容逐条等价（90-naming-audios.rules 五条声卡名）"
+classification = "official-parity"
+reason = "复刻官方行为，不是自造；单独登记是为了让钩子台账可审计。"
+evidence = ["boards/hinlink-h88k/docs/README.md", "boards/hinlink-h88k/legacy.csc.orig"]
+
+[[deviation]]
+id = "h88k-extras-lcd-fw-initrd"
+scope = "hinlink-h88k"
+kind = "extras_hook"
+subject = "extras/lcd-fw-initrd.sh"
+official = "官方 hinlink-h88k 板级配置的同名钩子 post_family_tweaks_bsp__hinlink_h88k_bsp_firmware_in_initrd"
+ours = "原样恢复：bsp-cli 装 /etc/initramfs-tools/hooks/hinlink-h88k-firmware，把 240x135 SPI LCD 固件 add_firmware 进 initrd"
+classification = "official-parity"
+reason = "迁移到 board.toml 时漏挂，2026-12-19 审计发现并恢复；extras-sim 已能在假 rootfs 上实跑验证装出可执行 hook。"
+evidence = ["boards/hinlink-h88k/docs/README.md", "boards/hinlink-h88k/legacy.csc.orig"]
+
+[[deviation]]
+id = "h88k-ext-clock"
+scope = "hinlink-h88k"
+kind = "extension"
+subject = "lyw-hh-clock"
+official = "官方无此扩展"
+ours = "mask fake-hwclock-load.service，时间基准用构建时刻，避免 RTC 真实时间被覆盖导致 roceos JWT 出生即过期"
+classification = "hardware-required"
+reason = "实机 192.168.10.90 复现「进后台一下即退出」，根因是 fake-hwclock 覆盖 RTC 时间；官方镜像未带该修复。"
+evidence = ["boards/hinlink-h88k/docs/README.md"]
+
+[[deviation]]
+id = "h88k-ext-leds"
+scope = "hinlink-h88k"
+kind = "extension"
+subject = "lyw-hh-leds"
+official = "官方无此扩展"
+ours = "装 h88k-leds 服务设置面板 LED 触发器（net/user/sata）"
+classification = "hardware-required"
+reason = "本板 DTS 里 net/sata/user 三颗灯无默认触发器，出厂开机一直灭；实机量过。"
+evidence = ["boards/hinlink-h88k/docs/README.md"]
+
+[[deviation]]
+id = "h88k-overlay-roceos-ai-server"
+scope = "hinlink-h88k"
+kind = "overlay"
+subject = "overlay/roceos-ai/server.py"
+official = "官方框架无 overlay 文件"
+ours = "铺官方新版 roceos-ai server.py（带 sys.exit(3) 语义）"
+classification = "official-parity"
+reason = "旧版无模型时每 5 秒崩溃重启（实机 NRestarts=206），OTA 期间旧后端提前拉起导致升级假成功；用官方新版修复，sha256 由扩展断言钉死。"
+evidence = ["boards/hinlink-h88k/docs/README.md"]
+
+[[deviation]]
+id = "h88k-overlay-roceos-ai-service"
+scope = "hinlink-h88k"
+kind = "overlay"
+subject = "overlay/roceos-ai/roceos-ai.service"
+official = "官方框架无 overlay 文件"
+ours = "铺官方新版 roceos-ai.service（无 Wants=roceos.service）"
+classification = "official-parity"
+reason = "与官方新版 server.py 配套；旧版 service 会提前拉起后端导致 OTA 假成功。"
+evidence = ["boards/hinlink-h88k/docs/README.md"]
+
+# ── kickpi-k1：自建驱动/自愈/角色扩展与内核补丁 ─────────────────────────────
+[[deviation]]
+id = "k1-ext-kernel-config"
+scope = "kickpi-k1"
+kind = "extension"
+subject = "kickpi-k1-kernel-config"
+official = "官方无此扩展（defconfig 保持默认）"
+ours = "强制 AHCI_DWC=y / PCI_MSI=y + 按键/摄像头/蓝牙 =y（实机是内建，defconfig 是 =m）"
+classification = "hardware-required"
+reason = "rootfs 不带 ahci_dwc.ko → SATA 不 probe；PCI_MSI 不开则 NVMe/PCIe 退化 INTx。实机 /proc/config.gz 证据在扩展头注释。"
+evidence = ["boards/kickpi-k1/docs/README.md"]
+
+[[deviation]]
+id = "k1-ext-maxio"
+scope = "kickpi-k1"
+kind = "extension"
+subject = "kickpi-k1-maxio"
+official = "官方无此扩展（rk35xx-vendor-6.1 默认无 Maxio PHY 驱动）"
+ours = "把 MAXIO_PHY/STMMAC/DWMAC_ROCKCHIP 编成模块 =m"
+classification = "hardware-required"
+reason = "本板双千兆用树外 Maxio MAE0621A PHY（0x7b744411），没有驱动两网口全哑；=m 是为了在线更新后能自愈重编（见 module-selfheal）。"
+evidence = ["boards/kickpi-k1/docs/README.md", "patch/kernel/rk35xx-vendor-6.1/general-drv-net-phy-maxio-mae0621a.patch"]
+
+[[deviation]]
+id = "k1-ext-net-roles"
+scope = "kickpi-k1"
+kind = "extension"
+subject = "kickpi-k1-net-roles"
+official = "官方无此扩展"
+ours = "开机 roceos 起前幂等纠正 sqlite 库角色：WAN=eth0 / LAN=eth1"
+classification = "hardware-required"
+reason = "roceos 向导两次装机都把 eth0/eth1 角色分反；用户明确要求 ETH0=WAN、eth1=LAN，且角色真源在 roceos.db 而非 factory-env.json。"
+evidence = ["boards/kickpi-k1/docs/README.md"]
+
+[[deviation]]
+id = "k1-ext-module-selfheal"
+scope = "kickpi-k1"
+kind = "extension"
+subject = "kickpi-k1-module-selfheal"
+official = "官方无此扩展"
+ours = "树外 maxio 源码 + DKMS + postinst 钩子 + 开机自愈 + softdep"
+classification = "hardware-required"
+reason = "本板只有这两个网口做管理面，换内核若丢掉 PHY 驱动即变砖；模块化后在线更新可自动重编/加载（同款机制已在飞牛线实机跑通）。"
+evidence = ["boards/kickpi-k1/docs/README.md"]
+
+[[deviation]]
+id = "k1-ext-nvme-selfheal"
+scope = "kickpi-k1"
+kind = "extension"
+subject = "kickpi-k1-nvme-selfheal"
+official = "官方无此扩展"
+ours = "开机后若 /dev/nvme0 未出现则最多重绑定 rk-pcie 5 次"
+classification = "hardware-required"
+reason = "本板 pcie30 PHY 初始化早于其模拟供电就绪约 1.1s，导致 probe -ETIMEDOUT/空指针 Oops；DTS 已补 regulator，扩展只做冷启动兜底。"
+evidence = ["boards/kickpi-k1/docs/README.md"]
+
+[[deviation]]
+id = "k1-ext-update-guard"
+scope = "kickpi-k1"
+kind = "extension"
+subject = "kickpi-k1-update-guard"
+official = "官方无此扩展"
+ours = "在线更新后体检 + /boot 引导快照回退兜底 + 救急通道自检"
+classification = "hardware-required"
+reason = "配套 module-selfheal；用户明确要求保留在线更新能力，不钉死内核，因此给最后一道可回退兜底。"
+evidence = ["boards/kickpi-k1/docs/README.md"]
+
+[[deviation]]
+id = "k1-patch-maxio-phy"
+scope = "kickpi-k1"
+kind = "kernel_patch"
+subject = "general-drv-net-phy-maxio-mae0621a.patch"
+official = "官方内核树无 Maxio MAE0621A PHY 驱动"
+ours = "内核补丁把 maxio.c 打进 vendor 6.1 树"
+classification = "hardware-required"
+reason = "本板双千兆 PHY 是树外型号；补丁为硬件必需，且由 module-selfheal 复用其中源码。"
+evidence = ["boards/kickpi-k1/docs/README.md", "patch/kernel/rk35xx-vendor-6.1/general-drv-net-phy-maxio-mae0621a.patch"]
+
+[[deviation]]
+id = "k1-patch-pm-domain-ack"
+scope = "kickpi-k1"
+kind = "kernel_patch"
+subject = "rockchip-pm-domain-ack-warn.patch"
+official = "官方内核树无此补丁"
+ours = "补齐 rockchip pm-domain ack 告警相关修复"
+classification = "hardware-required"
+reason = "本板 vendor 6.1 实测需要；与 K1 板级电源域行为配套。"
+evidence = ["boards/kickpi-k1/docs/README.md", "patch/kernel/rk35xx-vendor-6.1/rockchip-pm-domain-ack-warn.patch"]
+
+[[deviation]]
+id = "k1-extras-nm-order"
+scope = "kickpi-k1"
+kind = "extras_hook"
+subject = "extras/nm-order.sh"
+official = "官方无此钩子，且官方标准镜像不带 NetworkManager"
+ours = "给 NetworkManager.service 写 After 顺序 drop-in"
+classification = "pending-verify"
+reason = "镜像 NETWORKING_STACK=none、无 NetworkManager，此 drop-in 当前无消费者；按「不盲改、先实机验证」保留并登记，后续实机确认后可删除收敛。"
+evidence = ["boards/kickpi-k1/docs/README.md", "docs/pitfalls/03-分区表与镜像.md"]

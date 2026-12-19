@@ -33,6 +33,16 @@ USERPATCHES_PATH="$UP"
 BOARD="$BID"
 display_alert() { :; }
 exit_with_error() { echo "EXIT_WITH_ERROR: $*" >&2; exit 9; }
+# 框架 bsp 阶段钩子（post_family_tweaks_bsp__*）可用函数的最小桩：
+#   add_file_from_stdin_to_bsp_destination <镜像内目标路径> 从 stdin 收内容、
+#   写盘并回填全局 file_added_to_bsp_destination；run_host_command_logged 直接执行。
+# 有了桩，H88K 官方 initrd 固件钩子能在假 rootfs 上真跑一遍（否则 command not found）。
+add_file_from_stdin_to_bsp_destination() {
+  file_added_to_bsp_destination="$SDCARD$1"
+  mkdir -p "$(dirname "$file_added_to_bsp_destination")"
+  cat > "$file_added_to_bsp_destination"
+}
+run_host_command_logged() { "$@"; }
 run_hook() {
   local fn="$1"
   # shellcheck disable=SC1090
@@ -63,7 +73,8 @@ def func_name(bid, hook_rel):
     """
     body = open(os.path.join(ROOT, "boards", bid, hook_rel),
                 encoding="utf-8", errors="replace").read()
-    m = re.search(r'^\s*(?:function\s+)?(post_family_tweaks__\w+)\s*\(\s*\)', body, re.M)
+    m = re.search(r'^\s*(?:function\s+)?(post_family_tweaks(?:_bsp)?__\w+)\s*\(\s*\)',
+                  body, re.M)
     return m.group(1) if m else None
 
 
@@ -145,6 +156,18 @@ def main():
                     else:
                         fail += 1
                         print(f"  ✗ {os.path.basename(rel)} 未装出（{p}）")
+                # bsp 阶段钩子：产物通过 add_file_from_stdin_to_bsp_destination 落盘，
+                # 不在 ${SDCARD}/... 的 dst 列表里 —— 单独断言 hooks 目录下有可执行 hook。
+                if fn.startswith("post_family_tweaks_bsp__"):
+                    hdir = os.path.join(sdcard, "etc", "initramfs-tools", "hooks")
+                    hooks = sorted(glob.glob(os.path.join(hdir, "*"))) if os.path.isdir(hdir) else []
+                    total += 1
+                    if hooks and all(os.access(h, os.X_OK) for h in hooks):
+                        print(f"  ✓ bsp 钩子装出 {len(hooks)} 个可执行 initramfs hook"
+                              f"（{os.path.basename(hooks[0])}）")
+                    else:
+                        fail += 1
+                        print(f"  ✗ bsp 钩子没装出可执行 initramfs hook（{hdir}）")
                 # 装出来的文件必须与仓内源件逐字节一致（防抄错/被截断）
                 for rel in dsts:
                     src = glob.glob(os.path.join(ROOT, "boards", bid, "assets", "*"))

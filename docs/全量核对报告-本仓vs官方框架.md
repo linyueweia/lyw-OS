@@ -76,6 +76,17 @@
   `roceos-sim.py` 钉 `0666` 假载荷 + `--selftest` 负例（Linux/CI 真验 mode，Windows 只验装机并显式跳过）。
 - **roceos 自动跟版恢复**：`build.yml` 恢复 `roceos` job（合仓时丢失），`roceos-sync.py` 改为全仓单源
   （`official-roceos.txt` + 六板扩展 pin）；CI run #218 全绿并自动跟到 **3.0.20**（`994db6a`）。
+- **H88K 官方 initrd 固件钩子恢复**：审计发现官方 hinlink-h88k 板级配置的
+  `post_family_tweaks_bsp__hinlink_h88k_bsp_firmware_in_initrd` 迁到 `board.toml` 时漏挂
+  （240x135 SPI LCD 固件进 initrd）。已按官方原文恢复为 `boards/hinlink-h88k/extras/lcd-fw-initrd.sh`
+  并挂进 `[extras].hooks`；`extras-sim.py` 增加 bsp 钩子桩，在假 rootfs 上实跑断言装出可执行 hook。
+- **官方偏离登记 + 门禁**：新增 `official-deviations.toml`（22 条逐项登记）与
+  `tools/official-parity-gate.py`（未登记扩展/钩子/补丁/overlay/watchdog、失效登记、
+  官方 pin 变化均判红），接入 `verify-all.sh` 与 CI；详见
+  [`官方偏离登记与官方对齐门禁.md`](官方偏离登记与官方对齐门禁.md)。
+- **默认值与注释口径归一**：`BOARD_ADMIN_WATCHDOG` 缺省 `yes`→`no`；模板/扩展里
+  "默认开 / interfaces 兜底写管理地址 / NetworkManager 管网"等与官方口径冲突的注释全部改正
+  （纯注释与默认值，不改任何板级产物值）。
 
 ## 5. 风险闭环（原"移除前风险"逐条结论）
 

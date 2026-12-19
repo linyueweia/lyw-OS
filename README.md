@@ -131,7 +131,7 @@ MBR 没有这三个字段，任何容量的卡免修补。
 ## 四、本地使用
 
 ```bash
-# 1) 只校验（离线，约 153 项；Windows 下较慢，Linux/CI 快）
+# 1) 只校验（离线，约 157 项；Windows 下较慢，Linux/CI 快）
 bash tools/verify-all.sh
 
 # 2) 含逐板真实编译（抓 vendor include 链 → cpp + dtc -@ → 通用/专属判据）
@@ -323,6 +323,7 @@ pin 与六板扩展 `ROCEOS_PAYLOAD_SHA256` 同值 `6db222cc…`）。全绿仍�
 - **首启网络对齐官方口径（通用指导）**：[`docs/首启网络对齐官方口径-通用指导.md`](docs/首启网络对齐官方口径-通用指导.md) — 官方 `istorenext-init-network` 源码依据 / 默认关 watchdog / G68 例外判定与登记
 - **FFmpeg 硬编统一修复**：[`docs/FFmpeg硬编统一修复.md`](docs/FFmpeg硬编统一修复.md) — 全仓六板 rkmpp 根因/公共 dtsi/G68 quirk/AI733 可选 HDMI/排障命令
 - **全量核对报告（本仓 vs 官方框架）**：[`docs/全量核对报告-本仓vs官方框架.md`](docs/全量核对报告-本仓vs官方框架.md)
+- **官方偏离登记与官方对齐门禁**：[`docs/官方偏离登记与官方对齐门禁.md`](docs/官方偏离登记与官方对齐门禁.md) — 机器可读台账 `official-deviations.toml` + `tools/official-parity-gate.py`，未登记偏离/失效登记/官方 pin 变化即红
 - **统一坑库**：[`docs/pitfalls/00-索引.md`](docs/pitfalls/00-索引.md) — 现象→根因→处置→判据落点
   - [01 启动链](docs/pitfalls/01-启动链.md)（零输出 / uart2 / bootargs）
   - [02 网络与网口身份](docs/pitfalls/02-网络与网口身份.md)（PCIe 不上电 / eth_order / r8168 MAC / EEE / 首启网络 / DSA 桥）

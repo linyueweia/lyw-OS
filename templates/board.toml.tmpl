@@ -59,7 +59,8 @@ extensions = ["istorenext", "new-board-roceos"]
 
 partition_table = "msdos"              # 全仓唯一允许值（MBR）
 bootfs_type = "fat"
-networking_stack = "none"              # 本仓由 NetworkManager + roceos 管网
+networking_stack = "none"              # 官方标准镜像不带 NetworkManager；网络由 ifupdown-ng
+                                       # (networking.service) + istorenext + dnsmasq + roceos 管
 
 # ────────────────────────────────────────────────────────────────────────────
 # [network] 网口身份 —— 顺序即身份，写错就是"插对了线也不通"
