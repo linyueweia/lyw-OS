@@ -216,14 +216,18 @@ git add -A && git commit
 2. **三个校验件齐全**（`.img.xz.sha` 必带，`.img.sha` 留档用于排障）；
 3. 压缩后 **≥500MiB** —— 小于它说明框架没铺全（空流程也能吐个 `.img`）。
 
-### 5.1 新增一块板：照骨架填（七步）
+### 5.1 新增一块板：九步 + 一键适配脚本
 
 > **新增板的唯一权威入口是 [`docs/新增板通用标准.md`](docs/新增板通用标准.md)**——官方对齐锚点表
-> + 全流程九步 + 机器强制矩阵 + 红线 + G68 例外判定，从零到出固件先看这一份。下面只是骨架速览。
+> + 全流程九步 + 适配工具链 + 机器强制矩阵 + 红线 + G68 例外判定，从零到出固件先看这一份。
+>
+> **一键体检（随时跑，缺什么红什么，逐条给下一步命令）**：
+> `python3 tools/adapt-board.py <新板id> --with-dtb --full`
 >
 > 展开阅读：字段表与每一步的"为什么"见 **[`docs/框架标准.md`](docs/框架标准.md)**；逐字段说明
-> 见 [`templates/board.toml.tmpl`](templates/board.toml.tmpl)；原厂固件怎么拆真值见
-> [`docs/从原厂固件到板级适配.md`](docs/从原厂固件到板级适配.md)。骨架是固定的：
+> 见 [`templates/board.toml.tmpl`](templates/board.toml.tmpl)；原厂固件拆真值/跨内核迁移见
+> [`docs/从原厂固件到板级适配.md`](docs/从原厂固件到板级适配.md) 与
+> [`docs/原厂固件跨内核适配标准.md`](docs/原厂固件跨内核适配标准.md)。骨架是固定的：
 
 ```
 boards/<id>/
@@ -236,26 +240,28 @@ boards/<id>/
 └── LEGACY-README.md      迁移前旧仓原文（删库后唯一追溯）
 ```
 
-七步：
+九步（每步都有脚本，全部带 `--selftest`，已接入 `verify-all.sh` 与 CI）：
+
+| 步 | 做什么 | 命令 / 产物 |
+|---|---|---|
+| 1 | 起骨架；`--blank-dts` 直接生成 6.1 空白 DTS（不继承母板任何硬件事实） | `python3 tools/newboard.py <新板id> --from dc-a588 --name "厂商 型号" --blank-dts` |
+| 2 | 拆原厂固件：全镜扫 FDT，按节点数排序给候选真值 | `python3 tools/dtb-extract.py 原厂.img -o boards/<id>/truth/factory` |
+| 3 | 提硬件事实表（9 类 + 跨内核旧写法迁移提示） | `python3 tools/factory-facts.py truth/<真值>.dtb -o boards/<id>/truth/facts.md --json boards/<id>/truth/facts.json` |
+| 4 | 填 `board.toml` 事实表（对着 `templates/board.toml.tmpl` 逐项改实测值，硬件事实不继承；默认 `admin_ip_watchdog=false`，仅 DSA 桥板显式 `true` + 声明桥） | 编辑 `boards/<id>/board.toml` |
+| 5 | 写/生成 DTS：`#include` 目标内核树 dtsi + 板级差异 + `rk356x/8-media-drm.dtsi`；过 6.1 契约静态门 | `python3 tools/dts-skeleton.py --id <id> --soc rk3568 --name "..." --facts boards/<id>/truth/facts.json -o boards/<id>/dts/<板>.dts --force`；`python3 tools/kernel-contract-check.py boards/<id>/dts/<板>.dts --board <id>` |
+| 6 | 定取证：`truth/` 放件 + `SHA256SUMS`；没有就 `kind="none"` 并在 `truth/README.md` 写清原因 | 编辑 `board.toml [truth]` |
+| 7 | 写判据 `tools/boards/<id>-parity-check.py`（必须 `--selftest`，负例真红） | `python3 tools/boards/<id>-parity-check.py --selftest` |
+| 8 | 写入口 `boards/<id>/docs/README.md`（四事实 + 本板特有件 + 验收判据） | `python3 tools/doc-path-lint.py` |
+| 9 | 一键体检跑绿 + 提交前门禁 | `python3 tools/adapt-board.py <新板id> --with-dtb --full`（骨架/契约/生成物/DTS 语法/6.1 契约/判据/官方偏离/真编译/全仓门禁一次跑完并给下一步）；`bash tools/verify-all.sh` |
 
 ```bash
-# 1) 起骨架（目录 + 生成物 + 门禁 TODO；不继承母板的取证与说明）
-python3 tools/newboard.py <新板id> --from dc-a588 --name "厂商 型号"
-
-# 2) 填事实表（对着 templates/board.toml.tmpl 逐项改实测值，硬件事实一个都不许继承）
-#    默认 admin_ip_watchdog=false（对齐官方）；仅 DSA 桥板显式 true 并声明 bridge_name/bridge_ports
-# 3) 放 DTS 到 boards/<id>/dts/（#include 目标内核树 dtsi + 板级差异，文件头写清来源与重写原因）
-#    末尾按 SoC include rk3568-media-drm.dtsi / rk3588-media-drm.dtsi（否则 FFmpeg 硬编不可用）
-# 4) 定取证：truth/ 放件 + SHA256SUMS，或保持 kind="none" 并在 truth/README.md 写清原因
-# 5) 写判据 tools/boards/<id>-parity-check.py（必须能跑 --selftest，负例真会红）
-# 6) 写入口 boards/<id>/docs/README.md（四事实 + 本板特有件 + 验收判据）
-# 7) 四条判据全绿
-python3 tools/contract-gate.py <新板id>   # 反复跑到 0 条红，它会逐条说还差什么
-python3 tools/framework-lint.py           # 骨架八条，六板一致
-python3 tools/doc-path-lint.py            # 文档点名的仓内件真在
-python3 tools/genboard.py --check         # 生成物没漂
-bash tools/verify-all.sh                  # 全仓
+# 最常用三条（其余步骤按上表）
+python3 tools/newboard.py <新板id> --from dc-a588 --name "厂商 型号" --blank-dts   # 起骨架
+python3 tools/dtb-extract.py 原厂.img -o boards/<id>/truth/factory               # 拆固件找真值
+python3 tools/adapt-board.py <新板id> --with-dtb --full                           # 一键体检到全绿
 ```
+
+一键体检的判定：**全绿前不许提交**；`kernel-contract-check` 对新增板要求 0 ERROR（历史六板只在 `tools/kernel-contract-allowlist.toml` 逐条豁免）；未登记的官方偏离由 `official-parity-gate.py` 拦红。
 
 不需要改 workflow、不需要改脚本 —— 策划器按 `boards/*/board.toml` 发现板，
 `dtb`/`build`/`publish` 的 matrix 由它驱动；`genboard.py` 还会顺带生成
@@ -287,6 +293,7 @@ roceos 的装机逻辑与 `service` 权限 0644 归一由公共层 `common/roceo
 | B5 | 构建树铺盘通道（DTS / 内核补丁 / 扩展 / overlay / assets 真的进框架目录） | ✅ 完成（`tools/stage.py`，7 负例自测） |
 | B6 | **框架层固化**：骨架八条判据 + 文档路径判据 + 字段表模板 + 七步流程 + 六板矩阵 | ✅ 完成（`tools/framework-lint.py` / `tools/doc-path-lint.py` / `docs/框架标准.md`） |
 | B7 | 全仓统一修复：FFmpeg 硬编（六板公共 dtsi）、AI-733 可选 HDMI、roceos 权限 0644、恢复 roceos 自动跟版（3.0.20） | ✅ 完成（2026-12-15 ~ 12-19） |
+| B8 | **新增板适配工具链**：拆原厂固件 / 事实表 / DTS 空白骨架 / 6.1 契约静态门 / 一键体检（`adapt-board.py`），全部自测并接入门禁与 CI | ✅ 完成（2026-12-19，`79adf73`） |
 
 **行为等价性不靠实机证明**：B4 的搬迁用 `tools/hooks-sim.py` 在假 SDCARD 上把公共钩子
 真跑一遍（6 板 × 8 项：四文件内容、守护脚本接线、`sh -n`、wants 链接、驱动黑名单、
