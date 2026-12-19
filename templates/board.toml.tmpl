@@ -72,10 +72,13 @@ admin_netmask = "255.255.255.0"
 # 唯一例外是 DSA 交换板（管理口是 bridge_name 声明的桥、官方脚本会抹掉桥定义），
 # 才显式写 true 并登记理由（当前仅 g68-plus，详见 docs/首启网络对齐官方口径-通用指导.md）。
 admin_ip_watchdog = false
-admin_interface = "eth0"               # 管理口必须是 order 里的某一号
+# 管理口/default 口都是实测值，必须是 order 里的某一号，不必固定 eth0：
+# 官方 easepi-r1/r2 的 .default-network 就是 DEFAULT_INTERFACE=eth3。
+admin_interface = "eth0"
 default_interface = "eth0"
 # 元素形态只有两种：<基址>.ethernet 或 PCI BDF（dddd:bb:dd.f）。
 # 顺序决定 eth0/eth1/... —— 实机 `ip -br link` 对着填，别按直觉。
+# 官方 a2/r1/r2 的 udev 规则每口一条、条数 = 网口数，由本仓四文件同源自动生成。
 order = ["fe2a0000.ethernet", "fe010000.ethernet"]
 roles = ["lan", "auto"]                # 长度必须与 order 一致
 blacklist_modules = []                 # 有驱动抢同一颗 PHY 时在这里禁（如 r8168）
