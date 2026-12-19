@@ -34,6 +34,10 @@ networking_stack = "none"
 [network]
 admin_ip = "192.168.100.1"
 admin_netmask = "255.255.255.0"
+# 官方口径（armbian-easepi/istorenext-init-network）：首启写 static 100.1 后自禁用、
+# 删 .default-network，之后无常驻补地址守护。关闭 watchdog，避免 WAN 口 DHCP 地址
+# 与 192.168.100.1 并存（用户把管理口设成 WAN 后即双 IP）。G68 Plus 保留原机制。
+admin_ip_watchdog = false
 admin_interface = "eth0"       # 插线侧（PCIe 域3 bus 0x31）
 default_interface = "eth0"
 # 顺序即身份：两颗 RTL8168h 都在 PCIe，板载 gmac0/gmac1 在真值树里 disabled。

@@ -32,13 +32,17 @@ networking_stack = "none"
 [network]
 admin_ip = "192.168.100.1"
 admin_netmask = "255.255.255.0"
+# 官方口径（armbian-easepi/istorenext-init-network）：首启写 static 100.1 后自禁用、
+# 删 .default-network，之后无常驻补地址守护。关闭 watchdog，避免 WAN 口 DHCP 地址
+# 与 192.168.100.1 并存（用户把管理口设成 WAN 后即双 IP）。G68 Plus 保留原机制。
+admin_ip_watchdog = false
 admin_interface = "eth2"       # 千兆口（2.5G 两口在前）
 default_interface = "eth0"
 # 口序铁律（2026-10-17 实机定案）：2.5G×2 → 千兆
 order = ["0004:41:00.0", "0003:31:00.0", "fe1b0000.ethernet"]
 roles = ["auto", "auto", "lan"]
 blacklist_modules = []
-note = "admin IP 常驻千兆口或其桥；补地址已收敛到 common/board-standard.inc 的 std_admin_ip_watchdog（实机逻辑原样搬过去，行为不变）"
+note = "官方口径：首启 100.1 落千兆口/其桥，初始化后交还 iNextOS；已按官方关闭常驻 watchdog（admin_ip_watchdog=false）"
 
 [wireless]
 enabled = false

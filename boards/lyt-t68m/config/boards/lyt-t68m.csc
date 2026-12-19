@@ -49,7 +49,7 @@ BOARD_BLACKLIST_MODULES=()
 BOARD_DTB_PKG="linux-dtb-vendor-rk35xx"
 # 管理地址守护（common/board-standard.inc ②b）：默认开。
 # roceos 会重写 /etc/network/interfaces 抹掉管理地址，interfaces 只能管开机那一刻。
-BOARD_ADMIN_WATCHDOG="yes"
+BOARD_ADMIN_WATCHDOG="no"
 
 # ── 无线：登记事实，不参与 eth_order ─────────────────────────────────────────
 # wlan0 由驱动（brcmfmac / aic8800 / mt7915e）自建，udev 不改名、interfaces 不配。
