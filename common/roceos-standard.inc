@@ -80,6 +80,11 @@ function roceos__install() {
 		if ! grep -q '^\[Install\]' "${SDCARD}/etc/systemd/system/${s}"; then
 			printf '\n[Install]\nWantedBy=multi-user.target\n' >>"${SDCARD}/etc/systemd/system/${s}"
 		fi
+		# 官方载荷里只有 roceos.service 是 0666（world-writable），systemd 每次开机
+		# 告警 "marked world-writable"——这是实机启动日志里唯一一处非官方基线的错误。
+		# cp -a 会原样保留载荷权限，这里统一归一到 0644（与其余三个 service 同档）：
+		# 只改权限位、不动文件内容，不改 roceos 的任何运行行为。
+		chmod 0644 "${SDCARD}/etc/systemd/system/${s}"
 	done
 
 	# ── 官方新版 roceos-ai（按需从 overlay 取，指纹钉死）────────────────────
@@ -260,7 +265,7 @@ function roceos__wireless_fixup() {
 # 3) 阶段内自证（任一不成立 → 整机构建失败，不留半成品）
 # ══════════════════════════════════════════════════════════════════════════════
 function roceos__assert() {
-	local fail=0 f sz
+	local fail=0 f sz mode
 
 	for f in opt/roceos/roceos opt/roceos/www/index.html \
 		opt/roceos-ai/server.py opt/roceos-ai/librkllmrt.so \
@@ -275,6 +280,14 @@ function roceos__assert() {
 	for f in roceos.service roceos-ai.service roceos-vision.service; do
 		[[ -L "${SDCARD}/etc/systemd/system/multi-user.target.wants/${f}" ]] \
 			|| { display_alert "missing wants link ${f}" "$EXTENSION" "err"; fail=1; }
+	done
+
+	# service 权限必须是 0644：官方载荷的 roceos.service 是 0666，会让 systemd
+	# 每次启动告警 world-writable（实机 2026-12-19 启动日志里唯一非基线错误）。
+	for f in roceos.service roceos-ai.service roceos-vision.service; do
+		mode=$(stat -c %a "${SDCARD}/etc/systemd/system/${f}" 2>/dev/null)
+		[[ "$mode" == "644" ]] \
+			|| { display_alert "bad mode on ${f}: ${mode:-missing} (want 644)" "$EXTENSION" "err"; fail=1; }
 	done
 
 	[[ -f "${SDCARD}/etc/apt/preferences.d/10-inextos-firmware-conflict" ]] \

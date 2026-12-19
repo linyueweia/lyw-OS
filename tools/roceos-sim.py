@@ -19,6 +19,7 @@ import argparse
 import hashlib
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -75,9 +76,17 @@ def make_payload(path, wireless_kind):
         os.makedirs(os.path.join(fw, "mediatek"), exist_ok=True)
         for f in ("mt7915_wa.bin", "mt7915_wm.bin", "mt7915_rom_patch.bin"):
             open(os.path.join(fw, "mediatek", f), "wb").write(b"M" * 512)
+    def _official_mode(ti):
+        # 官方载荷里只有 roceos.service 是 0666（world-writable，实机开机告警的唯一
+        # 非基线错误）。仿真必须原样复现这一位，才能证明装机归一化（chmod 0644）真的
+        # 把它消除了；用 tar 成员 mode 显式钉死，避免依赖宿主 umask / Windows chmod。
+        if ti.name == "etc/systemd/system/roceos.service":
+            ti.mode = 0o666
+        return ti
+
     with tarfile.open(path, "w:gz") as tf:
         for rel in PAYLOAD_FILES:
-            tf.add(os.path.join(d, rel), arcname=rel)
+            tf.add(os.path.join(d, rel), arcname=rel, filter=_official_mode)
         tf.add(fw, arcname="lib/firmware")
     shutil.rmtree(d, ignore_errors=True)
     h = hashlib.sha256()
@@ -139,13 +148,11 @@ dpkg_deb_stub() {{
 dpkg-deb() {{ dpkg_deb_stub "$@"; }}
 chown() {{ :; }}   # 仿真无 root:/etc/passwd，chown 只影响属主、不影响后续断言
 
-# 本机（Windows/MSYS）建不了原生符号链接，扩展内的 [[ -L ]] 断言无从成立；
-# 此时只跑装机主体，链接与断言语义留给 Linux（CI）验证，检查侧用替身判定。
-if [[ "${{ROCEOS_SIM_SKIP_ASSERT:-0}}" == "1" ]]; then
-	roceos__install
-else
-	post_post_debootstrap_tweaks__{fn}
-fi
+# 跑哪段由 Python 按平台决定（见 run_board 的 tail）：
+#   · Linux/CI：post_post_debootstrap_tweaks__<fn>（装机 + 全部断言，含权限位）
+#   · 本机 Windows：只跑 roceos__install（建不了原生符号链接，断言语义交给 CI）
+#   · --selftest 负例：装机后故意把权限打回 0666，再跑断言，必须报红。
+{tail}
 '''
 
 
@@ -172,7 +179,12 @@ def _safe_extract(t, dest):
         t.extractall(base)
 
 
-def run_board(bid, keep=False):
+def run_board(bid, keep=False, tail_override=None):
+    """把扩展装到假 rootfs 并跑断言。
+
+    tail_override 仅供 --selftest 负例注入：传进去的 shell 会替换 HARNESS 末尾的
+    "跑 install / 跑完整钩子" 分支。正常仿真一律走 None（按平台自动选）。
+    """
     import stage as stage_mod  # noqa: E402  tools/stage.py
 
     cfg = stage_mod.load(bid)
@@ -225,12 +237,16 @@ def run_board(bid, keep=False):
                 x = "/" + x[0].lower() + x[2:]
             return x
 
-        script = HARNESS.format(ext=posix(ext), sha=sha, sdcard=posix(sdcard),
-                                up=posix(up), extname=ro["extension"], bid=bid,
-                                fn=fn, fn_alt=fn + "_roceos")
         # Windows 无 SeCreateSymbolicLinkPrivilege → 链接类断言必须交给 Linux 跑。
         # Linux/CI 上 auto 会走完整钩子（含 roceos__assert），本机走 install-only。
         native = os.name != "nt"
+        if tail_override is None:
+            tail = ('post_post_debootstrap_tweaks__%s' % fn) if native else 'roceos__install'
+        else:
+            tail = tail_override
+        script = HARNESS.format(ext=posix(ext), sha=sha, sdcard=posix(sdcard),
+                                up=posix(up), extname=ro["extension"], bid=bid,
+                                fn=fn, fn_alt=fn + "_roceos", tail=tail)
         env = {**os.environ, "LC_ALL": "C",
                "ROCEOS_SIM_SKIP_ASSERT": "0" if native else "1",
                "ROCEOS_SIM_TEXT_LINKS": "0" if native else "1"}
@@ -269,6 +285,13 @@ def run_board(bid, keep=False):
             if os.path.isfile(u):
                 chk("[Install]" in open(u, encoding="utf-8").read(),
                     "unit 有 [Install] %s" % svc)
+                # 权限位对外补：官方 644 口径。Windows 的 chmod/stat 不改 mode
+                # （实测 open() 建出来永远 0666），本机判它必假红 —— 交给 Linux/CI。
+                if native:
+                    mode = stat.S_IMODE(os.stat(u).st_mode)
+                    chk(mode == 0o644, "unit 权限 0644 %s" % svc, oct(mode))
+                else:
+                    skips.append("unit 权限 0644 %s（Linux 验证）" % svc)
             chk(target_of(os.path.join(
                 s, "etc/systemd/system/multi-user.target.wants", svc)) is not None,
                 "wants 链接 %s" % svc)
@@ -316,11 +339,61 @@ def run_board(bid, keep=False):
             pass  # base 在调用方删除
 
 
+def selftest():
+    """负例自测：证明 0644 权限断言不是装饰（判据失效要报红）。
+
+    仓库惯例（contract-gate/dts-lint/... 的 --selftest）：每条门禁都要能自证
+    "负例不响 = 判据没在干活"。这里造一棵假 rootfs、正常装机后，把 service
+    权限改回官方载荷的 0666，再单跑 roceos__assert —— 必须 exit_with_error。
+
+    权限位只在 Linux/CI 可验（Windows chmod 不改 mode，stat 恒读 0666），故本机
+    只验装机主体，负例跳过并显式说明，交给 Linux/CI 完整钩子（同一份脚本）。
+    """
+    if os.name == "nt":
+        print("[selftest] 本机（Windows）chmod 不改 mode，权限位负例跳过；")
+        print("[selftest] 由 Linux/CI 跑完整钩子 + 本用例验证（本脚本同一份，无 skip 变量）。")
+        return 0
+
+    import stage as stage_mod
+    ids = [b for b in stage_mod.boards() if stage_mod.load(b).get("roceos")]
+    if not ids:
+        print("[selftest] 没有带 roceos 的板，跳过")
+        return 0
+
+    # 负例 tail：装机照常，但把归一化后的 0644 打回 0666，再跑断言。
+    # 若 common/roceos-standard.inc 的 mode 断言被删/写反，这一步会绿 —— 那就是要抓的。
+    neg_tail = r'''
+roceos__install
+chmod 0666 "${SDCARD}/etc/systemd/system/roceos.service"
+roceos__assert
+'''
+    bad = 0
+    for bid in ids:
+        checks, skips, r, base = run_board(bid, tail_override=neg_tail)
+        try:
+            err = r.stderr or ""
+            # 负例必须报红，且红在权限这一条（不是别的断言碰巧挂了）。
+            hit = r.returncode != 0 and "bad mode on roceos.service" in err
+            print("%-14s 负例(0666→红) %s" % (bid, "✓" if hit else "✗"))
+            if not hit:
+                bad += 1
+                print("   rc=%s stderr: %s" % (r.returncode, err.strip().splitlines()[-1][:200]
+                                               if err.strip() else "(empty)"))
+        finally:
+            shutil.rmtree(base, ignore_errors=True)
+    print("\n[selftest] 权限负例 %d 板，红 %d" % (len(ids), bad))
+    return 0 if bad == 0 else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("board", nargs="?")
     ap.add_argument("--keep", action="store_true")
+    ap.add_argument("--selftest", action="store_true",
+                    help="权限断言负例自测（0666 必须报红；仅 Linux 真正执行）")
     a = ap.parse_args()
+    if a.selftest:
+        return selftest()
     import stage as stage_mod
     ids = [a.board] if a.board else stage_mod.boards()
     total = bad = 0
