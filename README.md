@@ -131,7 +131,7 @@ MBR 没有这三个字段，任何容量的卡免修补。
 ## 四、本地使用
 
 ```bash
-# 1) 只校验（离线，约 157 项；Windows 下较慢，Linux/CI 快）
+# 1) 只校验（离线，约 168 项；Windows 下较慢，Linux/CI 快）
 bash tools/verify-all.sh
 
 # 2) 含逐板真实编译（抓 vendor include 链 → cpp + dtc -@ → 通用/专属判据）

@@ -1,0 +1,20 @@
+# kernel-contract-check.py 历史板豁免台账
+#
+# 规则：只有**新增板之前就已经实机验证、且已冻结口径**的板可以登记；
+# 每条必须写清「为什么保留」——新板一律不得沿用这些写法，新增板默认不在这里，
+# 必须 0 ERROR。删掉一条的前提是把对应板 DTS 修到符合 6.1 契约并实机复验。
+#
+# 语法：[boards.<板 id>] 下 <规则编号> = "理由"
+
+[boards.dc-a588]
+KC02 = "最早一块板的遗留写法：include rk3588-linux.dtsi 后在 chosen 里 /delete-property/ bootargs，已实机验证；冻结不改，新板不得模仿"
+
+[boards.hinlink-h88k]
+KC13 = "厂商参考板（h88k）本身在 6.1 下 &dmc okay 且实机稳定运行，已实机验证；冻结不改，新板不默认跟"
+KC15 = "板级树保留了原厂 memory 节点作为取证对齐，已实机验证；WARN 仅提示"
+
+[boards.kickpi-k1]
+KC08 = "PMIC 节点沿用原厂 fcs,suspend-voltage-selector，本板实机验证可用；冻结不改，新板按 6.1 用 rockchip, 前缀"
+
+[boards.lyt-t68m]
+KC08 = "PMIC 节点沿用原厂 fcs,suspend-voltage-selector，本板实机验证可用；冻结不改，新板按 6.1 用 rockchip, 前缀"

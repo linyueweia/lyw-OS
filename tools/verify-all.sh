@@ -122,6 +122,8 @@ for b in "${boards[@]}"; do
 	f="$(ls boards/"$b"/dts/*.dts 2>/dev/null | head -1)"
 	[[ -n "$f" ]] && run "$b dts-lint" python3 tools/dts-lint.py "$f"
 done
+# 6.1 跨内核契约静态门：新板必须 0 ERROR；历史板只在 kernel-contract-allowlist.toml 逐条豁免
+run "kernel-contract-check（6.1 契约 + 历史豁免台账）" python3 tools/kernel-contract-check.py --all
 
 echo
 echo "==== 2c) 公共钩子实跑（假 SDCARD，不需要构建/刷机）===="
@@ -162,7 +164,8 @@ echo
 echo "==== 3) 门禁自测（负例不响 = 判据没在干活）===="
 for t in dts-lint console-rootfs-gate hardware-truth-gate gpt-fix \
          packages-parity-check factory-parity-audit pin-map-audit \
-         spec-pins-crosscheck reverify-factory mk-release; do
+         spec-pins-crosscheck reverify-factory mk-release \
+         dtb-extract factory-facts kernel-contract-check dts-skeleton adapt-board; do
 	[[ -f "tools/$t.py" ]] || continue
 	if grep -q -- "--selftest" "tools/$t.py"; then
 		run "$t --selftest" python3 "tools/$t.py" --selftest

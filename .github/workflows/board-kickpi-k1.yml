@@ -75,6 +75,18 @@ jobs:
       - name: dts-lint 自测
         run: python3 tools/dts-lint.py --selftest
 
+      # 新增板适配工具链（拆固件→事实表→骨架→契约检查→一键体检）的自测与全仓契约检查
+      - name: 新增板适配工具链自测（提取/事实/骨架/契约/流水线）
+        run: |
+          python3 tools/dtb-extract.py --selftest
+          python3 tools/factory-facts.py --selftest
+          python3 tools/dts-skeleton.py --selftest
+          python3 tools/kernel-contract-check.py --selftest
+          python3 tools/adapt-board.py --selftest
+
+      - name: 6.1 跨内核契约检查（新板 0 ERROR，历史板逐条豁免）
+        run: python3 tools/kernel-contract-check.py --all
+
       - name: 公共钩子实跑（假 SDCARD：网口四文件 / 管理地址守护 / 驱动口径）
         run: python3 tools/hooks-sim.py
 
@@ -191,6 +203,11 @@ jobs:
         run: |
           set -e
           python3 tools/dts-lint.py "boards/kickpi-k1/${{ steps.meta.outputs.dts }}"
+
+      - name: 板级 6.1 契约静态门（跨内核规则）
+        run: |
+          set -e
+          python3 tools/kernel-contract-check.py "boards/kickpi-k1/${{ steps.meta.outputs.dts }}" --board "kickpi-k1"
 
       - name: 板级判据自测（负例不响 = 判据没在干活）
         run: |

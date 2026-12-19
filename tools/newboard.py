@@ -49,7 +49,8 @@ def _rewrite_section(text: str, section: str, new_body: str) -> str:
     return pat.sub(new_body.rstrip() + "\n\n", text, count=1)
 
 
-def scaffold(root: str, bid: str, donor: str, name: str | None = None) -> str:
+def scaffold(root: str, bid: str, donor: str, name: str | None = None,
+             blank_dts: bool = False) -> str:
     """在 root 下造出 boards/<bid>/。返回新板目录。失败抛 SystemExit。"""
     if not ID_RE.match(bid):
         raise SystemExit(f"板 id 只能是小写字母/数字/连字符：{bid!r}")
@@ -138,6 +139,27 @@ def scaffold(root: str, bid: str, donor: str, name: str | None = None) -> str:
                      "## 验收判据（实机）\n\n"
                      "TODO：串口到 multi-user.target / 口序 / 打流 / 无线 / 电源行为。\n"
                      .format(nm=name or bid, bid=bid))
+    if blank_dts:
+        # 不继承母板硬件事实：dts 从零生成 6.1 正确骨架（SoC 基类 + chosen + media-drm），
+        # 其余留 TODO 等事实表填（dts-skeleton.py，纯函数调用，不写母板任何节点）。
+        import importlib.util as _iu
+        _spec = _iu.spec_from_file_location(
+            "dts_skeleton", os.path.join(ROOT, "tools", "dts-skeleton.py"))
+        _sk = _iu.module_from_spec(_spec)
+        _spec.loader.exec_module(_sk)
+        soc_m = re.search(r'^soc\s*=\s*"([^"]+)"', t, re.M)
+        fdt_m = re.search(r'^boot_fdt_file\s*=\s*"[^"]*?([^"/]+)\.dtb"', t, re.M)
+        soc = soc_m.group(1) if soc_m else "rk3568"
+        dts_base = fdt_m.group(1) if fdt_m else "%s-%s" % (soc, bid)
+        dts_dir = os.path.join(dst, "dts")
+        if os.path.isdir(dts_dir):
+            for fn in os.listdir(dts_dir):
+                if fn.endswith((".dts", ".dtsi")):
+                    os.unlink(os.path.join(dts_dir, fn))
+        os.makedirs(dts_dir, exist_ok=True)
+        body = _sk.render(soc, bid, name or bid, "vendor")
+        open(os.path.join(dts_dir, dts_base + ".dts"), "w", encoding="utf-8", newline="\n").write(body)
+
     _write_if_absent(os.path.join(dst, "truth", "README.md"),
                      "# truth/ —— 本板取证状态\n\n"
                      "`[truth].kind = \"none\"`（脚手架默认值，必须改成事实）\n\n"
@@ -181,13 +203,14 @@ def main() -> int:
         print(__doc__)
         return 2
     bid = argv[0]
-    donor, name = "dc-a588", None
+    donor, name, blank_dts = "dc-a588", None, False
     if "--from" in argv:
         donor = argv[argv.index("--from") + 1]
     if "--name" in argv:
         name = argv[argv.index("--name") + 1]
+    blank_dts = "--blank-dts" in argv
 
-    scaffold(ROOT, bid, donor, name)
+    scaffold(ROOT, bid, donor, name, blank_dts)
     print(f"✓ 已生成 boards/{bid}/（骨架来自 {donor}，未继承它的 truth/ 与生成物）")
     if genboard(ROOT) != 0:
         print("✗ 生成器失败：先修 board.toml", file=sys.stderr)
@@ -195,20 +218,24 @@ def main() -> int:
     rc, out = gate_one(ROOT, bid)
     print(out.strip())
     print(f"""
-下一步就是 docs/框架标准.md §4 的七步（第 1 步已完成）：
-  2. 填事实表 boards/{bid}/board.toml —— 对着 templates/board.toml.tmpl 逐项改实测值
-     （model / soc / bootconfig / order / wireless / kernel_patches 一个都不能继承母板）；
-  3. 放 DTS：boards/{bid}/dts/ 换成本板真实 DTS，文件头写清来源与重写原因；
-  4. 定取证：boards/{bid}/truth/ 放件并生成 SHA256SUMS，改 [truth] 的 kind/dtb/dts；
+下一步（标准九步，第 1 步已完成；全流程体检用 tools/adapt-board.py）：
+  2. 提事实：拆原厂固件 → 真值 DTB → 事实表（命令见 docs/从原厂固件到板级适配.md）：
+       python3 tools/dtb-extract.py 原厂.img -o boards/{bid}/truth/factory
+       python3 tools/factory-facts.py boards/{bid}/truth/factory/<真值.dtb> -o boards/{bid}/truth/facts.md --json boards/{bid}/truth/facts.json
+  3. 填 board.toml 事实表（硬事实不继承母板）+ 写 DTS：
+       python3 tools/dts-skeleton.py --id {bid} --soc rk3588 --name "..." --facts boards/{bid}/truth/facts.json -o boards/{bid}/dts/<板>.dts --force
+       （或重起骨架时直接加 --blank-dts）
+  4. 定取证：truth/ 归档真值 DTB/DTS + SHA256SUMS，改 [truth]；
      没有就保持 kind="none"，把 truth/README.md 的 TODO 写成"为什么没有、怎么补"；
   5. 写判据：tools/boards/{bid}-parity-check.py（必须带可跑的 --selftest）；
   6. 写入口：boards/{bid}/docs/README.md 的四事实（板 id / SoC / DTB / 取证状态）；
-  7. 四条判据全绿：
-       python3 tools/contract-gate.py {bid}    # 反复跑到 0 条红
-       python3 tools/framework-lint.py         # 骨架八条
-       python3 tools/doc-path-lint.py          # 文档点名的件真在
-       python3 tools/genboard.py --check       # 生成物没漂
-       bash tools/verify-all.sh                # 全仓
+  7. 一键体检 → 红了按提示逐条修：
+       python3 tools/adapt-board.py {bid} --with-dtb --full
+     提交前四条门禁：
+       python3 tools/contract-gate.py {bid}
+       python3 tools/framework-lint.py
+       python3 tools/genboard.py --check
+       bash tools/verify-all.sh
 现在还剩 {out.count('✗')} 条红，就是上面这些待办。
 """)
     return 0
@@ -281,6 +308,18 @@ def selftest() -> int:
                 fails.append(f"push 只改新板时没分片（实得 {changed}）")
         finally:
             pb.ROOT = old
+
+        # --blank-dts：不继承母板 dts，只留 6.1 空白骨架
+        dstb = scaffold(tmp, "zz-blank", "dc-a588", "ZZ Blank", blank_dts=True)
+        bdts = os.listdir(os.path.join(dstb, "dts"))
+        if len(bdts) != 1 or not bdts[0].endswith(".dts"):
+            fails.append("blank-dts 应只生成 1 份 dts，实得 %r" % bdts)
+        else:
+            body = open(os.path.join(dstb, "dts", bdts[0]), encoding="utf-8").read()
+            if "dts-skeleton.py 生成" not in body or "media-drm.dtsi" not in body:
+                fails.append("blank-dts 生成内容不是 6.1 空白骨架")
+            if "dc-a588" in body:
+                fails.append("blank-dts 仍残留母板 id")
 
         rc, out = gate_one(tmp, "zz-new")
         if "没有 board.toml" in out:

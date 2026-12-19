@@ -9,7 +9,7 @@
 
 | 阶段 | 命令 | 管什么 | 红了意味着 |
 |---|---|---|---|
-| 提交前 | `bash tools/verify-all.sh` | 语法 + 契约 + 官方偏离登记门禁 + 全部判据自测 + pin 唯一性 + 钩子/扩展/铺盘实跑 + CI 骨架（当前 157 项） | 不许 push |
+| 提交前 | `bash tools/verify-all.sh` | 语法 + 契约 + 官方偏离登记门禁 + 全部判据自测 + pin 唯一性 + 钩子/扩展/铺盘实跑 + CI 骨架（当前 168 项） | 不许 push |
 | 提交前（含编译） | `bash tools/verify-all.sh --with-dtb` | 再加：逐板抓内核 include 链 → cpp+dtc → 通用/专属判据 | DTS 编不出来或语义不对 |
 | CI gate | `python3 tools/contract-gate.py` | 生成物一致 / 分区表统一 / 公共字段同值 / 网口身份 / **首启网络 ④a** / 取证件指纹 | 契约破了，构建必歪 |
 | CI roceos | `check-roceos.py` → `roceos-sync.py` | 核对官方 `stable_arm` 最新版 → 重建载荷发 release → 同步全仓 pin | 跟版链断 / pin 停旧版 |
@@ -35,7 +35,12 @@
 | `link-audit.py` | **文档断链扫描**：合仓后每个板目录多一层（`boards/<id>/`），`../tools/`、`../.github/` 这类相对引用会静默失效。只跟 `./`、`../` 开头的本地引用（含 markdown 链接与反引号路径），跳过 http/# 与 `legacy/` 历史件 | 每轮 verify-all 执行 |
 | `framework-lint.py` | **标准板骨架八条**：目录五件套 / 四份说明件 / 文档四事实（板 id·SoC·DTB 名·取证状态）/ 五个必表态键 / 取证自洽 / 不继承别人取证 / 判据真能自测（**真跑一次**，不是 grep 源码）/ `audit≠none` 必须有基线。`--matrix` 打六板矩阵 | `--selftest`（9 负例） |
 | `doc-path-lint.py` | **文档点名件在位**：行内代码里的「仓根相对路径」必须在仓里（或板目录下）真存在。与 `link-audit.py` 分工：后者管 `./`、`../`，这条管 `tools/…`、`truth/…` 这类。首段必须是仓内真实顶层目录 —— 内核树/armbian 树路径（`drivers/x.c`、`config/sources/…`）不判。例外写 `doc-path-allowlist.txt`，必须带理由 | `--selftest`（正例 3 / 负例 1 / 不误判 1 / allowlist 2 / 留档豁免 1 / 省略号谓词 3） |
-| `newboard.py` | **新板脚手架**：克隆骨架（不继承母板 truth/ 取证件）→ 生成 `docs/README.md` 与 `truth/README.md` 空壳 → `genboard` → 规划器识别；末尾直接打「七步还差什么」 | `--selftest`（造板→生成→门禁→策划器） |
+| `newboard.py` | **新板脚手架**：克隆骨架（不继承母板 truth/ 取证件）→ 生成 `docs/README.md` 与 `truth/README.md` 空壳 → `genboard` → 规划器识别；`--blank-dts` 用 `dts-skeleton.py` 从零出 6.1 空白骨架（不继承母板事实）；末尾直接打「还差什么」 | `--selftest`（造板→生成→门禁→策划器 + blank-dts） |
+| `dtb-extract.py` | **S1 拆原厂固件**：全镜像扫 FDT 魔数 `0xD00DFEED`，校验头部/解析节点数，按完整度排序输出候选文件 + 偏移/sha256/model + ★推荐真值；坏头/越界自动拒绝 | `--selftest`（多候选排序/推荐/sha/坏头负例） |
+| `factory-facts.py` | **S3 硬件事实表**：解析 phandle→标签/路径，按 9 类输出 Markdown+JSON（以太网/PHY/交换/PCIe/WiFi/灯键扇/电源轨/存储/音频/USB）；并列出 `bootargs`/fiq/`fcs,`/`mali-valhall`/PCIe 缺 config/`rtlgsw`/`rgmii-id` 等跨内核迁移提示 | `--selftest`（事实分类/phandle/提示/JSON） |
+| `dts-skeleton.py` | **S7 空白最小覆盖骨架**：按 SoC 生成 `rk356x/8.dtsi` + PMIC + chosen（无 bootargs）+ fiq disabled + media-drm dtsi + TODO；可吃 facts.json 写事实摘要注释；默认不覆盖已有文件（`--force`） | `--selftest`（双 SoC 骨架过契约检查/摘要/不覆盖） |
+| `kernel-contract-check.py` | **6.1 跨内核契约静态门**：14 条规则（KC01–KC15 去 KC07）编译前秒级拦住已知必错写法；`--all` 逐板查；历史板只能在 `kernel-contract-allowlist.toml` 逐条豁免，新板必须 0 ERROR | `--selftest`（14 规则正负例 + 注释误报 + 白名单语义） |
+| `adapt-board.py` | **新增板一键体检/下一步导航**：汇总 骨架→contract-gate→genboard→dts-lint→kernel-contract→判据自测→官方偏离→framework-lint→（`--with-dtb`）真编译→（`--full`）verify-all，输出就绪度与逐条下一步；`--report` 写 Markdown 报告 | `--selftest`（现有板离线全绿/缺板负例/报告渲染） |
 
 ### 2.2 语义判据（板级 DTB）
 
