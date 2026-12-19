@@ -46,7 +46,8 @@ def run_one(bid, keep=False):
     net, build = cfg["network"], cfg["build"]
     admin_ip = net["admin_ip"]
     admin_iface = net["admin_interface"]
-    watchdog = "yes" if net.get("admin_ip_watchdog", True) else "no"
+    # 对齐官方：默认关 watchdog；仅声明 bridge_name 的 DSA 桥板显式开。
+    watchdog = "yes" if net.get("admin_ip_watchdog", False) else "no"
 
     sdcard = tempfile.mkdtemp(prefix="sim-%s-" % bid)
     os.makedirs(os.path.join(sdcard, "var/lib/dpkg"), exist_ok=True)

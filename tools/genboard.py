@@ -171,7 +171,10 @@ def render(bid, cfg):
             "BOARD_BRIDGE_NAME=\"%s\"\nBOARD_BRIDGE_PORTS=(%s)\n" % (
                 net["bridge_name"], bash_array(net.get("bridge_ports", [])))
         ) if net.get("bridge_name") else "",
-        "@ADMIN_WATCHDOG@": "yes" if net.get("admin_ip_watchdog", True) else "no",
+        # 首启网络对齐官方口径（docs/首启网络对齐官方口径-通用指导.md）：官方
+        # istorenext-init-network 无常驻补地址守护，故默认关。只有 DSA 桥板
+        # （声明 bridge_name，如 g68-plus）才显式 admin_ip_watchdog=true 登记为唯一例外。
+        "@ADMIN_WATCHDOG@": "yes" if net.get("admin_ip_watchdog", False) else "no",
         "@WIRELESS_ENABLED@": "yes" if wl.get("enabled") else "no",
         "@WIRELESS_CHIP@": wl.get("chip", "none"),
         "@WIRELESS_BUS@": wl.get("bus", "none"),

@@ -177,6 +177,27 @@ def check_board(bid, g):
         else:
             g.ok()
 
+    # ④a 首启网络对齐官方口径（docs/首启网络对齐官方口径-通用指导.md）：
+    # 官方 istorenext-init-network 无常驻补地址守护 → 默认关 watchdog。
+    # 只有声明 bridge_name 的 DSA 交换板（当前仅 g68-plus）才允许开，且必须显式声明。
+    # 这道断言抓的是「以后新板照模板手滑开 watchdog」和「桥板忘了开导致首启进不了后台」。
+    net_cfg = cfg.get("network", {})
+    want_wd = "yes" if net_cfg.get("admin_ip_watchdog", False) else "no"
+    got_wd = vals.get("BOARD_ADMIN_WATCHDOG")
+    if got_wd != want_wd:
+        g.err(bid, f"BOARD_ADMIN_WATCHDOG 与 board.toml 不一致（csc={got_wd}, toml={want_wd}）")
+    else:
+        g.ok()
+    is_bridge = bool(net_cfg.get("bridge_name"))
+    if is_bridge and want_wd != "yes":
+        g.err(bid, "DSA 桥板（bridge_name 已声明）必须 admin_ip_watchdog=true，"
+                   "否则官方脚本抹掉桥定义后首启进不了后台")
+    elif not is_bridge and want_wd != "no":
+        g.err(bid, "非桥板必须 admin_ip_watchdog=false（对齐官方口径；"
+                   "开 watchdog 会造成 WAN 口双 IP，仅 DSA 桥板可例外）")
+    else:
+        g.ok()
+
     # ④b 无线：有/无都必须显式登记（AI733 实机无线可用，整合后契约里却没有一处
     #     提到无线 —— "能用的东西在事实源里不存在"，等于漏写，也无从写镜像断言）
     if "wireless" not in cfg:
@@ -554,6 +575,10 @@ def selftest():
     run_case("NETWORKING_STACK 改成 network-manager",
              lambda: _sub(gen, 'NETWORKING_STACK="none"', 'NETWORKING_STACK="network-manager"'),
              "全仓统一值")
+    # ④a 负例：非桥板把 watchdog 手滑开成 yes —— 对齐官方口径要求默认关，必须红。
+    run_case("非桥板开 watchdog（双 IP / 违背官方口径）",
+             lambda: _sub(gen, 'BOARD_ADMIN_WATCHDOG="no"', 'BOARD_ADMIN_WATCHDOG="yes"'),
+             "BOARD_ADMIN_WATCHDOG 与 board.toml 不一致")
     run_case("口序写成非法值", lambda: _sub(gen, 'BOARD_ETH_ORDER=("0003:31:00.0" "0002:21:00.0")',
                                              'BOARD_ETH_ORDER=("eth1" "eth2")'), "口序元素非法")
     run_case("手改生成物（csc 与 toml 不一致）",

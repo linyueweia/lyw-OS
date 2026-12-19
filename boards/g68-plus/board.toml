@@ -40,6 +40,8 @@ admin_netmask = "255.255.255.0"
 # 2026-12-15 实机验证：ifup -a 重建桥→5 从口 forwarding、ping 0% 丢包、ARP 到 br-lan、
 # HTTP 200、reboot 后约 10s 首启自动进后台、eth0 无 IP 冲突 —— 与当年 delegate
 # （不写四文件/整体委托/自建 DHCP）不同，这里四文件同源 + watchdog 全部保留。
+# 全仓默认关 watchdog 对齐官方；本板是唯一例外（DSA 桥板），显式开并登记理由。
+admin_ip_watchdog = true
 admin_interface = "br-lan"
 default_interface = "br-lan"
 # DSA 五口板的管理桥（可选字段，仅本板声明；其它五板不写则走原 static 路径）。

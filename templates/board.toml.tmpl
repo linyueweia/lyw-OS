@@ -67,6 +67,11 @@ networking_stack = "none"              # 本仓由 NetworkManager + roceos 管�
 [network]
 admin_ip = "192.168.100.1"             # 全仓统一管理地址
 admin_netmask = "255.255.255.0"
+# 首启网络按官方标准（istorenext-init-network）：首启写 static 100.1 后自禁用，
+# 之后无常驻补地址守护。默认关 watchdog；绝对不要自己加，否则 WAN 口会双 IP。
+# 唯一例外是 DSA 交换板（管理口是 bridge_name 声明的桥、官方脚本会抹掉桥定义），
+# 才显式写 true 并登记理由（当前仅 g68-plus，详见 docs/首启网络对齐官方口径-通用指导.md）。
+admin_ip_watchdog = false
 admin_interface = "eth0"               # 管理口必须是 order 里的某一号
 default_interface = "eth0"
 # 元素形态只有两种：<基址>.ethernet 或 PCI BDF（dddd:bb:dd.f）。
