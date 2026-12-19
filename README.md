@@ -279,6 +279,7 @@ smartmontools 未启用），离线几秒完成，已进 CI 的 `gate` job。它
   - [03 分区表与镜像](docs/pitfalls/03-分区表与镜像.md)（GPT→MBR / _minimal / 网络栈 / 残次镜像）
   - [04 关机与电源](docs/pitfalls/04-关机与电源.md)（MCU 断电帧 / i2c4m3 / DTS 里的假属性）
   - [05 DTB 与真值](docs/pitfalls/05-DTB与真值.md)（真值优先级 / `dtc -@` / 属性名随内核线变）
+- **首启网络对齐官方口径（通用指导）**：[`docs/首启网络对齐官方口径-通用指导.md`](docs/首启网络对齐官方口径-通用指导.md) —— 官方 `istorenext-init-network` 源码依据 / 默认关 watchdog / DSA 交换板唯一例外（G68）判定与登记
 - **板级证据**：`boards/<id>/docs/`、`boards/<id>/truth/SOURCE.md`
 
 ## 八、上游与 pin
