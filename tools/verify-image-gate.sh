@@ -60,6 +60,7 @@ print(
     n.get("default_interface", "-"),
     ",".join(n.get("blacklist_modules", [])) or "-",
     "yes" if r.get("extension") else "no",
+    n.get("bridge_name", "-"),
     # 发行件口径：下面四项决定「装成什么样」。原来只有单板仓各自断言，
     # 收敛后由契约驱动，六板同一套判据。
     "yes" if b.get("minimal") else "no",
@@ -75,7 +76,7 @@ print(
 PY
 )
 read -r FDT_REL ETH_ORDER ADMIN_IP ADMIN_IF ADMIN_MASK DEFAULT_IF BLACKLIST ROCEOS_EN \
-	MINIMAL NETSTACK EXTS SOC RELEASE \
+	BRIDGE_IF MINIMAL NETSTACK EXTS SOC RELEASE \
 	SHUTDOWN_HOOK SHUTDOWN_FRAME SHUTDOWN_ACTIONS <<<"$CONTRACT"
 [[ "$FDT_REL" == "-" ]] && { echo "  ❌ board.toml 缺 [build].boot_fdt_file"; exit 2; }
 
@@ -312,14 +313,31 @@ else
 
 	IF_F="$M2/etc/network/interfaces"
 	if [[ -f "$IF_F" ]]; then
-		if awk -v i="$ADMIN_IF" -v a="$ADMIN_IP" '
-			$1 == "iface" { f = ($2 == i) ; next }
-			f && $1 == "address" { print ($2 == a) ? "y" : "n"; exit }' "$IF_F" | grep -qx y; then
-			ok "interfaces: $ADMIN_IF static $ADMIN_IP（首访地址落在契约声明的口）"
-		elif grep -q "$ADMIN_IP" "$IF_F"; then
-			bad "interfaces 有 $ADMIN_IP 但不在 $ADMIN_IF 段（地址发给没插线的口）"
+		if [[ "$BRIDGE_IF" != "-" ]]; then
+			# DSA 桥板（全仓唯一例外 g68-plus）：官方 init-network 首启会抹桥，
+			# 所以构建期必须保留桥定义 + 管理地址，且 watchdog 自愈。
+			if awk -v i="$ADMIN_IF" -v a="$ADMIN_IP" '
+				$1 == "iface" { f = ($2 == i) ; next }
+				f && $1 == "address" { print ($2 == a) ? "y" : "n"; exit }' "$IF_F" | grep -qx y; then
+				ok "桥板 interfaces: $ADMIN_IF static $ADMIN_IP（官方抹桥，构建期必须给）"
+				grep -q "bridge-ports" "$IF_F" \
+					&& ok "桥板 interfaces 有 bridge-ports（面板从口在桥内）" \
+					|| bad "桥板 interfaces 缺 bridge-ports（面板口不在桥内，首访不可达）"
+			elif grep -q "$ADMIN_IP" "$IF_F"; then
+				bad "桥板 interfaces 有 $ADMIN_IP 但不在 $ADMIN_IF 段（地址发给没插线的口）"
+			else
+				bad "桥板 interfaces 无 $ADMIN_IP（官方抹桥且构建期没兜底，首访后台不可达）"
+			fi
 		else
-			bad "interfaces 无 $ADMIN_IP（首访后台不可达）"
+			# 非桥板：对齐官方 —— 构建期只留 lo，static 100.1 完全由官方
+			# istorenext-init-network 首启读 .default-network 写入。绝不写死管理地址。
+			if grep -qE "^[[:space:]]*address[[:space:]]+" "$IF_F"; then
+				bad "非桥板 interfaces 写死了 static 地址（违背官方：应由 init-network 首启写）"
+			elif grep -q "iface lo inet loopback" "$IF_F"; then
+				ok "interfaces: 仅 lo 骨架（static 100.1 由官方 init-network 首启写，对齐官方）"
+			else
+				bad "interfaces 缺 lo 骨架（ifupdown 无合法输入）"
+			fi
 		fi
 	else
 		bad "缺 /etc/network/interfaces"

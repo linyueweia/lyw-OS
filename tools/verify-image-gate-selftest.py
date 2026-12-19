@@ -53,6 +53,8 @@ def contract(bid):
         "default": n.get("default_interface", "-"),
         "black": n.get("blacklist_modules", []),
         "roceos": bool(r.get("extension")),
+        "bridge": n.get("bridge_name", "-"),
+        "bridge_ports": n.get("bridge_ports", []),
         "power": w.get("power", {}),
     }
 
@@ -86,10 +88,18 @@ def build(tmp, bid):
             f.write(f'SUBSYSTEM=="net", ACTION=="add", KERNELS=="{dev}", NAME:="eth{i}"\n')
     open(os.path.join(M2, "root/.default-network"), "w").write(
         f"DEFAULT_INTERFACE={c['default']}\n")
-    open(os.path.join(M2, "etc/network/interfaces"), "w").write(
-        "auto lo\niface lo inet loopback\n"
-        f"auto {c['iface']}\niface {c['iface']} inet static\n"
-        f"    address {c['ip']}\n    netmask {c['mask']}\n")
+    if c["bridge"] != "-":
+        # DSA 桥板（g68-plus）：官方 init-network 抹桥，构建期必须给桥+地址
+        ports = " ".join(c["bridge_ports"])
+        open(os.path.join(M2, "etc/network/interfaces"), "w").write(
+            "auto lo\niface lo inet loopback\n"
+            f"auto {c['bridge']}\niface {c['bridge']} inet static\n"
+            f"    address {c['ip']}\n    netmask {c['mask']}\n"
+            f"    bridge-ports {ports}\n    bridge-stp off\n    bridge-fd 0\n")
+    else:
+        # 非桥板：对齐官方 —— 构建期只留 lo，static 100.1 由官方脚本首启写
+        open(os.path.join(M2, "etc/network/interfaces"), "w").write(
+            "auto lo\niface lo inet loopback\n")
     for m in c["black"]:
         open(os.path.join(M2, "etc/modprobe.d", m + ".conf"), "w").write(
             f"install {m} /bin/false\n")
@@ -209,8 +219,10 @@ def main():
            "eth_order = 0003:31:00.0,0002:21:00.0" in OUT and reds("eth_order") == 0, OUT)
         ck("udev 逐口对齐",
            "udev: 0003:31:00.0 → eth0" in OUT and "udev: 0002:21:00.0 → eth1" in OUT, OUT)
-        ck("interfaces 地址落在 eth0", "interfaces: eth0 static 192.168.100.1" in OUT, OUT)
-        ck(".default-network = eth0", ".default-network = DEFAULT_INTERFACE=eth0" in OUT, OUT)
+        ck("非桥板 interfaces 仅 lo（static 100.1 交官方脚本首启写）",
+           "interfaces: 仅 lo 骨架" in OUT, OUT)
+        ck(".default-network = eth0（官方脚本首启写 100.1 的输入）",
+           ".default-network = DEFAULT_INTERFACE=eth0" in OUT, OUT)
         ck("r8168 已被拦（契约黑名单）", "驱动黑名单：r8168 已被 install /bin/false 拦住" in OUT, OUT)
 
         print("\n==== ⑩ roceos 收尾：载荷 / service / nginx 站点 ====")
@@ -265,6 +277,14 @@ def main():
         run("ai-733", M1, M2)
         ck("udev 引用契约未声明的口 ⇒ 红（死规则）",
            "❌ udev 规则引用了契约未声明的口" in OUT, OUT)
+
+        # 对齐官方：非桥板若被写死 static 100.1（回到旧构建期兜底做法）必须红。
+        M1, M2 = build(tmp, "ai-733")
+        with open(os.path.join(M2, "etc/network/interfaces"), "a") as f:
+            f.write("auto eth0\niface eth0 inet static\n    address 192.168.100.1\n")
+        run("ai-733", M1, M2)
+        ck("非桥板 interfaces 写死 static ⇒ 红（违背官方：应交给 init-network 首启写）",
+           "❌ 非桥板 interfaces 写死了 static 地址" in OUT, OUT)
 
         M1, M2 = build(tmp, "ai-733")
         for f in os.listdir(os.path.join(M2, "etc/modprobe.d")):

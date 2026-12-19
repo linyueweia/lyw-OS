@@ -73,9 +73,11 @@ function post_family_tweaks__std_network() {
 	echo "DEFAULT_INTERFACE=${BOARD_DEFAULT_IFACE}" > "${SDCARD}/root/.default-network"
 
 	if [[ -n "${BOARD_BRIDGE_NAME:-}" ]]; then
-		# DSA 交换板（坑库 02.5）：管理口是包含全部面板从口的桥，地址必须加在桥上
-		# （加在成员口会被桥吞掉）。用 ifupdown-ng 原生 bridge 语法声明，开机建桥，
-		# 不新增任何服务；未声明桥的板仍走下面的 plain static 路径，产物逐字节不变。
+		# DSA 交换板（坑库 02.5）：全仓唯一例外（当前仅 g68-plus，用户指定不动）。
+		# 官方 init-network 脚本首启会覆盖 interfaces 并抹掉 bridge-ports → 建不出桥 →
+		# 面板口全 DOWN、100.1 永不落地。所以桥板必须构建期给桥定义 + 配套 watchdog 自愈。
+		# 管理口是包含全部面板从口的桥，地址必须加在桥上（加在成员口会被桥吞掉）。
+		# 未声明桥的板（五板）走下面的 lo-only 路径，static 100.1 交给官方脚本首启写。
 		local bridge_ports_str
 		bridge_ports_str="$(IFS=' '; echo "${BOARD_BRIDGE_PORTS[*]}")"
 		cat > "${SDCARD}/etc/network/interfaces" <<- EOF
@@ -90,13 +92,13 @@ function post_family_tweaks__std_network() {
 			    bridge-fd 0
 		EOF
 	else
+		# 非桥板：完全对齐官方 armbian-easepi —— 构建期不写 static 100.1。
+		# 官方 istorenext-init-network.service（Before=networking.service，框架强制 enable）
+		# 首启读 /root/.default-network 把 100.1 写到 default 口，写后自禁用并删 .default-network。
+		# 这里只留 lo 骨架，保证 ifupdown 有合法输入；管理地址完全由官方脚本首启落盘。
 		cat > "${SDCARD}/etc/network/interfaces" <<- EOF
 			auto lo
 			iface lo inet loopback
-			auto ${BOARD_ADMIN_IFACE}
-			iface ${BOARD_ADMIN_IFACE} inet static
-			    address ${BOARD_ADMIN_IP}
-			    netmask ${BOARD_ADMIN_NETMASK}
 		EOF
 	fi
 
@@ -105,12 +107,19 @@ function post_family_tweaks__std_network() {
 		exit_with_error "eth_order 回读不一致：$(cat "${SDCARD}/etc/eth_order")"
 	grep -q "KERNELS==\"${BOARD_ETH_ORDER[0]}\", NAME:=\"eth0\"" "$rule_file" ||
 		exit_with_error "udev 规则缺 eth0（${BOARD_ETH_ORDER[0]}）"
-	# 注意：heredoc 用 `<<-` 只剥 tab，行内还留着对齐用的空格 ——
-	# 断言必须容忍前导空白，否则会在"内容明明写对了"的情况下 exit_with_error。
-	# （这条曾被 hooks-sim.py 抓出来：断言从未在本地执行过，一直等着真构建才炸。）
-	grep -qE "^[[:space:]]*address[[:space:]]+${BOARD_ADMIN_IP}\$" \
-		"${SDCARD}/etc/network/interfaces" ||
-		exit_with_error "interfaces 未写入管理地址 ${BOARD_ADMIN_IP}"
+	# .default-network 是官方 init-network 首启写 100.1 的唯一输入 —— 必须在位且正确，
+	# 否则官方脚本会退回「取最大 ethN」的兜底口，用户已验证的插线口就进不去后台。
+	grep -qx "DEFAULT_INTERFACE=${BOARD_DEFAULT_IFACE}" "${SDCARD}/root/.default-network" ||
+		exit_with_error ".default-network 回读不一致：$(cat "${SDCARD}/root/.default-network")"
+	# 静态地址断言只对桥板做：非桥板对齐官方，static 100.1 由官方脚本首启写入，
+	# 构建期 interfaces 只留 lo（镜像门禁按是否有桥分支断言，见 verify-image-gate.sh ⑨）。
+	if [[ -n "${BOARD_BRIDGE_NAME:-}" ]]; then
+		# 注意：heredoc 用 `<<-` 只剥 tab，行内还留着对齐用的空格 ——
+		# 断言必须容忍前导空白，否则会在"内容明明写对了"的情况下 exit_with_error。
+		grep -qE "^[[:space:]]*address[[:space:]]+${BOARD_ADMIN_IP}\$" \
+			"${SDCARD}/etc/network/interfaces" ||
+			exit_with_error "桥板 interfaces 未写入管理地址 ${BOARD_ADMIN_IP}"
+	fi
 	for dev in "${BOARD_ETH_ORDER[@]}"; do
 		[[ "$dev" == *".ethernet" || "$dev" =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9]$ ]] ||
 			exit_with_error "口序元素既不是 <基址>.ethernet 也不是 PCI BDF：$dev"

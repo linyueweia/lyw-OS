@@ -123,13 +123,23 @@ post_family_tweaks__std_disable_smartmontools
             "udev 规则缺 eth0 → 口序第一口")
         iface = open(os.path.join(sdcard, "etc/network/interfaces")).read() \
             if os.path.exists(os.path.join(sdcard, "etc/network/interfaces")) else ""
-        chk("address %s" % admin_ip in iface, "interfaces 里没有管理地址")
         bridge_name = net.get("bridge_name", "")
         if bridge_name:
+            # DSA 桥板（全仓唯一例外 g68-plus）：构建期保留桥定义 + 管理地址，
+            # 因为官方 init-network 首启会抹桥；配套 watchdog 自愈。
+            chk("address %s" % admin_ip in iface,
+                "桥板 interfaces 里没有管理地址（官方脚本会抹桥，必须构建期给）")
             chk("iface %s inet static" % bridge_name in iface,
                 "DSA 桥板 interfaces 缺 iface %s inet static" % bridge_name)
             chk("bridge-ports %s" % " ".join(net.get("bridge_ports", [])) in iface,
                 "DSA 桥板 interfaces 缺 bridge-ports 声明")
+        else:
+            # 非桥板：完全对齐官方 —— 构建期只留 lo，static 100.1 由官方
+            # istorenext-init-network 首启读 .default-network 写入。不得写死管理地址。
+            chk("iface lo inet loopback" in iface,
+                "非桥板 interfaces 缺 lo 骨架（ifupdown 需要合法输入）")
+            chk("address %s" % admin_ip not in iface,
+                "非桥板 interfaces 写死了管理地址（违背官方：应由 init-network 首启写）")
         dn = os.path.join(sdcard, "root/.default-network")
         chk(os.path.exists(dn) and net["default_interface"] in open(dn).read(),
             ".default-network 没写默认口")
