@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""roceos-sync.py —— 全自动跟官方 roceos（iNextOS 网页后台）版本（四仓各跑一份）。
+"""roceos-sync.py —— 全自动跟官方 roceos（iNextOS 网页后台）版本（合仓后全仓一份）。
 
 不依赖任何 secret，只用 job 自带的 GITHUB_TOKEN：下官方包 → 按官方安装映射重建本仓载荷 →
 打包算 sha → 交回 workflow 发 release / 改两处 pin（workflow 只读 pin，不改它）/ 触发整机构建。
@@ -20,13 +20,14 @@
     manifest.json、required-packages.json  → 安装器消费，不进镜像
 
 用法：
-    python3 tools/roceos-sync.py --repo lyw-rr                # 有新版本才动
-    python3 tools/roceos-sync.py --repo lyw-rr --dry-run      # 只探测 + 下载校验
-    python3 tools/roceos-sync.py --repo lyw-rr --force 3.0.2  # 强制按指定版本重建（测试）
+    python3 tools/roceos-sync.py                              # 有新版本才动（默认 --repo lyw-OS）
+    python3 tools/roceos-sync.py --dry-run                    # 只探测 + 下载校验
+    python3 tools/roceos-sync.py --force 3.0.2                # 强制按指定版本重建（测试）
 退出码：0 = 已是最新（未改动）；10 = 已重建并改好两处 pin；2 = 输入/网络/校验失败。
 """
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -46,14 +47,10 @@ UA = "lyw-ci/1.0 (+github actions)"
 # 这些目录整棵替换（旧版本带 hash 名的资产不清掉会越滚越大）
 WHOLE_DIRS = ("www",)
 
-REPO_META = {
-    # key 只是「这份扩展属于哪个仓」的标签，脚本只写 --repo-dir 本地工作区，不跨仓推送。
-    # lyw-kk / lyw-hh 已于 2026-12-12 删库，保留 key 是为了历史扩展文件仍可被指名重建。
-    "lyw-kk": "extensions/kickpi-k1-roceos.sh",
-    "lyw-OS": "extensions/t68m-roceos.sh",
-    "lyw-rr": "extensions/lyw-rr-roceos.sh",
-    "lyw-hh": "extensions/lyw-hh-roceos.sh",
-}
+# 合仓后只有 lyw-OS 一个仓：pin 分布在 official-roceos.txt（唯一真源）+
+# boards/*/extensions/*.sh（六块板扩展里的 ROCEOS_PAYLOAD_SHA256 自证）。
+# --repo 仅用于拼 GitHub release URL（linyueweia/<repo>），保留旧写法兼容。
+DEFAULT_REPO = "lyw-OS"
 
 
 # ────────────────────────── 小工具 ──────────────────────────
@@ -239,21 +236,16 @@ def verify_payload(path, expect_version, expect_roceos_sha=None, log=print):
     return rsha, size
 
 
-def patch_pins(repo_dir, repo, old_sha, new_sha, old_url, new_url, kv, txt, header, log=print):
-    """改两处 pin：扩展里的 ROCEOS_PAYLOAD_SHA256 + official-roceos.txt（唯一真源）。
+def patch_pins(repo_dir, old_sha, new_sha, kv, txt, header, log=print):
+    """改 pin：各板扩展里的 ROCEOS_PAYLOAD_SHA256（六块板）+ official-roceos.txt（唯一真源）。
 
     为什么不改 .github/workflows/build.yml：GITHUB_TOKEN 是 GitHub App token，权限集合里
     没有 workflows ⇒ 任何包含 workflow 文件的推送都会被硬拒
       remote rejected: refusing to allow a GitHub App to create or update workflow
       `.github/workflows/build.yml` without `workflows` permission
     结果就是「载荷发好了、pin 也改了、push 红了、pin 永远落不了地」（2026-11-02 跟 3.0.3
-    实录，kk/OS 两仓同款）。workflow 现在运行时从本 txt 读 payload_url/payload_sha256。
+    实录）。workflow 现在运行时从本 txt 读 payload_url/payload_sha256，本身不存 pin。
     """
-    ext = os.path.join(repo_dir, REPO_META[repo])
-    s = open(ext, encoding="utf-8", newline="").read()
-    if old_sha not in s:
-        raise SystemExit("!! %s 里找不到旧 sha %s" % (ext, old_sha[:16]))
-
     # 反断言先做（在写任何文件之前，避免留下半成品）：workflow 里不许再出现任何载荷 URL。
     # 有人把字面量加回来时立刻红在这里，而不是等到推送被 GitHub 拒（那一轮跟版全白跑）。
     wf = os.path.join(repo_dir, ".github/workflows/build.yml")
@@ -267,18 +259,32 @@ def patch_pins(repo_dir, repo, old_sha, new_sha, old_url, new_url, kv, txt, head
             "请改成从 official-roceos.txt 读取（见 Fetch roceos payload 那一步）"
             % (wf, ",".join(map(str, hits))))
 
-    open(ext, "w", encoding="utf-8", newline="").write(s.replace(old_sha, new_sha))
+    # 六板扩展全部改到同一个新 sha（漏一块 → contract-gate / verify-all 的
+    # 「扩展 pin 与 txt 同值」断言会红）。先全读全验，再统一写，避免半成品。
+    exts = []
+    for p in sorted(glob.glob(os.path.join(repo_dir, "boards", "*", "extensions", "*.sh"))):
+        s = open(p, encoding="utf-8", newline="").read()
+        if "ROCEOS_PAYLOAD_SHA256" in s:
+            exts.append((p, s))
+    if not exts:
+        raise SystemExit("!! 没找到带 ROCEOS_PAYLOAD_SHA256 的板级扩展（boards/*/extensions/*.sh）")
+    bad = [os.path.relpath(p, repo_dir) for p, s in exts if old_sha not in s]
+    if bad:
+        raise SystemExit("!! 这些扩展里找不到旧 sha %s：%s" % (old_sha[:16], ", ".join(bad)))
+    for p, s in exts:
+        open(p, "w", encoding="utf-8", newline="").write(s.replace(old_sha, new_sha))
 
     write_kv(txt, kv, header)
-    log("  两处 pin 已更新：%s / official-roceos.txt（workflow 运行时读 txt，本身不含 pin）"
-        % os.path.basename(ext))
+    log("  pin 已更新：official-roceos.txt + %d 份板级扩展（%s）"
+        % (len(exts), ", ".join(os.path.relpath(p, repo_dir).replace(os.sep, "/") for p, _ in exts)))
 
 
 # ────────────────────────── main ──────────────────────────
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", required=True, choices=sorted(REPO_META))
+    ap.add_argument("--repo", default=DEFAULT_REPO,
+                    help="仅用于拼 release URL：linyueweia/<repo>（合仓后固定 lyw-OS）")
     ap.add_argument("--repo-dir", default=".")
     ap.add_argument("--out", default="roceos-payload.tar.gz")
     ap.add_argument("--dry-run", action="store_true")
@@ -363,7 +369,7 @@ def main(argv=None):
         "# 扩展里的 ROCEOS_PAYLOAD_SHA256 必须与之同值（CI 有断言）。",
         "# 查版本：GET " + BASE + "/api/v1/updates/check?version=<当前>&channel=stable_arm&arch=arm64",
         "# 取包：  GET " + BASE + "/api/v1/updates/packages/<filename>（sha256 由接口给，脚本会校验）",
-        "# 重建：  python3 tools/roceos-sync.py --repo <本仓>（四仓各一份，只用 GITHUB_TOKEN）",
+        "# 重建：  python3 tools/roceos-sync.py（全仓一份：写 official-roceos.txt + 六板扩展 pin）",
         "# 别手改 version/payload_sha256/payload_url —— 下次同步会覆盖；要钉死请停用 sync 工作流。",
     ]
     # 保留原文件里人手写的解释性注释（历史取证备注），别被自动重写冲掉
@@ -374,7 +380,7 @@ def main(argv=None):
     for l in old_header:
         if l not in header:
             header.append(l)
-    patch_pins(repo_dir, a.repo, old_sha, new_sha, old_url, new_url, kv2, txt, header)
+    patch_pins(repo_dir, old_sha, new_sha, kv2, txt, header)
 
     env = os.path.join(repo_dir, ".roceos-sync.env")
     with open(env, "w", encoding="utf-8", newline="\n") as f:

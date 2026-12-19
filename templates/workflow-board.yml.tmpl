@@ -73,8 +73,10 @@ jobs:
 
       # 扩展里的 [[ -L ]] 类断言只有在真 Linux 上才成立（Windows 建不了原生符号链接），
       # 所以这一步在 CI 跑完整钩子：装机 + 自证全走一遍，假载荷 3 秒。
-      - name: roceos 扩展实跑（假载荷装到假 rootfs，含全部链接断言）
-        run: python3 tools/roceos-sim.py
+      - name: roceos 扩展实跑 + 权限负例自测（假载荷装到假 rootfs，含全部链接断言）
+        run: |
+          python3 tools/roceos-sim.py
+          python3 tools/roceos-sim.py --selftest
 
       - name: 构建树铺盘自检（DTS/补丁/扩展/overlay 真的会被框架看到）
         run: |

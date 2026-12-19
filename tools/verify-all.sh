@@ -152,6 +152,9 @@ if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
 else
 	run "roceos-sim 六板全跑"        python3 tools/roceos-sim.py
 fi
+# 负例自测：把归一化后的 service 权限打回官方载荷的 0666，断言必须报红。
+# Windows 的 chmod 不改 mode，本机只打印跳过并 rc=0；Linux/CI 真执行。
+run "roceos-sim 权限负例自测"     python3 tools/roceos-sim.py --selftest
 
 echo
 echo "==== 3) 门禁自测（负例不响 = 判据没在干活）===="
@@ -198,9 +201,13 @@ WF=".github/workflows/build.yml"
 # 一个坏文件上"部分通过"，把解析错误伪装成别的毛病。顺序不能颠倒。
 runs "CI 文件可被 YAML 解析（否则 GitHub 侧 0 个 job）" \
 	"python3 -c 'import yaml,sys;yaml.safe_load(sys.stdin)' < '$WF'"
-for j in gate upstream dtb build publish; do
+for j in gate upstream roceos dtb build publish; do
 	runs "CI 含 job: $j" "grep -qE '^  ${j}:' '$WF'"
 done
+# roceos 跟版 job 在 9203589d 合仓时整段被漏掉，官方 3.0.20 十几天没跟上而没人发现。
+# 这两条把它钉死：版本核对 + 自动跟版都必须真的接在 CI 里。
+runs "CI 跑 roceos 版本核对（check-roceos.py）" "grep -q 'tools/check-roceos.py' '$WF'"
+runs "CI 跑 roceos 跟版（roceos-sync.py）"     "grep -q 'tools/roceos-sync.py' '$WF'"
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
 runs "CI 跑 link-audit（文档断链）"    "grep -q 'tools/link-audit.py' '$WF'"
 runs "CI 跑编排推演"                "grep -q 'workflow-plan-lint.py' '$WF'"

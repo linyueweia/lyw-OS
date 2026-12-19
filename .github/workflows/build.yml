@@ -94,8 +94,10 @@ jobs:
 
       # 扩展里的 [[ -L ]] 类断言只有在真 Linux 上才成立（Windows 建不了原生符号链接），
       # 所以这一步在 CI 跑完整钩子：装机 + 自证全走一遍，假载荷 3 秒。
-      - name: roceos 扩展实跑（假载荷装到假 rootfs，含全部链接断言）
-        run: python3 tools/roceos-sim.py
+      - name: roceos 扩展实跑 + 权限负例自测（假载荷装到假 rootfs，含全部链接断言）
+        run: |
+          python3 tools/roceos-sim.py
+          python3 tools/roceos-sim.py --selftest
 
       - name: 构建树铺盘自检（DTS/补丁/扩展/overlay 真的会被框架看到）
         run: |
@@ -183,6 +185,90 @@ jobs:
           echo "pin=${want}  head=${got}"
           if [ "$want" != "$got" ]; then
             echo "::notice::上游有更新（${want} → ${got}），本次构建继续，需人工确认是否跟版"
+          fi
+
+  # ── ②b roceos 跟版（全仓一次：核对 → 重建载荷 → 发 release → 改全仓 pin）──
+  # 2026-12-12 合仓（9203589d）时这个 job 整段被漏掉，之后官方 3.0.20（12-14）
+  # 一直没跟；verify-all §5 现在断言它必须存在，防止再静默消失。
+  roceos:
+    name: roceos 跟版（核对 → 重建载荷 → 发 release → 改 pin）
+    needs: upstream
+    # 单行 if：多行 `if: |` 会被当成带换行的表达式（见下方 dtb 的踩坑注释）。
+    # 上游比对失败不该吞掉跟版；本次没有要构建的板（count=0）时跳过（空计划不写仓库）。
+    if: "!cancelled() && needs.gate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'check')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 跟版成功后要把 pin 提交推回主干，必须落在分支上（不是 detached HEAD）
+          ref: ${{ github.ref_name }}
+
+      - name: 核对「镜像内置版本」vs 官方 stable_arm/arm64
+        id: ver
+        run: |
+          set +e
+          python3 tools/check-roceos.py --pinned official-roceos.txt --summary "$GITHUB_STEP_SUMMARY"
+          rc=$?
+          # 0=一致 1=落后（下一步自动跟版，这里不判红）2=输入/网络错误 ⇒ 红
+          case "$rc" in
+            0|1) ;;
+            *) echo "!! roceos 版本核对失败（rc=$rc）"; exit "$rc" ;;
+          esac
+
+      - name: 跟版（下官方包 → 按安装映射重建载荷 → 改 pin）
+        id: sync
+        # 手动「只检查」模式不写仓库；其余一律试一次（已是最新时 rc=0，几秒退出）
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.task != 'check' }}
+        run: |
+          set +e
+          python3 tools/roceos-sync.py --repo lyw-OS
+          rc=$?
+          # 0=已最新 10=已重建并改好 pin 2=输入/网络/校验失败
+          case "$rc" in
+            0)  echo "已是最新，无需重建"; echo "new=0" >> "$GITHUB_OUTPUT" ;;
+            10) echo "new=1" >> "$GITHUB_OUTPUT" ;;
+            *)  echo "!! 跟版失败（rc=$rc）"; exit "$rc" ;;
+          esac
+
+      - name: 发本仓 release + 提交 pin + 推回主干
+        if: steps.sync.outputs.new == '1'
+        run: |
+          set -eu
+          . ./.roceos-sync.env
+          echo "新版本 $NEW_VERSION | 载荷 sha256=$NEW_SHA | roceos=$ROCEOS_SHA"
+          ls -l roceos-payload.tar.gz
+
+          # ① 发 release（tag 已存在就覆盖资产）
+          if gh release view "$NEW_TAG" >/dev/null 2>&1; then
+            gh release upload "$NEW_TAG" roceos-payload.tar.gz --clobber
+          else
+            NOTE="官方包 $PKG_FILENAME（已按接口给的 sha256/size 校验）; roceos sha256=$ROCEOS_SHA; 由 build.yml 的 roceos job 自动生成"
+            gh release create "$NEW_TAG" roceos-payload.tar.gz \
+              --title "roceos 载荷 $NEW_VERSION" \
+              --notes "$NOTE"
+          fi
+
+          # ② 提交 pin：只 add 跟版脚本真正会改的文件（txt 真源 + 六板扩展自证）。
+          #    绝不能把 .github/workflows/** 带进这次推送 —— GITHUB_TOKEN 没有 workflows
+          #    权限，带上必被 GitHub 拒，整条跟版链就红在这最后一步（2026-11-02 实录）。
+          git config user.name  'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add official-roceos.txt boards/*/extensions/*.sh
+          if git diff --cached --quiet; then
+            echo "pin 没有变化（可能已同步过），跳过提交"
+          else
+            if git diff --cached --name-only | grep -qE '^\.github/workflows/'; then
+              echo "!! 这次提交会改到 workflow（GITHUB_TOKEN 无 workflows 权限 ⇒ 推送必被拒）:"
+              git diff --cached --name-only | grep -E '^\.github/workflows/'
+              exit 1
+            fi
+            git commit -m "chore(roceos): 跟官方 $NEW_VERSION —— 载荷重建 + pin 同步（自动）"
+            # 显式写 ref：checkout 出来的可能是 detached HEAD，裸 `git push` 会报
+            # "You are not currently on a branch"。
+            git push origin HEAD:${GITHUB_REF_NAME}
           fi
 
   # ── ③ 板级 DTB 快验（matrix）─────────────────────────────────────────────
