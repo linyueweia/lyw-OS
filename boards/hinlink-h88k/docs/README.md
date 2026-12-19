@@ -22,10 +22,13 @@
 | `extras/audio-naming.sh` | 声卡命名（本板 HDA/HDMI 混排，靠脚本归名）。 |
 | `lyw-hh-clock` / `lyw-hh-leds` 扩展 | 时钟树与面板灯，属于本板硬件形态。 |
 
-## 一处已收敛的实现（别在板里再写一遍）
+## 一处已收敛并改为官方口径的实现（别在板里再写一遍）
 
-管理地址守护 `192.168.100.1` 原在旧仓 `lyw-hh/extensions/lyw-hh-net.sh`，现已收敛到
-`common/board-standard.inc` 的 `std_admin_ip_watchdog`（实机逻辑原样搬，行为不变）。
+首启管理地址 `192.168.100.1` 由官方 `istorenext-init-network` 首启读 `/root/.default-network` 写入；
+本板 `admin_ip_watchdog = false`（2026-12-19 对齐官方口径），构建期 `interfaces` 只留 `lo`、
+**不安装任何常驻守护**。旧仓 `lyw-hh/extensions/lyw-hh-net.sh` 的守护已收敛到
+`common/board-standard.inc` 的 `std_admin_ip_watchdog`，但默认关闭（仅声明 `bridge_name` 的
+DSA 桥板 G68 例外会启用）。
 板级只保留事实（`[network]`），**不要在 `extensions/` 里写第二份**。
 
 ## 目录索引
@@ -52,6 +55,6 @@
 ## 验收判据（实机）
 
 - 串口 `console=ttyS2,1500000` 到 `Reached target multi-user.target`；
-- `ip -br link` 顺序：两个 2.5G 在前、千兆在后；`192.168.100.1` 常驻千兆口或其桥；
+- `ip -br link` 顺序：两个 2.5G 在前、千兆在后；首启由官方脚本在千兆口写 `192.168.100.1`，初始化后交还系统（单 IP）；
 - 关机/重启正常（本板无 MCU 关机问题）；
 - roceos-ai 起得来且 `NRestarts` 不增长（旧版会 5 秒一崩）。

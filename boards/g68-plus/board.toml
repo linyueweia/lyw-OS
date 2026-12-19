@@ -32,19 +32,23 @@ networking_stack = "none"
 [network]
 admin_ip = "192.168.100.1"
 admin_netmask = "255.255.255.0"
-# 六板统一的标准做法：管理地址由构建期写进 interfaces（static）+ .default-network
-# 找口 + std_admin_ip_watchdog 补回被 roceos 重写抹掉的地址。
-# G68 是六板唯一的 DSA 交换板：eth0 是 RTL8367S 的 conduit（CPU 口，不上面板），
-# 5 个面板口是 DSA 从口 lan1-4/wan。按坑库 02.5「管理口在桥里就把地址加在桥上」，
-# 管理口声明成包含 5 个从口的桥 br-lan，插任意面板口都在同一二层域、都能进后台。
-# 2026-12-15 实机验证：ifup -a 重建桥→5 从口 forwarding、ping 0% 丢包、ARP 到 br-lan、
-# HTTP 200、reboot 后约 10s 首启自动进后台、eth0 无 IP 冲突 —— 与当年 delegate
-# （不写四文件/整体委托/自建 DHCP）不同，这里四文件同源 + watchdog 全部保留。
-# 全仓默认关 watchdog 对齐官方；本板是唯一例外（DSA 桥板），显式开并登记理由。
+# 全仓口径（2026-12-19）：五块非桥板已完全对齐官方 istorenext-init-network ——
+# 构建期 interfaces 只留 lo、static 100.1 由官方脚本首启写，且 admin_ip_watchdog=false
+# （官方没有常驻补地址守护，开着会让 WAN 口双 IP）。见 docs/首启网络对齐官方口径-通用指导.md。
+#
+# G68 是六板唯一样例外（DSA 交换板）：eth0 是 RTL8367S 的 conduit（CPU 口，不上面板），
+# 5 个面板口是 DSA 从口 lan1-4/wan。要让「插任意面板口都能进后台」，五个从口必须收敛进
+# 同一二层域；而官方首启脚本整文件覆盖 interfaces 会抹掉 bridge-ports → 建不出 br-lan →
+# 五口全 DOWN、100.1 永不落地。所以本板显式声明 bridge_name/bridge_ports 并开 watchdog
+# （契约 ④a 强制：声明桥的板必须 true、非桥板必须 false），构建期保留桥定义 + 管理地址。
+# 公共层 std_admin_ip_watchdog 的桥板分支是单一常驻循环：build() 首启自愈重建桥 +
+# 落 100.1；owned() 发现后台已建带 IPv4 的 br-*（如 br-lan1）→ nomaster 解绑成员后
+# flush/down/delete 旧 br-lan，100.1 消失，消除双 IP（2026-12-15/16 实机验证）。
+# 全仓默认关 watchdog；本板是唯一登记例外（见通用指导第 4 节）。
 admin_ip_watchdog = true
 admin_interface = "br-lan"
 default_interface = "br-lan"
-# DSA 五口板的管理桥（可选字段，仅本板声明；其它五板不写则走原 static 路径）。
+# DSA 五口板的管理桥（可选字段，仅本板声明；其它五板不写则走官方 lo-only 路径）。
 bridge_name = "br-lan"
 bridge_ports = ["lan1", "lan2", "lan3", "lan4", "wan"]
 # 只有一个真实 MAC：gmac1(fe010000) 实机 phy_id=0xffff（无 PHY），DTS 已 disabled。
@@ -52,7 +56,7 @@ bridge_ports = ["lan1", "lan2", "lan3", "lan4", "wan"]
 order = ["fe2a0000.ethernet"]
 roles = ["lan"]
 blacklist_modules = []
-note = "两 GMAC 经 RTL8367S 交换芯片扩五口；gmac1 无 PHY 已 disabled ⇒ eth_order 只剩 fe2a0000（eth0=conduit 不上面板）；网络形态沿用六板统一机制（四文件同源 + istorenext + watchdog），管理口落在 DSA 五口桥 br-lan：static 100.1 @ br-lan + .default-network + watchdog，插任意面板口进后台"
+note = "两 GMAC 经 RTL8367S 交换芯片扩五口；gmac1 无 PHY 已 disabled ⇒ eth_order 只剩 fe2a0000（eth0=conduit 不上面板）；管理口落在 DSA 五口桥 br-lan（六板唯一首启网络例外：static 100.1 @ br-lan + .default-network + 桥守护自愈/撤桥；其余五板已对齐官方默认关 watchdog）"
 
 [wireless]
 enabled = true
@@ -68,12 +72,12 @@ extension = "g68-plus-roceos"
 label = "G68 Plus"
 wireless_kind = "mt7916"
 note = """
-无线 = MT7916（PCIe，AX3000，mt7915e 驱动）。固件由 mediatek 提供；
-缺固件时 WiFi 起不来但整机照常启动，所以只 warn 不 err。
+无线 = MT7916（PCIe，AX3000，mt7915e 驱动）。2026-12-14 实机验收：2.4G(ch6)/5G(ch157)
+均可 AP-ENABLED（双 wiphy，hostapd 适配层按 hw_mode 切 phy），wlan0 桥进 br-lan1。
 反断言：overlay 里不得出现用户态 EEE 关闭脚本（1000T EEE 必须由设备树
 的 eee-broken-1000t 关闭，脚本件会与 PHY 属性打架且掩盖真因）。
-```本板尚未上过实机``：本扩展的断言与其它五板同源，但 DTS/扩展全绿不等于
-这台机器能起 —— 见 LEGACY-README 里 6 项待确认。
+本板已上板实机验收（2026-12-14 起；DSA 五口 / 双灯 / 原厂 eeprom / FFmpeg 硬编 /
+首启 br-lan 桥与单 IP 均已实测）；板级入口与验收记录见 boards/g68-plus/docs/README.md。
 """
 
 [extras]
@@ -110,6 +114,6 @@ audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
 min_nodes = 900  # 6.1 dtsi 打底后实测 1021 节点（含 DSA 五口 switch；T68M/K1 同档 ≈900-980）。
                  # 该值仅作 generic-parity 旁证下限：低于它就说明 dts 被截断
                  # （尤其 dtc 漏 -@ 会丢掉 /pinctrl/* 整段）。
-parity = "tools/boards/g68-plus-parity-check.py"   # 115 条，绑真值板级事实 + 6.1 DSA 五口
+parity = "tools/boards/g68-plus-parity-check.py"   # 113 条，绑真值板级事实 + 6.1 DSA 五口
 console_rootfs = true
 image_gate = true

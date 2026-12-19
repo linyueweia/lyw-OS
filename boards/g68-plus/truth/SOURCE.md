@@ -90,7 +90,19 @@
 - v3：上板实测抓出 PCIe Oops（`Missing *config* reg space`），
   三控制器 `reg/reg-names` 按官方 iNextOS 件补 `config` 段；DTS 差异由 7 处升至 8 处，
   判据 102 → 108 条（新增 6 条），二进制层差异断言 8 → 14 项 PASS。
-- v4（本轮）：启动日志又抓出三处 4.19→6.1 接口缺口，全部"缺属性即 probe 失败"型：
+- v4（上一轮）：启动日志又抓出三处 4.19→6.1 接口缺口，全部"缺属性即 probe 失败"型：
   pwm ×6 `-ENXIO: IRQ index 0 not found`、tsadc `-ENXIO/-22`、combphy 取不到时钟复位。
   按 Rockchip 官方 linux-6.1 `rk356x.dtsi` 与同板官方 fnOS 件补齐；DTS 差异 8 → **11 处**，
   判据 108 → **120 条**（新增 12 条），二进制层差异断言 14 → **28 项** PASS。
+- v5（2026-12-14 ~ 12-16，上板实机阶段；不改写 A 原厂真值，只记录本仓 DTS 依实机与 6.1 契约的收敛）：
+  - 12-14 上板实测：`gmac1(fe010000)` 实机 `phy_id=0xffff`（无 PHY）→ `disabled` 并删 `ethernet1` alias；
+    `sdmmc2` 无卡无 pinctrl（启动 20+ 行报错）→ `disabled` 并去 `sdio_pwrseq`；
+    双灯定案：原厂只有 work(PC0+heartbeat)，实机逐脚验证靠近 DC 的可控灯是 **PC4**（电源灯常亮）→ 两灯并列；
+    RTL8367S 改 6.1 标准 DSA 五口（`realtek,rtl8365mb`，port@0-4=lan1-4/wan、port@7=CPU→gmac0）；
+    WiFi 用 PCIe MT7916（原厂 `wireless-wlan` 是 ap6398s SDIO 模板位，保持 disabled），
+    固件/原厂 eeprom/接口命名/hostapd 频段适配走 `assets/` + `extras/hostapd-band-shim.sh`，不写进 DTS。
+  - 12-15 媒体/显示：末尾 `#include "rk3568-media-drm.dtsi"`；板级 quirk 删 `venc-supply`/`vdec-supply` 与 OPP、
+    `rkvdec` 锁频、IOMMU 改双串（实机 `h264_rkmpp`/`hevc_rkmpp` rc=0）。
+  - 12-15/16 首启网络：管理口落 DSA 五口桥 `br-lan`（唯一首启网络例外，`admin_ip_watchdog=true`）；
+    守护单一循环自愈建桥、后台接管后撤桥消除双 IP。属网络/镜像层，不改原厂真值判断。
+  - 判据最终 113 条（`--selftest` 113/113 + 真实 DTB 113/113）；板级入口与实机记录见 `../docs/README.md`。

@@ -71,6 +71,7 @@ T68M 的板级 DTS 早就按官方 EVB 手写了完整的媒体块 + HDMI 路由
 | `.github/workflows/build.yml` | 全仓 CI 的 DTS 预置步骤同上 |
 | `.github/workflows/board-*.yml` | 由模板重新生成（`python3 tools/genboard.py`） |
 | `tools/verify-all.sh` | `--with-dtb` 本地六板编译前同样拷贝公共 dtsi |
+| `tools/boards/generic-parity-check.py` | 公共断言：HDMI TX PHY（`hdptxphy_hdmi0/1`）与 DP PHY（`hdptxphy0/1`）不得同时 `okay`（互斥负例）；媒体节点底线 |
 | `boards/<id>/dts/*.dts` | 每块板末尾统一 `#include` 对应 SoC 家族的公共 dtsi；T68M 也加入（其产物 DTB 逐字节零变化） |
 
 ### 各板接入情况
@@ -157,3 +158,14 @@ dmesg | grep -iE 'rockchip-drm|bound fe.(40|0a)'
   接显示器出登录界面；硬编同时仍为 `h264_rkmpp rc=0`。
   该板 DDC 读 EDID 超时（`i2c read time out` → `failed to get edid`），因此退回 1080p60 兜底时序、
   `card0-HDMI-A-1/2` 状态仍显示 disconnected —— 画面可用，但分辨率不自适应，EDID/DDC 属后续可选项。
+
+## 9. 变更记录与验证边界
+
+- `2947f0c`（2026-12-15）：新增 `rk3568-media-drm.dtsi` / `rk3588-media-drm.dtsi`，六板 dts 末尾 include，
+  `stage.py` / workflow / `verify-all.sh` 铺盘同步，`docs/FFmpeg硬编统一修复.md` 初版。
+- `79982b5`（2026-12-15）：新增 `rk3588-hdmi-display.dtsi`（仅 AI-733 include），
+  `generic-parity-check.py` 加 PHY 互斥断言；AI-733 HDMI 实机出画面、硬编仍 rc=0。
+- 实机验证覆盖：G68 Plus（硬编，12-15）、AI-733（硬编 + HDMI，12-15）；
+  其余四板（DC-A588 / H88K / K1 / T68M）为编译 + 全部门禁通过，**未逐板刷机做 UI 复验**，如实标注。
+- 新板接入只需末尾 include 本 SoC 的公共 dtsi（+ 必要板级 quirk）；G68 的 PMIC 无 `vdd_logic`
+  属个例，不要把它抄到别的板。

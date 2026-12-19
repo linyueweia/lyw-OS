@@ -15,7 +15,8 @@
  *     gmac1(fe010000) 真 PHY phy-handle→mdio/phy@0(tx 0x4f/rx 0x26)；
  *   - RTL8367S 走 6.1 标准 DSA：mdio0/switch@29 realtek,rtl8365mb（binding 覆盖 RTL8367S），
  *     port@0-4=lan1-4/wan + port@7 CPU→gmac0；WiFi=MT7916 走 PCIe（AP6398S 模板保持 disabled）；
- *   - 单一 work 灯 gpio0 PC0 + heartbeat；串口 stdout-path=serial@fe660000:1500000n8；
+ *   - 双灯：电源灯 led-power=gpio0 PC4 常亮（pinctrl led-power-en）；work 灯=gpio0 PC0 + heartbeat；
+ *     串口 stdout-path=serial@fe660000:1500000n8；
  *   - 3 组 PCIe bus-range 错开 00-0f/10-1f/20-2f，仅 3.0 两组 bifurcation。
  * 不再包含：厂商全量 SoC 树 / 反编译数字 phandle / 实机日志倒逼的伪接口适配。
  */

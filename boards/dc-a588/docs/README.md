@@ -36,7 +36,7 @@
 
 1. **本板的出厂真值是**：`linyueweia/DC-A588` → `armbian-conf/dc-a588-bsp-dts/`
    下的 `rk3588-dc-a588.dts` + `.dtsi` + `.dtb`（三件套互相印证，重编属性差异 0）。
-   详见仓库根 `README.md` 第十节。
+   详见 `../truth/SOURCE.md` 与 `../truth/README.md`。
 2. `extracted.dts` 曾被误当作"板上实际运行 DTB"，据此得出的 LED / 风扇 / 电源轨
    结论**全部是错的**，已逐条回退。教训：反编译件先看根节点 `model` 再谈依据。
 3. 反编译产物 phandle 是十六进制、无 label，也不可直接编译；能编译的只有

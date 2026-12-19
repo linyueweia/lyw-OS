@@ -11,12 +11,12 @@
 # 在 customize-image.sh 阶段用 ln -sf 建的 multi-user.target.wants 链接，
 # 钩子内自检通过、但最终镜像里链接消失（被后续流程清掉）。
 # ══════════════════════════════════════════════════════════════════════════════
-# 无线 = MT7916（PCIe，AX3000，mt7915e 驱动）。固件由 mediatek 提供；
-# 缺固件时 WiFi 起不来但整机照常启动，所以只 warn 不 err。
+# 无线 = MT7916（PCIe，AX3000，mt7915e 驱动）。2026-12-14 实机验收：2.4G(ch6)/5G(ch157)
+# 均可 AP-ENABLED（双 wiphy，hostapd 适配层按 hw_mode 切 phy），wlan0 桥进 br-lan1。
 # 反断言：overlay 里不得出现用户态 EEE 关闭脚本（1000T EEE 必须由设备树
 # 的 eee-broken-1000t 关闭，脚本件会与 PHY 属性打架且掩盖真因）。
-# ```本板尚未上过实机``：本扩展的断言与其它五板同源，但 DTS/扩展全绿不等于
-# 这台机器能起 —— 见 LEGACY-README 里 6 项待确认。
+# 本板已上板实机验收（2026-12-14 起；DSA 五口 / 双灯 / 原厂 eeprom / FFmpeg 硬编 /
+# 首启 br-lan 桥与单 IP 均已实测）；板级入口与验收记录见 boards/g68-plus/docs/README.md。
 
 ROCEOS_BOARD_LABEL="G68 Plus"
 ROCEOS_STUB_MAINTAINER="iNextOS G68 Plus <root@localhost>"
