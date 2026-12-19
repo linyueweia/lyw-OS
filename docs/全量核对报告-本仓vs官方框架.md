@@ -19,8 +19,10 @@
 | `packages/bsp/istorenext/fix-ifaces-name` + `.service` | 读 `/proc/device-tree/eth_order` 或 `/etc/eth_order`，按设备路径/BDF 把网口改名 eth0..ethN；`Before=istorenext-init-network.service` |
 | `packages/bsp/istorenext/istorenext-init-network` + `.service` | 首启读 `.default-network`（无则取最大 ethN）→ 覆盖写 `interfaces`（lo + static 192.168.100.1/24）→ **自禁用、删 `.default-network`**；oneshot，`Before=networking.service` |
 | 官方 `extensions` 下的 `istorenext.sh`（框架源码，不在本仓） | enable `fix-ifaces-name.service` / `networking.service` / `istorenext-init-network.service`，disable `dhcpcd.service`；装 roceos 相关包 |
+| 官方范例板 easepi-a2 的板级配置（框架源码 config/boards，不在本仓） | `post_family_tweaks__…_udev_network_interfaces()` 一次写三件：`70-persistent-net.rules` + `.default-network` + `eth_order`；另有 `apt-mark hold linux-dtb-vendor-rk35xx`；`IMAGE_PARTITION_TABLE=gpt` |
 
-**官方明确没有**：① 常驻补地址 watchdog；② udev 静态改名规则 `70-persistent-net.rules`；③ 构建期写死 `interfaces`（官方首启才写）；④ 常驻"建桥/撤桥"逻辑。
+**官方明确没有**：① 常驻补地址 watchdog；② 构建期写死 `interfaces`（官方首启才写）；③ 常驻"建桥/撤桥"逻辑。
+**官方通用层没有、但官方范例板 csc 有**：udev 静态改名规则 `70-persistent-net.rules` + `.default-network` + `eth_order`（本仓四文件同源即复刻此范例板，见 §2）。
 另：官方框架全部 `.service` 的 git mode 均为 `100644`（56 个零例外），`roceos.service` 也应为 644。
 
 ## 2. A 类：写进镜像的运行逻辑（逐项对照）
@@ -32,7 +34,7 @@
 | `.default-network` | 有（读后删） | 有（`std_network` 写） | 有（`br-lan`） | 官方一致（官方机制的输入） |
 | `interfaces` 100.1 | 首启写 | **构建期不写（只留 `lo`，首启由官方脚本写）** | 构建期桥定义+地址（登记例外） | 5 板对齐官方；G68 唯一例外 |
 | `init-network` 自禁用 | 有 | 有 | 有 | 官方一致 |
-| udev `70-persistent-net.rules` | 无 | **有** | 有 | **官方没有 = 额外兜底②**（用户已验证的网口命名，保留） |
+| udev `70-persistent-net.rules` | 范例板 csc 有 | **有**（复刻官方范例板） | 有 | **官方范例板一致**（用户已验证的网口命名，保留） |
 | watchdog 常驻守护 | 无 | **已关（`admin_ip_watchdog=false`，不安装）** | 保留 `true` + 桥板单一循环（自愈建桥 / 接管后撤桥） | 5 板对齐官方；G68 登记例外 |
 | roceos 装机（`common/roceos-standard.inc`） | 官方扩展装 | 有（公共层唯一实现） | 有 | 官方一致 |
 | **roceos service 权限 0644** | 官方框架 56 个 `.service` 全 644 | `cp -a` 后统一 `chmod 0644` + 断言 | 同左 | **官方一致**（官方载荷 `roceos.service` 为 666 → systemd 每次启动告警，已归一） |
