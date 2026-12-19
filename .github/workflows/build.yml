@@ -259,14 +259,16 @@ jobs:
           . ./.roceos-sync.env
           echo "新版本 $NEW_VERSION | 载荷 sha256=$NEW_SHA | roceos=$ROCEOS_SHA"
           ls -l roceos-payload.tar.gz
+          cp roceos-payload.tar.gz "$NEW_ASSET"
 
-          # ① 发 release（tag 已存在就覆盖资产）
+          # ① 固定滚动 release（tag 恒为 roceos-payload，仓库里只此 1 个载荷 Release）。
+          #    新资产先追加；旧资产等 pin 推送成功后再清（推送失败仍可回退，不留半成品）。
           if gh release view "$NEW_TAG" >/dev/null 2>&1; then
-            gh release upload "$NEW_TAG" roceos-payload.tar.gz --clobber
+            gh release upload "$NEW_TAG" "$NEW_ASSET" --clobber
           else
-            NOTE="官方包 $PKG_FILENAME（已按接口给的 sha256/size 校验）; roceos sha256=$ROCEOS_SHA; 由 build.yml 的 roceos job 自动生成"
-            gh release create "$NEW_TAG" roceos-payload.tar.gz \
-              --title "roceos 载荷 $NEW_VERSION" \
+            NOTE="滚动覆盖：只保留最近 2 个版本资产；当前 pin 见 official-roceos.txt。官方包 $PKG_FILENAME（已按接口给的 sha256/size 校验）; roceos sha256=$ROCEOS_SHA"
+            gh release create "$NEW_TAG" "$NEW_ASSET" \
+              --title "roceos 载荷（滚动覆盖）" \
               --notes "$NOTE"
           fi
 
@@ -289,6 +291,22 @@ jobs:
             # "You are not currently on a branch"。
             git push origin HEAD:${GITHUB_REF_NAME}
           fi
+
+          # ③ pin 已落地：滚动 release 只留当前 + 上一版资产，并清掉历史按版本
+          #    roceos-payload-<版本> release（仓库 Release 总数 = 6 板 + 1 载荷，恒定不变）
+          for a in $(gh release view "$NEW_TAG" --json assets --jq '.assets[].name'); do
+            case "$a" in
+              "$NEW_ASSET"|"${OLD_ASSET:-}") ;;
+              *) gh release delete-asset "$NEW_TAG" "$a" --yes >/dev/null 2>&1 || true ;;
+            esac
+          done
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' 2>/dev/null \
+            | grep -E '^roceos-payload-.+$' \
+            | while IFS= read -r old; do
+                [ -n "$old" ] || continue
+                echo "  清理旧载荷 release: $old"
+                gh release delete "$old" --yes --cleanup-tag >/dev/null 2>&1 || true
+              done
 
   # ── ③ 板级 DTB 快验（matrix）─────────────────────────────────────────────
   dtb:
@@ -585,7 +603,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # ── 发布：每板一个 Release（tag = <板>-<YYYYMMDD>-r<run号>）──────────────────
+  # ── 发布：每板一个滚动 Release（tag = inextos-<板>-latest，构建即覆盖）──────────
   # 为什么必须有这一步：artifact 是 14 天过期、需登录、藏在 run 页面深处的调试件；
   # 用户要的是「下载页」。合仓重写工作流时 gh release create 那一段被漏掉，
   # 于是六块板天天构建成功、Releases 页面却停在旧格式的 t68m-20261209-r139。
@@ -615,33 +633,11 @@ jobs:
           name: image-${{ matrix.board }}
           path: dist
 
-      - name: 生成 Release 元信息（tag / 标题 / 正文 / 附件）
-        id: rel
-        run: |
-          set -e
-          python3 tools/mk-release.py \
-            --board "${{ matrix.board }}" \
-            --dist dist \
-            --run-number "${{ github.run_number }}" \
-            --date "$(date -u +%Y%m%d)" \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --out-env "$GITHUB_OUTPUT"
-
-      - name: 建/更新 Release（每板一个 tag）
+      # 滚动覆盖：每板固定 tag `inextos-<板>-latest`，先删同名旧 Release 与本板
+      # 历史 `<板>-<日期>-r<N>`，再整体重建 —— 仓库常驻 Release 恒等于板数，
+      # 不随构建次数膨胀；run 链接/校验和/日期写进正文留痕。
+      - name: 滚动发布 Release（每板固定 1 个，覆盖旧固件）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          TAG="${{ steps.rel.outputs.TAG }}"
-          # 同一 run 重跑会打到同一个 tag（tag 含 run_number）→ 覆盖附件，不新建第二个 release。
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "tag $TAG 已存在 → 覆盖附件（重跑场景）"
-            # shellcheck disable=SC2086
-            gh release upload "$TAG" ${{ steps.rel.outputs.ASSETS }} --clobber
-          else
-            # shellcheck disable=SC2086
-            gh release create "$TAG" ${{ steps.rel.outputs.ASSETS }} \
-              --title "${{ steps.rel.outputs.TITLE }}" \
-              --notes-file "${{ steps.rel.outputs.BODY_FILE }}"
-          fi
-          gh release view "$TAG" --json url,assets --jq '.url, (.assets[] | "  \(.name) \(.size)")'
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash tools/publish-release.sh ${{ matrix.board }} --dist dist

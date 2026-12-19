@@ -171,6 +171,7 @@ for t in dts-lint console-rootfs-gate hardware-truth-gate gpt-fix \
 		run "$t --selftest" python3 "tools/$t.py" --selftest
 	fi
 done
+run "publish-release --selftest" bash tools/publish-release.sh --selftest
 [[ -f tools/boards/generic-parity-check.py ]] && \
 	run "generic-parity-check --selftest" python3 tools/boards/generic-parity-check.py --selftest
 for b in "${boards[@]}"; do
@@ -226,13 +227,15 @@ runs "CI 用 fetch_dts_chain（不拉 250MB 全仓）" "grep -q 'fetch_dts_chain
 runs "CI 整机构建前先 stage 铺树"      "grep -q 'tools/stage.py' '$WF'"
 runs "CI 传 ENABLE_EXTENSIONS（不串板）" "grep -q 'ENABLE_EXTENSIONS' '$WF'"
 runs "CI 编译后跑镜像自证"             "grep -q 'verify-image-gate.sh' '$WF'"
-runs "CI 有发布环节（gh release create）" "grep -q 'gh release create' '$WF'"
+runs "CI 有发布环节（调用 tools/publish-release.sh）" "grep -q 'tools/publish-release.sh' '$WF'"
+runs "发布脚本真建 Release（release create）" "grep -q 'release create' tools/publish-release.sh && grep -q 'gh' tools/publish-release.sh"
+runs "发布脚本滚动覆盖（固定 latest + cleanup-tag）" "grep -q -- '--latest=false' tools/publish-release.sh && grep -q 'cleanup-tag' tools/publish-release.sh"
 runs "CI 发布前先压 xz + 双 sha"        "grep -q 'xz -T0' '$WF' && grep -q '\.xz\.sha' '$WF'"
 # 注意下面这条的引号层级：外层是双引号，写 \"\$f\" 会被外层**先展开成空串**，
-# 于是判据变成 `grep -q 'gh release create' ""`，任何仓都必然红 ——
+# 于是判据变成 `grep -q '...' ""`，任何仓都必然红 ——
 # 「判据永远红」和「判据永远绿」一样坏，都会训练人忽略它。用单引号，让 $f 活到内层。
 runs "每板工作流也带发布（不是只有 build.yml 有）" \
-	'for f in .github/workflows/board-*.yml; do grep -q "gh release create" "$f" || exit 1; done'
+	'for f in .github/workflows/board-*.yml; do grep -q "tools/publish-release.sh" "$f" || exit 1; done'
 runs "CI matrix 按板展开"             "grep -q 'matrix:' '$WF' && grep -q 'fromJSON' '$WF'"
 runs "CI plan 传 GITHUB_BEFORE（push 只构改动板）" "grep -q 'GITHUB_BEFORE' '$WF'"
 runs "无任何 actions/cache（worktree 指针会悬空）" "! grep -q 'actions/cache' '$WF'"

@@ -81,7 +81,8 @@
 | `fetch_dts_chain.py` | 递归抓 vendor 内核里板级 DTS 的 include 链（raw，21~28 个文件，替代 250MB 全仓；处理 symlink 头文件） |
 | `check-roceos.py` | 核对 `official-roceos.txt` 的 `version` 与官方更新通道（`stable_arm` / `arm64`）最新版；退出码 0=一致 / 1=落后（交 `roceos-sync.py`）/ 2=输入或网络错误；`--summary` 写步骤摘要 |
 | `roceos-sync.py` | 自动跟官方 roceos：查版本 → 下官方包并校验 sha256/size → 按官方安装映射重建本仓载荷 → 更新 `official-roceos.txt`（唯一真源）与六板 `extensions/*.sh` 的 `ROCEOS_PAYLOAD_SHA256`（全验后统一改）；退出码 0=已最新 / 10=已重建并写 pin / 2=失败；默认 `--repo lyw-OS`，`--force <ver>` / `--dry-run` 可测 |
-| `mk-release.py` | 生成每板 Release 元信息（tag `<板>-<YYYYMMDD>-r<run号>` / 标题 / 正文 / 附件清单），不联网；三条硬约束：dist 恰好一份 `*.img.xz`、三校验件齐全（`.img.xz.sha` 必带、`.img.sha` 留档）、发布正文点名本镜像与双 sha；`--selftest` 7 例（正 2 / 负 5） |
+| `mk-release.py` | 生成每板 Release 元信息（固定滚动 tag `inextos-<板>-latest` / 标题 / 正文 / 附件清单），不联网；三条硬约束：dist 恰好一份 `*.img.xz`、两校验件齐全（`.img.xz.sha` 必带、`.img.sha` 留档）、发布正文点名本镜像与双 sha；`--selftest` 10 例（正 5 / 负 5） |
+| `publish-release.sh` | 每板滚动发布：调 `mk-release.py` 生成元信息 → 清理本板历史 `<板>-<YYYYMMDD>-r<N>` → 先删同名 `inextos-<板>-latest` 再重建（`--latest=false`），仓库常驻 Release = 板数；`--selftest` 覆盖删旧/不误删别板/覆盖重建/首次创建 |
 | `patch-hunk-lint.py` | 内核 patch 的 hunk 行号/context 静态检查 |
 | `verify-assert-lint.py` | 断言脚本自身的静态检查（grep 断言写错时会静默失效） |
 | `net-pin-check.py` | 网口引脚与角色映射（读板级配置 + rootfs） |

@@ -5,13 +5,13 @@
 为什么单独成脚本而不是写在 workflow 里拼字符串：
   · 正文里有板名、SoC、镜像字节数、框架 pin、roceos pin、两个 sha 文件名 —— 六个变量，
     写在 YAML 的 heredoc 里既没法测、又会在每次改版式时错位一格；
-  · 「每板一个 Release，tag = <板>-<日期>-r<run号>」这条规则必须能被**负例钉住**，
-    否则某天手抖改成 r<run_id>（19 位数字）也没人发现。
+  · 「每板一个滚动 Release，tag = inextos-<板>-latest」这条规则必须能被**负例钉住**，
+    否则某天手抖改回 r<run_id> 导致 Releases 页无限累积也没人发现。
 
 判据（任一不满足即 rc=1，绝不产出半成品 Release）：
   ① dist 下恰好一份 `*.img.xz`（0 份=没压成；2 份=两台机/两次构建混在一起）
-  ② 三个校验件齐全：`*.img.xz.sha`、`*.img.sha`（压缩前留档，刷机后用不上但排障要用）
-  ③ tag 形状 `<board>-<YYYYMMDD>-r<数字>`；已存在同名 tag 由调用方决定是否覆盖
+  ② 两个校验件齐全：`*.img.xz.sha`、`*.img.sha`（压缩前留档，刷机后用不上但排障要用）
+  ③ tag 固定 `inextos-<board>-latest`（滚动覆盖：仓库常驻 Release = 板数）
   ④ 正文必须点名**这一份**镜像与**这两个** sha 文件名（不能出现占位符）
 
 用法：
@@ -28,7 +28,7 @@ import re
 import sys
 
 UPSTREAM_DEFAULT = "jjm2473/armbian-easepi@easepi-v26.02"
-TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*-(\d{8})-r(\d+)$")
+TAG_RE = re.compile(r"^inextos-[a-z0-9][a-z0-9-]*-latest$")
 
 
 def die(msg):
@@ -120,19 +120,22 @@ def build(args, root, today=None):
     bid, name, soc = read_board(board, root)
     xz, xz_sha, img_sha = collect(bid, args["dist"])
     date = args.get("date") or today or "19700101"
-    tag = "%s-%s-r%s" % (bid, date, args["run_number"])
+    tag = "inextos-%s-latest" % bid
     if not TAG_RE.match(tag):
-        raise ValueError("tag 形状不对: %r（要求 <板>-<YYYYMMDD>-r<数字>）" % tag)
+        raise ValueError("tag 形状不对: %r（要求 inextos-<板>-latest）" % tag)
     body, sz = make_body(bid, name, soc, xz, xz_sha, img_sha,
                          upstream_pin(root, args.get("upstream")),
                          roceos_version(root), args.get("run_url") or "")
+    body += ("\n\n---\n**发布方式**：滚动覆盖（固定 tag `%s`，新构建整体替换旧附件；"
+             "历史按次 Release 自动清理，仓库常驻 Release = 板数）\n\n**构建日期**：%s\n"
+             % (tag, date))
     hashes = (os.path.basename(xz), os.path.basename(xz_sha), os.path.basename(img_sha))
     for h in hashes:
         if h not in body:
             raise ValueError("正文里没点到 %s —— 占位符/变量没替换，发布出来是错的" % h)
     return {
         "tag": tag,
-        "title": "iNextOS %s · %s" % (name, tag),
+        "title": "iNextOS %s · 最新固件" % name,
         "body": body,
         "assets": [os.path.abspath(xz), os.path.abspath(xz_sha), os.path.abspath(img_sha)],
         "size": sz,
@@ -176,10 +179,18 @@ def selftest():
     # 判据代码里任何「短路求值当分支」的写法都同样可疑，宁可多打几行 if。
     try:
         r = build(a, root)
-        if TAG_RE.match(r["tag"]) and r["tag"] == "lyt-t68m-20261212-r139":
-            sp("tag = <板>-<日期>-r<run号>")
+        if TAG_RE.match(r["tag"]) and r["tag"] == "inextos-lyt-t68m-latest":
+            sp("tag = inextos-<板>-latest（固定滚动）")
         else:
             sf("tag 形状不对: " + r["tag"])
+        if r["tag"] == build(dict(a, run_number="999", date="20991231"), root)["tag"]:
+            sp("不同 run/日期 tag 不变（每次构建都覆盖同一个 Release）")
+        else:
+            sf("tag 随 run/日期变化了")
+        if TAG_RE.match("lyt-t68m-20261212-r139") is None:
+            sp("旧按次 tag 形状不再接受")
+        else:
+            sf("旧 tag 形状仍被接受")
         if all(os.path.isfile(x) for x in r["assets"]) and len(r["assets"]) == 3:
             sp("附件 = xz + 双 sha 且都存在")
         else:
@@ -211,8 +222,8 @@ def selftest():
     expect_red("两份 .img.xz → 红（会发错镜像）",
                {"board": "lyt-t68m", "dist": mkdist("dup", dup=True),
                 "run_number": "1", "date": "20261212"})
-    expect_red("run 号非数字 → 红（tag 形状判据本身会红）",
-               {"board": "lyt-t68m", "dist": mkdist("ok2"), "run_number": "x9", "date": "20261212"})
+    expect_red("不存在的板 → 红（read_board 直接拒）",
+               {"board": "no-such-board", "dist": mkdist("ok2"), "run_number": "1", "date": "20261212"})
 
     shutil.rmtree(T, ignore_errors=True)
     print("  ── 自测：通过 %d 例，失败 %d 例" % (n, f))

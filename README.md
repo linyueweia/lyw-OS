@@ -175,10 +175,10 @@ git add -A && git commit
 |---|---|---|
 | `gate` | 全仓一次 | `genboard --check` + `contract-gate --selftest/--`（含首启网络 ④a）+ dts-lint 自测 + 编排推演 + 策划器自测 + 新板接入自测 + 布局消费者 + `roceos-sim`（含 0644 权限负例）+ 镜像门禁自测 + 规划矩阵 |
 | `upstream` | 全仓一次 | `last-upstream-sha` ↔ `jjm2473/armbian-easepi@easepi-v26.02` HEAD |
-| `roceos` | 全仓一次 | 每日/手动核对官方 `stable_arm/arm64` 最新版 → 需跟版时下载官方包、重建载荷、发 `roceos-payload-<版本>` release、把 pin 写回 `official-roceos.txt` + 六板 `extensions/*.sh` 并 bot 提交回 `main`（只 add 这些文件，绝不带 `.github/workflows/`） |
+| `roceos` | 全仓一次 | 每日/手动核对官方 `stable_arm/arm64` 最新版 → 需跟版时下载官方包、重建载荷、更新固定滚动 release `roceos-payload`（资产 `roceos-payload-<版本>.tar.gz`，只留最近两版，历史按版本 release 自动清理）、把 pin 写回 `official-roceos.txt` + 六板 `extensions/*.sh` 并 bot 提交回 `main`（只 add 这些文件，绝不带 `.github/workflows/`） |
 | `dtb` | **按板 matrix** | 抓 include 链 → cpp+dtc `-@` → 通用判据 + 板级判据 + 控制台门禁 + 取证全树审计 |
 | `build` | **按板 matrix** | `stage` 铺树 → 取框架 → 编译 → 镜像自证 → 压缩 `xz` + 双 sha（仅 `task=auto\|build` 手动触发） |
-| `publish` | **按板 matrix**（全仓）/ 单板写死 | 下载本板 artifact → `tools/mk-release.py` 算 tag/正文 → `gh release create`。**每板一个 Release**，tag = `<板>-<YYYYMMDD>-r<run号>` |
+| `publish` | **按板 matrix**（全仓）/ 单板写死 | 下载本板 artifact → `tools/publish-release.sh`（内部调 `mk-release.py`）：**每板一个滚动 Release**，tag = `inextos-<板>-latest`，先删同名旧 Release 与本板历史 `<板>-<YYYYMMDD>-r<run号>` 再重建。仓库常驻 Release = 板数（6 板 + 1 个公共 roceos 载荷），不随构建次数累积 |
 
 **跑哪几块板由 `tools/plan-boards.py` 决定，不是"每次都全量"**：
 
@@ -208,7 +208,7 @@ git add -A && git commit
 历史背景：合仓重写工作流时曾漏掉 `gh release create`，Releases 一度停在旧格式的
 `t68m-20261209-r139`；`090f15d` 补回发布环节，`134339d` 修复全部六板单板工作流发布失败
 （单板 `publish` 不再走按板 matrix）并加门禁防回归。现在 `publish` 正常产出每板 Release，
-例如 G68 Plus 镜像 `g68-plus-20261214-r6`、roceos 载荷 `roceos-payload-3.0.20`。
+现在每板固定滚动 tag `inextos-<板>-latest`（例如 `inextos-g68-plus-latest`），每次构建覆盖旧附件；roceos 载荷固定 `roceos-payload`（资产按版本命名、只留最近两版）。历史上按次的 `g68-plus-20261214-r6`、`roceos-payload-3.0.20` 会在下次对应构建/跟版时自动清理。
 
 发布件的三条硬约束（`tools/mk-release.py`，`--selftest` 7 例）：
 
@@ -316,7 +316,7 @@ smartmontools 未启用），离线几秒完成，已进 CI 的 `gate` job。它
 - **DC A588 无线 / T68M wlan0** 未单独实机验收（见上表）。
 
 **当前已知状态**：CI 六板 DTB 快验全绿、整机构建与单板发布均已验证可用；
-`roceos` 跟版作业恢复后已自动跟到官方 **3.0.20**（载荷 release `roceos-payload-3.0.20`，
+`roceos` 跟版作业恢复后已自动跟到官方 **3.0.20**（载荷资产 `roceos-payload-3.0.20.tar.gz`，从滚动改造起归入固定 release `roceos-payload`；
 pin 与六板扩展 `ROCEOS_PAYLOAD_SHA256` 同值 `6db222cc…`）。全绿仍只代表契约/判据自洽，
 刷机前请以对应板实机记录为准。
 

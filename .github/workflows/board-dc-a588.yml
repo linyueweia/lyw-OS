@@ -439,7 +439,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # ── 发布：每板一个 Release（tag = <板>-<YYYYMMDD>-r<run号>）──────────────────
+  # ── 发布：每板一个滚动 Release（tag = inextos-<板>-latest，构建即覆盖）──────────
   # 为什么必须有这一步：artifact 是 14 天过期、需登录、藏在 run 页面深处的调试件；
   # 用户要的是「下载页」。合仓重写工作流时 gh release create 那一段被漏掉，
   # 于是六块板天天构建成功、Releases 页面却停在旧格式的 t68m-20261209-r139。
@@ -468,33 +468,11 @@ jobs:
           name: image-dc-a588
           path: dist
 
-      - name: 生成 Release 元信息（tag / 标题 / 正文 / 附件）
-        id: rel
-        run: |
-          set -e
-          python3 tools/mk-release.py \
-            --board "dc-a588" \
-            --dist dist \
-            --run-number "${{ github.run_number }}" \
-            --date "$(date -u +%Y%m%d)" \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --out-env "$GITHUB_OUTPUT"
-
-      - name: 建/更新 Release（每板一个 tag）
+      # 滚动覆盖：每板固定 tag `inextos-<板>-latest`，先删同名旧 Release 与本板
+      # 历史 `<板>-<日期>-r<N>`，再整体重建 —— 仓库常驻 Release 恒等于板数，
+      # 不随构建次数膨胀；run 链接/校验和/日期写进正文留痕。
+      - name: 滚动发布 Release（每板固定 1 个，覆盖旧固件）
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -e
-          TAG="${{ steps.rel.outputs.TAG }}"
-          # 同一 run 重跑会打到同一个 tag（tag 含 run_number）→ 覆盖附件，不新建第二个 release。
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "tag $TAG 已存在 → 覆盖附件（重跑场景）"
-            # shellcheck disable=SC2086
-            gh release upload "$TAG" ${{ steps.rel.outputs.ASSETS }} --clobber
-          else
-            # shellcheck disable=SC2086
-            gh release create "$TAG" ${{ steps.rel.outputs.ASSETS }} \
-              --title "${{ steps.rel.outputs.TITLE }}" \
-              --notes-file "${{ steps.rel.outputs.BODY_FILE }}"
-          fi
-          gh release view "$TAG" --json url,assets --jq '.url, (.assets[] | "  \(.name) \(.size)")'
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash tools/publish-release.sh dc-a588 --dist dist

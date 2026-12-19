@@ -347,9 +347,13 @@ def main(argv=None):
     size = os.path.getsize(out)
     print("  新载荷 %.1f MiB  sha256=%s" % (size / 1048576, new_sha))
 
-    new_tag = "roceos-payload-%s" % latest
-    new_url = ("https://github.com/linyueweia/%s/releases/download/%s/roceos-payload.tar.gz"
-               % (a.repo, new_tag))
+    # 固定滚动 release：Release 数量恒为 1；资产按版本命名并保留最近两版
+    # （当前 pin 指向 NEW_ASSET，OLD_ASSET 留作失败回退/排障），旧资产由 workflow
+    # 在 pin 推送成功之后清理。
+    new_tag = "roceos-payload"
+    new_asset = "roceos-payload-%s.tar.gz" % latest
+    new_url = ("https://github.com/linyueweia/%s/releases/download/%s/%s"
+               % (a.repo, new_tag, new_asset))
 
     kv2 = dict(kv)
     kv2.update({
@@ -384,7 +388,9 @@ def main(argv=None):
 
     env = os.path.join(repo_dir, ".roceos-sync.env")
     with open(env, "w", encoding="utf-8", newline="\n") as f:
+        old_asset = os.path.basename(old_url)
         for k, v in (("NEW_VERSION", latest), ("NEW_TAG", new_tag), ("NEW_URL", new_url),
+                     ("NEW_ASSET", new_asset), ("OLD_ASSET", old_asset),
                      ("NEW_SHA", new_sha), ("ROCEOS_SHA", roceos_sha), ("PKG_FILENAME", fn)):
             f.write("%s=%s\n" % (k, v))
     print("  已写好 %s 与两处 pin；产物留在 %s（由 workflow 上传）" % (os.path.basename(env), a.out))
