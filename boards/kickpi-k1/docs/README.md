@@ -24,7 +24,6 @@
 | 件 | 为什么必须有 |
 |---|---|
 | 7 个扩展：`-roceos` / `-kernel-config` / `-maxio` / `-net-roles` / `-module-selfheal` / `-nvme-selfheal` / `-update-guard` | 依次负责：板级 roceos 事实、内核配置片段、MaxIO 驱动装载、网口角色归一（MAC 各机不同，不能写死）、树外模块自愈、NVMe 自愈、升级守卫（OTA 期间不许旧后端抢先）。 |
-| `extras/nm-order.sh` | NetworkManager 口序/身份落盘（2 个千兆口靠它，`nmcli` 才有稳定 ifname）。 |
 | `[wireless].enabled = false` | 这是**登记事实**，不是漏写 —— 过去 SDIO WiFi 零应答，差异在内核不在 DT。 |
 
 ## 目录索引
@@ -34,13 +33,17 @@
 | `board.toml` | **唯一事实源**（口序 / 内核补丁 / 7 个扩展 / 取证状态） |
 | `dts/` | 板级 DTS（2026-10-13 按官方模式重写，见文件头注释） |
 | `extensions/` | 7 个薄壳扩展（逻辑在 `common/*.inc`，薄壳由 genboard 生成） |
-| `extras/` | `nm-order.sh`（网口身份钩子） |
+| `extras/` | 已删除（原 nm-order 钩子给不存在的 NetworkManager 写 drop-in，2026-12-19 实机核对后收敛） |
 | `truth/` | **无基线**，只有 `README.md` 说明（诚实标注） |
 | `docs/K1-实机取证.md` | 实机事实：口序、MAC 行为、NVMe、SATA |
 | `docs/K1-适配工作流与判据.md` | 适配流程与判据清单 |
 | `docs/K1-启动链诊断-20261013.md`（+`-续`） | 早期静默死亡的诊断全过程（方法论价值最高） |
 | `LEGACY-README.md` | 迁移前旧仓 `lyw-kk` 的 README 原文 |
 | `config/boards/kickpi-k1.*` | **生成物**（`python3 tools/genboard.py kickpi-k1`） |
+
+> 2026-12-19 收敛：原 nm-order 钩子（给 NetworkManager.service 写顺序 drop-in）因镜像
+> `networking_stack = "none"`、无 NetworkManager（官方标准镜像同样不带）而无消费者，已删除并同步删台账条目；
+> 本板现在无 extras 钩子，`[extras].hooks = []`。
 
 ## 改这块板时只动这几处
 

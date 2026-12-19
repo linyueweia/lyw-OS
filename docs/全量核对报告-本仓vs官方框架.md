@@ -80,7 +80,7 @@
   `post_family_tweaks_bsp__hinlink_h88k_bsp_firmware_in_initrd` 迁到 `board.toml` 时漏挂
   （240x135 SPI LCD 固件进 initrd）。已按官方原文恢复为 `boards/hinlink-h88k/extras/lcd-fw-initrd.sh`
   并挂进 `[extras].hooks`；`extras-sim.py` 增加 bsp 钩子桩，在假 rootfs 上实跑断言装出可执行 hook。
-- **官方偏离登记 + 门禁**：新增 `official-deviations.toml`（22 条逐项登记）与
+- **官方偏离登记 + 门禁**：新增 `official-deviations.toml`（21 条逐项登记）与
   `tools/official-parity-gate.py`（未登记扩展/钩子/补丁/overlay/watchdog、失效登记、
   官方 pin 变化均判红），接入 `verify-all.sh` 与 CI；详见
   [`官方偏离登记与官方对齐门禁.md`](官方偏离登记与官方对齐门禁.md)。

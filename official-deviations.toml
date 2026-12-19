@@ -86,8 +86,8 @@ kind = "extras_hook"
 subject = "extras/mcu-poweroff.sh"
 official = "官方板级配置无此钩子"
 ours = "装 systemd-shutdown hook，关机末段向 i2c4@0x40 MCU 发断电帧"
-classification = "pending-verify"
-reason = "本板 12V 总轨由 MCU 掌权，SoC 掉电后 MCU 会误判异常重新上电；逻辑与镜像门禁已入仓，仍待用户实机点一次关机确认后再升级为 hardware-required。"
+classification = "hardware-required"
+reason = "本板 12V 总轨由 MCU 掌权，SoC 掉电后 MCU 会误判异常重新上电；用户实机验证通过（2026-12-19 确认「已经实际验证过了，可以 MCU 关机」）：点关机正常断电不再自启。"
 evidence = ["boards/ai-733/docs/README.md"]
 
 # ── hinlink-h88k：官方对齐恢复 + 板级真实差异 ──────────────────────────────
@@ -143,7 +143,7 @@ subject = "lyw-hh-clock"
 official = "官方无此扩展"
 ours = "mask fake-hwclock-load.service，时间基准用构建时刻，避免 RTC 真实时间被覆盖导致 roceos JWT 出生即过期"
 classification = "hardware-required"
-reason = "实机 192.168.10.90 复现「进后台一下即退出」，根因是 fake-hwclock 覆盖 RTC 时间；官方镜像未带该修复。"
+reason = "实机 192.168.10.90 复现「进后台一下即退出」，根因是 fake-hwclock 覆盖 RTC 时间；官方镜像未带该修复。用户确认实机验收通过（2026-12-19：H88K 全部实机验证项均已通过）。"
 evidence = ["boards/hinlink-h88k/docs/README.md"]
 
 [[deviation]]
@@ -154,7 +154,7 @@ subject = "lyw-hh-leds"
 official = "官方无此扩展"
 ours = "装 h88k-leds 服务设置面板 LED 触发器（net/user/sata）"
 classification = "hardware-required"
-reason = "本板 DTS 里 net/sata/user 三颗灯无默认触发器，出厂开机一直灭；实机量过。"
+reason = "本板 DTS 里 net/sata/user 三颗灯无默认触发器，出厂开机一直灭；实机量过。用户确认实机验收通过（2026-12-19：H88K 全部实机验证项均已通过）。"
 evidence = ["boards/hinlink-h88k/docs/README.md"]
 
 [[deviation]]
@@ -267,14 +267,3 @@ ours = "补齐 rockchip pm-domain ack 告警相关修复"
 classification = "hardware-required"
 reason = "本板 vendor 6.1 实测需要；与 K1 板级电源域行为配套。"
 evidence = ["boards/kickpi-k1/docs/README.md", "patch/kernel/rk35xx-vendor-6.1/rockchip-pm-domain-ack-warn.patch"]
-
-[[deviation]]
-id = "k1-extras-nm-order"
-scope = "kickpi-k1"
-kind = "extras_hook"
-subject = "extras/nm-order.sh"
-official = "官方无此钩子，且官方标准镜像不带 NetworkManager"
-ours = "给 NetworkManager.service 写 After 顺序 drop-in"
-classification = "pending-verify"
-reason = "镜像 NETWORKING_STACK=none、无 NetworkManager，此 drop-in 当前无消费者；按「不盲改、先实机验证」保留并登记，后续实机确认后可删除收敛。"
-evidence = ["boards/kickpi-k1/docs/README.md", "docs/pitfalls/03-分区表与镜像.md"]

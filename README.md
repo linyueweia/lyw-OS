@@ -26,7 +26,7 @@
 
 规范蓝本是 **DC A588 那一套**（六道门 + 取证三件套最完整），不是 AI733。
 **六块板均已上板实机验收**（前五板迁移前各自验收；G68 Plus 2026-12-14 上板起逐项实测，
-记录见 `boards/g68-plus/docs/README.md`；AI733 的 MCU 关机修复仍待实机点关机确认）。
+记录见 `boards/g68-plus/docs/README.md`；AI733 的 MCU 关机修复、H88K 全部偏离项均已实机验证通过，2026-12-19 确认）。
 
 > 「迁移前仓库」只作**产地留痕**：装配不读它们，`[payload]` 与 `official-roceos.txt` 都指本仓。
 > 2026-12-12 已删 `ai-ii` / `GG` / `lyw-hh` / `lyw-kk` 四仓（`j86` 保留不动），
@@ -303,8 +303,9 @@ smartmontools 未启用），离线几秒完成，已进 CI 的 `gate` job。它
   双灯（work PC0 heartbeat + led-power PC4 常亮）、MT7916（2.4G/5G 可开、原厂 eeprom）、
   FFmpeg 硬编（`h264_rkmpp`/`hevc_rkmpp` rc=0）、首启 `br-lan` 桥进后台与单 IP 均已实测；
   记录见 `boards/g68-plus/docs/README.md` 与 `boards/g68-plus/docs/三份全量交叉验证.md` §7；
-- **AI733 仍有一项待实机确认**：MCU 关机修复（i2c4m3 + 删假属性 + shutdown hook）逻辑与镜像门禁已入仓，
-  「点关机不再自动上电」需实机点一次确认；
+- **AI733 MCU 关机修复已实机确认通过**（2026-12-19 用户确认）：i2c4m3 + 删假属性 + shutdown hook，
+  「点关机不再自动上电」实机验证通过；
+- **H88K 全部偏离项已实机验证通过**（2026-12-19 用户确认）；
 - **DC A588 无线 / T68M wlan0** 未单独实机验收（见上表）。
 
 **当前已知状态**：CI 六板 DTB 快验全绿、整机构建与单板发布均已验证可用；

@@ -79,7 +79,10 @@ source = "-"
 files = ["dts/rk3568-kickpi-k1.dts"]
 
 [extras]
-hooks = ["extras/nm-order.sh"]
+# 本板无 extras 钩子：旧 nm-order 钩子给 NetworkManager.service 写 drop-in，
+# 但镜像 networking_stack=none、无 NetworkManager（官方标准镜像同样不带），该 drop-in
+# 无消费者，2026-12-19 实机核对后删除并同步删台账条目（对齐官方）。
+hooks = []
 
 [gates]
 audit = "none"   # 全树审计方式：factory-parity | hardware-truth | none
