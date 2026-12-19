@@ -26,7 +26,7 @@ ROCEOS_WIRELESS_KIND="mt7916"
 ROCEOS_STALE_PATHS=""
 
 # 载荷指纹：唯一真源是仓根 official-roceos.txt（contract-gate 双向断言同值）。
-ROCEOS_PAYLOAD_SHA256="d71e5e6534ebeb8915ef86a8e468554ebeab410259c44c61c5db0a203ccc24ba"
+ROCEOS_PAYLOAD_SHA256="6db222cc6f006d3f462f6e4d34d4b6b3a62891a32a1a817323ad483e07addb09"
 
 source "${BASH_SOURCE[0]%/*}/../config/common/roceos-standard.inc"
 
