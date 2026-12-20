@@ -62,6 +62,9 @@ def main(argv=None):
     ap.add_argument("--pinned", default="official-roceos.txt")
     ap.add_argument("--base", default=DEFAULT_BASE)
     ap.add_argument("--summary", default=None, help="写到这个文件（CI 的 GITHUB_STEP_SUMMARY）")
+    ap.add_argument("--emit-latest", default=None,
+                    help="把本次接口响应写到这个 JSON 文件，交 roceos-sync.py --latest-json 复用，"
+                         "避免同一 job 内对不稳定接口二次查询（自然段超时会假红）")
     a = ap.parse_args(argv)
 
     cur = pinned_version(a.pinned)
@@ -74,6 +77,9 @@ def main(argv=None):
         print("!! 查询官方更新服务器失败: %s" % e, file=sys.stderr)
         return 2
 
+    if a.emit_latest:
+        with open(a.emit_latest, "w", encoding="utf-8") as f:
+            json.dump(data if isinstance(data, dict) else {"latest": {}}, f, ensure_ascii=False)
     lat = data.get("latest") or {}
     new = lat.get("version")
     out = []

@@ -229,21 +229,24 @@ jobs:
         id: ver
         run: |
           set +e
-          python3 tools/check-roceos.py --pinned official-roceos.txt --summary "$GITHUB_STEP_SUMMARY"
+          # --emit-latest：本次查到的接口响应落盘，下一步跟版直接复用，同一 job 只查一次接口
+          python3 tools/check-roceos.py --pinned official-roceos.txt --summary "$GITHUB_STEP_SUMMARY" --emit-latest roceos-latest.json
           rc=$?
           # 0=一致 1=落后（下一步自动跟版，这里不判红）2=输入/网络错误 ⇒ 红
           case "$rc" in
-            0|1) ;;
+            0) echo "need_sync=0" >> "$GITHUB_OUTPUT" ;;
+            1) echo "need_sync=1" >> "$GITHUB_OUTPUT" ;;
             *) echo "!! roceos 版本核对失败（rc=$rc）"; exit "$rc" ;;
           esac
 
       - name: 跟版（下官方包 → 按安装映射重建载荷 → 改 pin）
         id: sync
-        # 手动「只检查」模式不写仓库；其余一律试一次（已是最新时 rc=0，几秒退出）
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.task != 'check' }}
+        # 手动「只检查」模式不写仓库；核对已一致（need_sync=0）时整步跳过 ——
+        # runner 到 update.roceos.com:14380 会瞬时不可达，没必要再打第二次接口
+        if: ${{ steps.ver.outputs.need_sync == '1' && (github.event_name != 'workflow_dispatch' || inputs.task != 'check') }}
         run: |
           set +e
-          python3 tools/roceos-sync.py --repo lyw-OS
+          python3 tools/roceos-sync.py --repo lyw-OS --latest-json roceos-latest.json
           rc=$?
           # 0=已最新 10=已重建并改好 pin 2=输入/网络/校验失败
           case "$rc" in

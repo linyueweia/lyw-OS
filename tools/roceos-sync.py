@@ -289,6 +289,9 @@ def main(argv=None):
     ap.add_argument("--out", default="roceos-payload.tar.gz")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", default=None, help="强制按指定版本重建（测试用，跳过版本比对）")
+    ap.add_argument("--latest-json", default=None,
+                    help="复用 check-roceos.py --emit-latest 的结果（同一 job 内只查一次官方接口，"
+                         "避免 runner 到 update.roceos.com:14380 瞬时不可达造成假红）")
     a = ap.parse_args(argv)
 
     repo_dir = os.path.abspath(a.repo_dir)
@@ -301,7 +304,17 @@ def main(argv=None):
         print("!! official-roceos.txt 缺 version / payload_sha256 / payload_url", file=sys.stderr)
         return 2
 
-    url, lat = query_latest(cur)
+    if a.latest_json:
+        try:
+            with open(a.latest_json, encoding="utf-8") as f:
+                data = json.load(f)
+            lat = data.get("latest") or {}
+            url = a.latest_json
+        except (OSError, ValueError) as e:
+            print("  …--latest-json 不可用（%s），回退在线查询" % e, file=sys.stderr)
+            url, lat = query_latest(cur)
+    else:
+        url, lat = query_latest(cur)
     latest = lat.get("version")
     print("  当前 pin=%s   官方(%s/%s) latest=%s" % (cur, CHANNEL, ARCH, latest or "（接口未给）"))
     if not latest:

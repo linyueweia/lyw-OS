@@ -214,6 +214,10 @@ done
 # 这两条把它钉死：版本核对 + 自动跟版都必须真的接在 CI 里。
 runs "CI 跑 roceos 版本核对（check-roceos.py）" "grep -q 'tools/check-roceos.py' '$WF'"
 runs "CI 跑 roceos 跟版（roceos-sync.py）"     "grep -q 'tools/roceos-sync.py' '$WF'"
+# 2026-12-20：核对已一致后 sync 仍二次打官方接口，runner 瞬时不可达 4 次超时把整条
+# 构建链判红（run #229）。两条钉死：一致时跳过跟版、落后时复用核对结果不重复查询。
+runs "CI roceos 一致时跳过跟版（need_sync 门控）" "grep -q 'steps.ver.outputs.need_sync' '$WF'"
+runs "CI roceos 跟版复用核对结果（--latest-json）" "grep -q -- '--latest-json' '$WF' && grep -q -- '--emit-latest' '$WF'"
 runs "CI 跑 contract-gate"            "grep -q 'tools/contract-gate.py' '$WF'"
 runs "CI 跑 official-parity-gate"     "grep -q 'tools/official-parity-gate.py' '$WF'"
 runs "CI 跑 link-audit（文档断链）"    "grep -q 'tools/link-audit.py' '$WF'"
