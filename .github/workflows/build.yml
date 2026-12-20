@@ -214,7 +214,9 @@ jobs:
     needs: upstream
     # 单行 if：多行 `if: |` 会被当成带换行的表达式（见下方 dtb 的踩坑注释）。
     # 上游比对失败不该吞掉跟版；本次没有要构建的板（count=0）时跳过（空计划不写仓库）。
-    if: "!cancelled() && needs.gate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'check')"
+    # task=build 也要跑：整机构建必须等 roceos 核对/跟版通过（2026-12 合仓后 build 的
+    # needs 漏了 roceos，#231 出现 roceos 还没结束整机构建就开跑，已补回）。
+    if: "!cancelled() && needs.gate.outputs.count != '0' && (github.event_name != 'workflow_dispatch' || inputs.task == 'auto' || inputs.task == 'check' || inputs.task == 'build')"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -448,13 +450,14 @@ jobs:
   # 不显式限定的话框架会把别板的扩展也 source 一遍（K1 的 maxio 会进 AI733 的内核）。
   build:
     name: "整机构建 · ${{ matrix.board }}"
-    needs: [gate, upstream, dtb]
+    # 前置全通过才允许烧 90 分钟整机：门禁 + 上游 + roceos（核对/跟版）+ DTB 快验。
+    # 合仓版曾漏掉 roceos（needs: [gate, upstream, dtb]），导致 roceos 还在跑
+    # 整机构建就开始了（#231）；这里显式列出并用 result 断言，缺一不可。
+    needs: [gate, upstream, roceos, dtb]
     # 【必须带状态函数】GHA 的默认语义：needs 里任何一个作业被 skipped，本作业
-    # 无论自己的 if 是否为真都跟着 skipped。`task=build` 时 dtb 曾被自己的条件
-    # 跳过（上面那行没含 build），于是 6 个整机构建全 skipped，而 run 却报绿 ——
-    # 最糟的假绿形态：什么都没干，结论成功。`!cancelled()` 让 if 真正被求值，
-    # 依赖真失败时 gate/upstream 的结论仍会把本作业按住。
-    if: "!cancelled() && needs.gate.outputs.count != '0' && github.event_name == 'workflow_dispatch' && (inputs.task == 'auto' || inputs.task == 'build')"
+    # 无论自己的 if 是否为真都跟着 skipped。加 !cancelled() 让 if 真正被求值，
+    # 再由显式 result 断言把「roceos / dtb 失败或跳过」按住（不能靠默认语义）。
+    if: "!cancelled() && needs.gate.outputs.count != '0' && needs.roceos.result == 'success' && needs.dtb.result == 'success' && github.event_name == 'workflow_dispatch' && (inputs.task == 'auto' || inputs.task == 'build')"
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     # 按板分组：单板 dispatch 不再等全量 run 跑完，6 块板也不再互相排队；

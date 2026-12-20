@@ -39,9 +39,11 @@ def pinned_version(path):
     return m.group(1) if m else None
 
 
-def fetch_latest(base, cur, timeout=30, attempts=4):
-    """单次超时不判死：runner 到 update.roceos.com:14380 有瞬时不可达（实测同 job 内上一步刚
-    查询成功、下一步连接 120s 超时），必须重试；全部失败才把 rc=2 交给调用方。"""
+def fetch_latest(base, cur, timeout=6, attempts=12):
+    """单次超时不判死：runner 到 update.roceos.com:14380 走跨境链路，TCP 建连经常丢包
+    （实测同 job 内上一步刚成功、下一步 120s 超时；成功的一次也要先空等 1~3 轮）。
+    这里用「短超时 + 密重试」：单次只等 6s，1s 后就换一次机会，12 次共约 80s 预算 ——
+    比原来 4×30s 的稀疏采样更快穿过丢包窗口，也更容易在瞬时抖动里抓到通的那一下。"""
     url = "%s/api/v1/updates/check?version=%s&channel=%s&arch=%s" % (base, cur, CHANNEL, ARCH)
     last = None
     for i in range(1, attempts + 1):
@@ -51,9 +53,9 @@ def fetch_latest(base, cur, timeout=30, attempts=4):
                 return url, json.loads(r.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
             last = e
-            print("  …查询失败（第 %d/%d 次）：%s" % (i, attempts, e), file=sys.stderr)
+            print("  …查询失败（第 %d/%d 次，timeout=%ss）：%s" % (i, attempts, timeout, e), file=sys.stderr)
             if i < attempts:
-                time.sleep(2 * i)
+                time.sleep(1)
     raise last
 
 

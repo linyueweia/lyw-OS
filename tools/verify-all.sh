@@ -213,6 +213,10 @@ done
 # roceos 跟版 job 在 9203589d 合仓时整段被漏掉，官方 3.0.20 十几天没跟上而没人发现。
 # 这两条把它钉死：版本核对 + 自动跟版都必须真的接在 CI 里。
 runs "CI 跑 roceos 版本核对（check-roceos.py）" "grep -q 'tools/check-roceos.py' '$WF'"
+# 2026-12-20：合仓版 build.needs 漏了 roceos，#231 出现 roceos 还没跑完整机构建
+# 就开跑了。判据：全仓与每板工作流的 build 都必须等 roceos + DTB 成功才跑。
+runs "CI 整机构建等 roceos+DTB 通过（全仓+每板）" \
+	'for f in .github/workflows/build.yml .github/workflows/board-*.yml; do grep -q "needs: \[gate, upstream, roceos, dtb\]" "$f" && grep -q "needs.roceos.result == .success. && needs.dtb.result == .success." "$f" || exit 1; done'
 runs "CI 跑 roceos 跟版（roceos-sync.py）"     "grep -q 'tools/roceos-sync.py' '$WF'"
 # 2026-12-20：核对已一致后 sync 仍二次打官方接口，runner 瞬时不可达 4 次超时把整条
 # 构建链判红（run #229）。两条钉死：一致时跳过跟版、落后时复用核对结果不重复查询。

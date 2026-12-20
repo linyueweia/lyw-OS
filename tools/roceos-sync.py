@@ -63,9 +63,11 @@ def sha256_file(p):
     return h.hexdigest()
 
 
-def http_get(url, timeout=60, attempts=4):
-    """单次超时不判死：runner 到 update.roceos.com:14380 会有瞬时不可达（实测同一 job 内
-    上一步刚成功、下一步 120s 连接超时），必须重试。"""
+def http_get(url, timeout=8, attempts=10):
+    """单次超时不判死：runner 到 update.roceos.com:14380 走跨境链路常有掉包
+    （实测同一 job 内上一步刚成功、下一步连接超时）。与 check-roceos.py 同一策略：
+    短超时（8s）+ 密重试（10 次、间隔 1s），尽快穿过丢包窗口，避免每次空等 60s 才换机会。
+    注意 CI 正常路径用 --latest-json 复用核对结果，根本不会再走这里。"""
     last = None
     for i in range(1, attempts + 1):
         req = urllib.request.Request(url, headers={"User-Agent": UA})
@@ -74,9 +76,9 @@ def http_get(url, timeout=60, attempts=4):
                 return r.read()
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             last = e
-            print("  …查询失败（第 %d/%d 次）：%s" % (i, attempts, e), file=sys.stderr)
+            print("  …查询失败（第 %d/%d 次，timeout=%ss）：%s" % (i, attempts, timeout, e), file=sys.stderr)
             if i < attempts:
-                time.sleep(2 * i)
+                time.sleep(1)
     print("!! 官方更新接口连续 %d 次不可达：%s" % (attempts, last), file=sys.stderr)
     raise SystemExit(2)   # 与文档/ workflow 的 rc=2「输入/网络/校验失败」一致
 
