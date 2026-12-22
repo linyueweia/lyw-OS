@@ -291,17 +291,55 @@
 		vin-supply = <&vcc12v_dcin>;
 	};
 
-	/* PCIe/SATA 外设供电使能：GPIO4_C4 低有效，常开。
-	 * 该脚同时给两路 PCIe 网卡（pcie2x1l0/l1）与 SATA0 供电，必须常开，否则双千兆口无电。
-	 * 注：原厂 Android 实机存在"插 SATA 盘开不了机"的供电/上电时序硬件现象，
-	 * 与本 DTS 无关（DTS 只能保证使能脚拉低），上板验收先不插盘验证两路 PCIe 网口与 AHCI。 */
+	/* PCIe/SATA 外设供电使能：GPIO4_C4，高有效，常开。
+	 * 原厂 12.0 私有节点 /rkxx_user-gpio 写 pcie_sata_pwr = <&gpio4 RK_PC4 1>；
+	 * 该私有节点第 3 个 cell 与同节点的 lcd_bl_en / usb_pwr 一样是「默认输出电平」
+	 * 语义（1=高=开，与标准节点 /backlight(PA7 高有效)、/vcc5v0-host(PC3 高有效) 一致），
+	 * 不是 Linux GPIO_ACTIVE_LOW 极性；旧适配按 ACTIVE_LOW 拉低会把该路关电，此处按高有效纠正。
+	 * 该脚同时给两路 PCIe 网卡（pcie2x1l0/l1）与 SATA0 的 3.3V 逻辑供电，必须常开。 */
 	pcie_sata_pwr: pcie-sata-pwr {
 		compatible = "regulator-fixed";
 		regulator-name = "pcie_sata_pwr";
 		regulator-boot-on;
 		regulator-always-on;
-		gpio = <&gpio4 RK_PC4 GPIO_ACTIVE_LOW>;
+		enable-active-high;
+		gpio = <&gpio4 RK_PC4 GPIO_ACTIVE_HIGH>;
 		vin-supply = <&vcc12v_dcin>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pcie_sata_pwr_en>;
+	};
+
+	/* 系统 5V/3.3V 输出使能：原厂私有节点 /rkxx_user-gpio 的
+	 * system_5v0_en = <&gpio1 RK_PB1 1>、system_3v3_en = <&gpio3 RK_PD5 1>；
+	 * 同样按「默认高=开」语义补成常开 regulator。主线无 rkxx 私有驱动，
+	 * 不补则两路外设供电只能看 bootloader 默认电平；SATA POWER JACK 的 5V 输出
+	 * 与板载 5V/3.3V 扩展口依赖这两路，详见 docs/README.md 的 SATA 供电核对。 */
+	system_5v0_en: system-5v0-en {
+		compatible = "regulator-fixed";
+		regulator-name = "system_5v0_en";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&gpio1 RK_PB1 GPIO_ACTIVE_HIGH>;
+		vin-supply = <&vcc12v_dcin>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&system_5v0_en_pin>;
+	};
+
+	system_3v3_en: system-3v3-en {
+		compatible = "regulator-fixed";
+		regulator-name = "system_3v3_en";
+		regulator-boot-on;
+		regulator-always-on;
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		enable-active-high;
+		gpio = <&gpio3 RK_PD5 GPIO_ACTIVE_HIGH>;
+		vin-supply = <&vcc12v_dcin>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&system_3v3_en_pin>;
 	};
 
 	pcie20_avdd0v85: pcie20-avdd0v85 {
@@ -1013,6 +1051,21 @@
 		};
 		vcc5v0_otg_en: vcc5v0-otg-en {
 			rockchip,pins = <4 RK_PC1 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	pcie-sata-pwr {
+		pcie_sata_pwr_en: pcie-sata-pwr-en {
+			rockchip,pins = <4 RK_PC4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+	};
+
+	system-power {
+		system_5v0_en_pin: system-5v0-en-pin {
+			rockchip,pins = <1 RK_PB1 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+		system_3v3_en_pin: system-3v3-en-pin {
+			rockchip,pins = <3 RK_PD5 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 	};
 

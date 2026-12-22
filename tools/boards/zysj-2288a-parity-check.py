@@ -9,7 +9,7 @@
     pcie2x1l1 @fe180000（Gbps 口 2，带 rtl8111_isolate pinctrl）；
     原生 gmac0/gmac1 出厂全 disabled（判据把这条钉死）；
   · SATA 只有 sata0 @fe210000 开（其余两路 disabled），combphy0/1/2 全开，
-    SATA/PCIe 供电由 pcie_sata_pwr 常开（GPIO4_PC4 低有效）；
+    SATA/PCIe 供电由 pcie_sata_pwr 常开（GPIO4_PC4 高有效，按原厂私有节点默认值语义）；system_5v0_en(GPIO1_PB1)/system_3v3_en(GPIO3_PD5) 同样常开高有效；
   · 显示：eDP0 @fdec0000（force-hpd + simple-panel 1920x1080@148.5MHz）+
     HDMI1 @fdea0000（enable GPIO4_PB7）；HDMI0 / DP0 出厂 disabled；
   · 面板背光 = pwm13 @febf0010（enable GPIO4_PA7，pwm-names="lvds"）；
@@ -138,10 +138,36 @@ GROUPS.append(("板级供电", [
     ("pcie-sata-pwr 常开（SATA/PCIe 3.3V）",
      pk.r_has_bool("/pcie-sata-pwr", "regulator-always-on")),
     ("pcie-sata-pwr boot-on", pk.r_has_bool("/pcie-sata-pwr", "regulator-boot-on")),
-    ("pcie-sata-pwr 使能 = GPIO4_PC4 低有效",
-     pk.r_gpio("/pcie-sata-pwr", "gpio", "gpio4", PC4, AL)),
+    ("pcie-sata-pwr enable-active-high（原厂私有节点默认值 1=高=开）",
+     pk.r_has_bool("/pcie-sata-pwr", "enable-active-high")),
+    ("pcie-sata-pwr 使能 = GPIO4_PC4 高有效",
+     pk.r_gpio("/pcie-sata-pwr", "gpio", "gpio4", PC4, AH)),
+    ("pcie-sata-pwr pinctrl-0 → pcie-sata-pwr-en",
+     pk.r_ph("/pcie-sata-pwr", "pinctrl-0", "/pinctrl/pcie-sata-pwr/pcie-sata-pwr-en")),
     ("pcie-sata-pwr vin → vcc12v-dcin",
      pk.r_ph("/pcie-sata-pwr", "vin-supply", "/vcc12v-dcin")),
+    ("system-5v0-en 常开（原厂 system_5v0_en）",
+     pk.r_has_bool("/system-5v0-en", "regulator-always-on")),
+    ("system-5v0-en boot-on", pk.r_has_bool("/system-5v0-en", "regulator-boot-on")),
+    ("system-5v0-en enable-active-high",
+     pk.r_has_bool("/system-5v0-en", "enable-active-high")),
+    ("system-5v0-en 使能 = GPIO1_PB1 高有效",
+     pk.r_gpio("/system-5v0-en", "gpio", "gpio1", PB1, AH)),
+    ("system-5v0-en pinctrl-0 → system-5v0-en-pin",
+     pk.r_ph("/system-5v0-en", "pinctrl-0", "/pinctrl/system-power/system-5v0-en-pin")),
+    ("system-5v0-en vin → vcc12v-dcin",
+     pk.r_ph("/system-5v0-en", "vin-supply", "/vcc12v-dcin")),
+    ("system-3v3-en 常开（原厂 system_3v3_en）",
+     pk.r_has_bool("/system-3v3-en", "regulator-always-on")),
+    ("system-3v3-en boot-on", pk.r_has_bool("/system-3v3-en", "regulator-boot-on")),
+    ("system-3v3-en enable-active-high",
+     pk.r_has_bool("/system-3v3-en", "enable-active-high")),
+    ("system-3v3-en 使能 = GPIO3_PD5 高有效",
+     pk.r_gpio("/system-3v3-en", "gpio", "gpio3", PD5, AH)),
+    ("system-3v3-en pinctrl-0 → system-3v3-en-pin",
+     pk.r_ph("/system-3v3-en", "pinctrl-0", "/pinctrl/system-power/system-3v3-en-pin")),
+    ("system-3v3-en vin → vcc12v-dcin",
+     pk.r_ph("/system-3v3-en", "vin-supply", "/vcc12v-dcin")),
     ("vcc12v-dcin 常开（网口/SATA 供电上游）",
      pk.r_has_bool("/vcc12v-dcin", "regulator-always-on")),
     ("vcc5v0-host 常开（USB host 5V）",
@@ -428,6 +454,7 @@ def synth_tree():
     CAN1PIN, HDMRX, HDMRX_DET, HDMIIN_SND, HDMIM1RX = 0x130, 0x131, 0x132, 0x133, 0x134
     WLAN_PIN, WLAN_PW, BT_RTS, BT_RST, BT_WK, BT_IRQ = 0x135, 0x136, 0x137, 0x138, 0x139, 0x13a
     I2S7, HYMCLK = 0x13b, 0x13c
+    PCISATA_PIN, SYS5V_PIN, SYS3V3_PIN = 0x13d, 0x13e, 0x13f
 
     t = {
         "/": {"model": _s("Rockchip RK3588 ZYSJ 2288A V10 Board"),
@@ -477,7 +504,23 @@ def synth_tree():
         "/pcie-sata-pwr": {
             "compatible": _s("regulator-fixed"),
             "regulator-always-on": b"", "regulator-boot-on": b"",
-            "gpio": _p32(G4, PC4, AL), "vin-supply": _p32(0x142),
+            "enable-active-high": b"",
+            "gpio": _p32(G4, PC4, AH), "vin-supply": _p32(0x142),
+            "pinctrl-0": _p32(PCISATA_PIN),
+        },
+        "/system-5v0-en": {
+            "compatible": _s("regulator-fixed"),
+            "regulator-always-on": b"", "regulator-boot-on": b"",
+            "enable-active-high": b"",
+            "gpio": _p32(G1, PB1, AH), "vin-supply": _p32(0x142),
+            "pinctrl-0": _p32(SYS5V_PIN),
+        },
+        "/system-3v3-en": {
+            "compatible": _s("regulator-fixed"),
+            "regulator-always-on": b"", "regulator-boot-on": b"",
+            "enable-active-high": b"",
+            "gpio": _p32(G3, PD5, AH), "vin-supply": _p32(0x142),
+            "pinctrl-0": _p32(SYS3V3_PIN),
         },
         "/vcc12v-dcin": {
             "compatible": _s("regulator-fixed"),
@@ -606,6 +649,9 @@ def synth_tree():
         "/iommu@fdca0000": {"status": _s("okay")},
         "/watchdog@feaf0000": {"status": _s("disabled")},
         "/pinctrl/rtl8111/rtl8111-isolate": {"phandle": _p32(RTLISO)},
+        "/pinctrl/pcie-sata-pwr/pcie-sata-pwr-en": {"phandle": _p32(PCISATA_PIN)},
+        "/pinctrl/system-power/system-5v0-en-pin": {"phandle": _p32(SYS5V_PIN)},
+        "/pinctrl/system-power/system-3v3-en-pin": {"phandle": _p32(SYS3V3_PIN)},
         "/pinctrl/hym8563/hym8563-int": {"phandle": _p32(HYMINT)},
         "/pinctrl/hdmi/hdmim2-tx1-cec": {"phandle": _p32(HDMICEC)},
         "/pinctrl/gpio@fd8a0000": {"phandle": _p32(G0)},
