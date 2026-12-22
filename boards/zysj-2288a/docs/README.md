@@ -21,9 +21,9 @@
 |---|---|
 | model / compatible | `Rockchip RK3588 ZYSJ 2288A V10 Board` / `rockchip,rk3588-ZYSJ-2288A-v10`, `rockchip,rk3588-evb1-lp4-v10`, `rockchip,rk3588` |
 | 启动链 | `serial@feb50000`（uart2，ttyS2 1500000n8）；`/chosen` 无 bootargs；fiq-debugger 不存在 |
-| 双千兆 PCIe | **两口完全按原厂 DTB 对齐**：`pcie2x1l0`（`fe170000`，ok，domain 2，bus 0x20-0x2f，max-link-speed 2，num-lanes 1，phys = combphy1_ps，reset GPIO1_B4 高有效）；`pcie2x1l1`（`fe180000`，ok，domain 3，bus 0x30-0x3f，num-lanes 1，phys = combphy2_psu，reset GPIO4_A2 高有效，`pinctrl-0 = rtl8111_isolate`）；`pcie2x1l2` / `pcie3x4` / `pcie3x2` 全 disabled；两口 3.3V 由常开的 `pcie-sata-pwr`（GPIO4_C4 高有效，上游 `vcc12v-dcin` 常开）提供；`blacklist_modules = r8168`（RTL8111 统一走内核 r8169） |
+| 双千兆 PCIe | **两口完全按原厂 DTB 对齐，并按 `docs/pitfalls/02 §2.1` 补全上电阻断链**：`pcie2x1l0`（`fe170000`，ok，domain 2，bus 0x20-0x2f，max-link-speed 2，num-lanes 1，phys = combphy1_ps，reset GPIO1_B4 高有效，独立 `pcie2x1l0-perstn` pinctrl func0/pull-none，`vpcie3v3-supply = pcie-sata-pwr`）；`pcie2x1l1`（`fe180000`，ok，domain 3，bus 0x30-0x3f，max-link-speed 2，num-lanes 1，phys = combphy2_psu，reset GPIO4_A2 高有效，独立 `pcie2x1l1-perstn` + `rtl8111_isolate` 两组 pinctrl，`vpcie3v3-supply = pcie-sata-pwr`）；`pcie2x1l2` / `pcie3x4` / `pcie3x2` 全 disabled；两口 3.3V 由常开的 `pcie-sata-pwr`（GPIO4_C4 高有效，上游 `vcc12v-dcin` 常开）提供；`blacklist_modules = r8168`（RTL8111 统一走内核 r8169） |
 | 原生 GMAC | `ethernet@fe1b0000`（gmac0）与 `ethernet@fe1c0000`（gmac1）原厂即 disabled，保持关闭（两路 RJ45 是 PCIe 网卡，不是 GMAC） |
-| SATA | `sata@fe210000` ok（combphy0_ps）；`sata@fe220000/fe230000` disabled；`combphy0/1/2`（`phy@fee00000/fee10000/fee20000`）均 ok。**原厂 Android 实机存在「插上 SATA 盘就开不了机/花屏」的供电硬件现象**：DTS 只能保证控制器/PHY/使能脚，修不了 SATA POWER JACK 的线序、带载与 12V 压降；详见下方「SATA 供电核对」 |
+| SATA | `sata@fe210000` ok（compatible `rockchip,rk-ahci` + `snps,dwc-ahci`，phys = combphy0_ps，`PORT_IMPLEMENTED=1`，单口）；`sata@fe220000/fe230000` disabled；`combphy0/1/2`（`phy@fee00000/fee10000/fee20000`）均 ok。**原厂 Android 实机存在「插上 SATA 盘就开不了机/花屏」的供电硬件现象**：DTS 只能保证控制器/PHY/使能脚，修不了 SATA POWER JACK 的线序、带载与 12V 压降；详见下方「SATA 供电核对」 |
 | SATA/PCIe 供电 | `pcie-sata-pwr`（regulator-fixed，GPIO4_C4 **高有效**，always-on/boot-on，pinctrl `pcie_sata_pwr_en`）；`system-5v0-en`（GPIO1_PB1 高有效常开，pinctrl `system_5v0_en_pin`）、`system-3v3-en`（GPIO3_PD5 高有效常开，pinctrl `system_3v3_en_pin`）——三者替代原厂私有节点 `rkxx_user_gpio` 的默认输出（1=高=开） |
 | 存储 | eMMC `mmc@fe2e0000`（bus-width 8，HS400 ES）；SDIO `mmc@fe2d0000`（bus-width 4，non-removable，no-sd/no-mmc，supports-SDIO，sd-uhs-sdr104，`mmc-pwrseq = sdio_pwrseq`）；TF `mmc@fe2c0000`（bus-width 4，no-sdio/no-mmc，disable-wp） |
 | SDIO 上电时序 | `sdio-pwrseq`（mmc-pwrseq-simple，reset GPIO0_C4 低有效，`clocks = hym8563`，post-power-on-delay 200ms） |
@@ -85,7 +85,7 @@
 | `truth/facts.md` | 原厂 DTB 自动提取的硬件事实表 |
 | `docs/README.md` | 本文件 |
 | `LEGACY-README.md` | 旧 `linyueweia/lyw-fn` 仓 ZYSJ2288A 的 README 原文（历史留档，路径是旧布局） |
-| `tools/boards/zysj-2288a-parity-check.py` | 本板 DTB 判据（210 条，`--selftest` 正例全绿 + 每条负例有效） |
+| `tools/boards/zysj-2288a-parity-check.py` | 本板 DTB 判据（219 条，`--selftest` 正例全绿 + 每条负例有效） |
 
 ## 判据与门禁
 

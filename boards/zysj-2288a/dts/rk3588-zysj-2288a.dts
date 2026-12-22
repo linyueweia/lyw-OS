@@ -732,17 +732,25 @@
 };
 
 &pcie2x1l0 {
-	/* 网口 1（PCIe 2x1 lane0），reset GPIO1_B4 */
+	/* 网口 1（PCIe 2x1 lane0）：reset GPIO1_B4（PERST#，独立 GPIO 组 pull-none，
+	 * 不能套 vendor 的 pcie30x1 m1 功能组，见 docs/pitfalls/02 §2.1）；
+	 * 3.3V 由常开 pcie-sata-pwr 供给，vpcie3v3-supply 必须点名，
+	 * 否则 rk-pcie 链路训练前拿不到供电语义（同 ai-733 定案）。 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&pcie2x1l0_perstn>;
 	reset-gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_HIGH>;
+	vpcie3v3-supply = <&pcie_sata_pwr>;
 	rockchip,skip-scan-in-resume;
 	status = "okay";
 };
 
 &pcie2x1l1 {
-	/* 网口 2（PCIe 2x1 lane1，RTL8111），reset GPIO4_A2 + isolate 脚 GPIO1_A4 */
-	reset-gpios = <&gpio4 RK_PA2 GPIO_ACTIVE_HIGH>;
+	/* 网口 2（PCIe 2x1 lane1，RTL8111）：reset GPIO4_A2（独立 GPIO 组）+ isolate 脚
+	 * GPIO1_A4（原厂高电平隔离脚）两组都要挂，vpcie3v3 同样指向 pcie-sata-pwr。 */
 	pinctrl-names = "default";
-	pinctrl-0 = <&rtl8111_isolate>;
+	pinctrl-0 = <&pcie2x1l1_perstn &rtl8111_isolate>;
+	reset-gpios = <&gpio4 RK_PA2 GPIO_ACTIVE_HIGH>;
+	vpcie3v3-supply = <&pcie_sata_pwr>;
 	status = "okay";
 };
 
@@ -1042,6 +1050,17 @@
 	rtl8111 {
 		rtl8111_isolate: rtl8111-isolate {
 			rockchip,pins = <1 RK_PA4 RK_FUNC_GPIO &pcfg_pull_up>;
+		};
+	};
+
+	pcie-perstn {
+		/* 两颗 PCIe 网卡 PERST#：原厂均单独走 GPIO（高有效），
+		 * 必须显式配成 func0/pull-none 再由 reset-gpios 释放。 */
+		pcie2x1l0_perstn: pcie2x1l0-perstn {
+			rockchip,pins = <1 RK_PB4 RK_FUNC_GPIO &pcfg_pull_none>;
+		};
+		pcie2x1l1_perstn: pcie2x1l1-perstn {
+			rockchip,pins = <4 RK_PA2 RK_FUNC_GPIO &pcfg_pull_none>;
 		};
 	};
 

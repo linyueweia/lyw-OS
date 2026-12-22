@@ -32,7 +32,7 @@
 不是漏配。要防的回归由两层守：
 
 1. `truth/facts.md`（从原厂真值自动提取的硬件事实）；
-2. 板级判据 `tools/boards/zysj-2288a-parity-check.py`（210 条断言，覆盖身份/启动链/
+2. 板级判据 `tools/boards/zysj-2288a-parity-check.py`（219 条断言，覆盖身份/启动链/
    双网口 PCIe/存储与 SATA/板级供电/面板与 eDP 时序/显示/音频/RTC/USB/加速器与 disabled 项）。
 
 ## 怎么补实机真值（把基线升到 `run-capture`）
