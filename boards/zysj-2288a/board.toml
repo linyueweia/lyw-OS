@@ -1,0 +1,97 @@
+# 众云世纪 ZYSJ2288A（RK3588）—— iNextOS 板级事实源
+#
+# 硬件事实来源：原厂 Android 12 固件板级 DTB（归档于 truth/）。
+# 本文件是这块板的**唯一事实源**：改这里 → 跑 tools/genboard.py → 提交生成物。
+schema = 1
+
+[board]
+id = "zysj-2288a"
+name = "众云世纪 ZYSJ2288A（RK3588）"
+vendor = "zysj"
+model = "Rockchip RK3588 ZYSJ 2288A V10 Board"
+compatible = ["rockchip,rk3588-ZYSJ-2288A-v10", "rockchip,rk3588-evb1-lp4-v10", "rockchip,rk3588"]
+soc = "rk3588"
+family = "rockchip-rk3588"
+maintainer = "linyueweia"
+legacy_repo = "linyueweia/lyw-fn"
+
+[build]
+kernel_target = "vendor"
+kernel_patch_dir = "rk35xx-vendor-6.1"
+bootconfig = "rk3588-generic_defconfig"
+boot_fdt_file = "rockchip/rk3588-zysj-2288a.dtb"
+boot_scenario = "spl-blobs"
+release = "trixie"
+minimal = true
+desktop = false
+firmware = ""
+dtb_pkg = "linux-dtb-vendor-rk35xx"
+extensions = ["istorenext", "zysj-2288a-roceos"]
+
+partition_table = "msdos"
+bootfs_type = "fat"
+networking_stack = "none"
+
+[network]
+admin_ip = "192.168.100.1"
+admin_netmask = "255.255.255.0"
+# 官方口径（armbian-easepi/istorenext-init-network）：首启写 static 100.1 后自禁用、
+# 删 .default-network，之后无常驻补地址守护。非桥板一律关闭 watchdog。
+admin_ip_watchdog = false
+admin_interface = "eth0"
+default_interface = "eth0"
+# 两口都是 PCIe 网卡（原厂 GMAC0/1 均 disabled，连 pinmux 都没配）：
+#   eth0 = pcie2x1l0 → /pcie@fe170000（域2 bus 0x21，reset GPIO1_B4）
+#   eth1 = pcie2x1l1 → /pcie@fe180000（域3 bus 0x31，reset GPIO4_A2 + rtl8111_isolate）
+order = ["0002:21:00.0", "0003:31:00.0"]
+roles = ["lan", "auto"]
+# pcie2x1l1 上是 RTL8111（r8168 私有驱动读不到 EEPROM MAC → 每次重启 MAC 漂移，
+# 统一走内核 r8169）；pcie2x1l0 网卡型号待上板 lspci 确认，黑名单对非 Realtek 无副作用。
+blacklist_modules = ["r8168"]
+note = "双千兆均为 PCIe 网卡（3.3V 由常开 pcie-sata-pwr 同时供给双口与 SATA）；eth0/eth1 序与管理口暂按 pcie2x1l0→l1 推定，待上板 ip -br link 实测核对；原厂 Android 实机插 SATA 盘存在无法开机的供电/时序硬件现象，验收先不插盘验双网口与 AHCI"
+
+# PCI BDF → DTS 节点（通用判据用它断言该口 status=okay）
+[network.pcie_map]
+"0002:21:00.0" = "/pcie@fe170000"
+"0003:31:00.0" = "/pcie@fe180000"
+
+[wireless]
+# 硬件有 SDIO WiFi 槽（&sdio + sdio_pwrseq，原厂 wireless-wlan 存在但 wifi_chip_type 为空），
+# 型号未标注无法确定驱动/固件，故不按无线板登记（enabled=false）；型号确认后改 true 并补
+# chip/bus/driver/iface 与 [roceos].wireless_kind。
+enabled = false
+bus = "none"
+verified = false
+note = "原厂 SDIO WiFi 型号未标（wifi_chip_type 为空）；DTS 已启用 &sdio + sdio_pwrseq 供模块枚举，待上板 lspci/mmc 确认型号后再登记"
+
+[roceos]
+extension = "zysj-2288a-roceos"
+label = "ZYSJ2288A"
+wireless_kind = "none"
+note = """
+无线 = 原厂板载 SDIO 槽，但固件/设备树未标 wifi_chip_type，本仓暂不登记无线
+（enabled=false / wireless_kind=none）。后续确认型号后改 board.toml 并重新生成。
+"""
+
+[truth]
+kind = "factory-dtb"           # 原厂 Android 12 固件提取件（板级 DTB）
+dtb = "truth/rk3588-zysj-2288a-factory.dtb"
+dts = "truth/rk3588-zysj-2288a-factory.dts"
+sha256sums = "truth/SHA256SUMS"
+source = "原厂 Android 12 固件 update-rk3588(12.0.1_#6286_2288a-v2.0)-lvds_edp_hdmi_1920_1080 的板级 DTB（279,642 B 原厂提取件）"
+note = """
+这是原厂固件的板级 DTB（1555 节点），只提供硬件事实（引脚/供电/外设地址/复位脚）。
+原厂树是 Android 12 口径，本仓构建走 vendor 6.1（不同 dtsi/驱动绑定），
+所以 [gates].audit=none：不做跨内核全树逐属性审计，硬件事实以 facts.md 与本板
+parity 判据断言为准；上板后再用 /sys/firmware/fdt 回填实机真值。
+"""
+
+[dts]
+files = ["dts/rk3588-zysj-2288a.dts"]
+
+[gates]
+audit = "none"           # 原厂 12.0 树 vs vendor 6.1 跨内核线，无同线可逐属性审计
+min_nodes = 1400         # RK3588 vendor 6.1 实测 1492 节点（防 dtc 漏 -@ 丢 pinctrl）
+parity = "tools/boards/zysj-2288a-parity-check.py"
+console_rootfs = true
+image_gate = true

@@ -1,0 +1,68 @@
+# =============================================================================
+# 本文件由 tools/gen-board-csc.py 从 boards/zysj-2288a/board.toml 生成，**请勿手改**。
+#   - 手改会被 CI 的 contract-gate 判红（重新生成后 git diff 必须为空）
+#   - 板级事实唯一真源：boards/zysj-2288a/board.toml
+#   - 公共逻辑唯一实现：common/board-standard.inc（全仓一份，板间不复制）
+# =============================================================================
+# 板：众云世纪 ZYSJ2288A（RK3588）（rk3588 / rockchip-rk3588）
+# 上游适配仓（迁移前）：linyueweia/lyw-fn
+
+BOARD_NAME="众云世纪 ZYSJ2288A（RK3588）"
+BOARD_VENDOR="zysj"
+BOARDFAMILY="rockchip-rk3588"
+BOARD_MAINTAINER="linyueweia"
+
+BOOTCONFIG="rk3588-generic_defconfig"
+KERNEL_TARGET="vendor"
+BOOT_FDT_FILE="rockchip/rk3588-zysj-2288a.dtb"
+BOOT_SCENARIO="spl-blobs"
+BOOT_SOC="rk3588"
+
+# 发行版钉死：框架没有板级默认 RELEASE，漏传会停在交互选择 ——
+# 漏一次，本地产物就和 CI 产物不是一个发行版。
+declare -g RELEASE="trixie"
+
+FULL_DESKTOP="yes"
+BOOT_LOGO="desktop"
+BOARD_FIRMWARE_INSTALL=""
+
+# 网络栈：官方标准镜像不带 NetworkManager，用
+# ifupdown-ng(networking.service) + istorenext + dnsmasq + roceos。
+declare -g NETWORKING_STACK="none"
+
+# 分区表：**统一 msdos（MBR）**，全仓唯一允许值（contract-gate 强制）。
+# GPT 的备份头/last_usable_lba/保护 MBR count 按镜像文件大小算，dd 进更大卡后
+# 内核严格时拒表 → 只出 mmcblkX、不出 p1/p2 → Waiting for root device。
+IMAGE_PARTITION_TABLE="msdos"
+BOOTFS_TYPE="fat"
+
+# ── 板级事实：网口身份 ───────────────────────────────────────────────────────
+# 顺序即身份：eth0..ethN。PCI 口写 BDF（0003:31:00.0），板载 GMAC 写 <基址>.ethernet。
+# 改这里 = 改整机网络身份，必须同时更新 board.toml 并经实机验证。
+BOARD_ETH_ORDER=("0002:21:00.0" "0003:31:00.0")
+BOARD_ETH_ROLES=("lan" "auto")
+BOARD_ADMIN_IP="192.168.100.1"
+BOARD_ADMIN_NETMASK="255.255.255.0"
+BOARD_ADMIN_IFACE="eth0"
+BOARD_DEFAULT_IFACE="eth0"
+BOARD_BLACKLIST_MODULES=("r8168")
+BOARD_DTB_PKG="linux-dtb-vendor-rk35xx"
+# 管理地址守护（common/board-standard.inc ②b）：默认关（对齐官方口径）。
+# 官方 istorenext-init-network 首启写一次 100.1 即自禁用，无常驻补地址守护；
+# 仅声明 bridge_name 的 DSA 交换板（当前仅 g68-plus）才允许显式置 yes。
+BOARD_ADMIN_WATCHDOG="no"
+
+# ── 无线：登记事实，不参与 eth_order ─────────────────────────────────────────
+# wlan0 由驱动（brcmfmac / aic8800 / mt7915e）自建，udev 不改名、interfaces 不配。
+# 之所以要显式登记：AI733 实机无线可用，但整合后契约里没有一处提到无线 ——
+# "能用的东西在事实源里不存在"会让下一个人以为漏写，也无从写镜像断言。
+BOARD_WIRELESS_ENABLED="no"
+BOARD_WIRELESS_CHIP="none"
+BOARD_WIRELESS_BUS="none"
+BOARD_WIRELESS_DRIVER="none"
+BOARD_WIRELESS_IFACE="none"
+BOARD_WIRELESS_VERIFIED="no"
+
+# 公共层：分区表断言 / 网口身份 / 驱动口径 / hold dtb / smartmontools
+source "${BASH_SOURCE[0]%/*}/../common/board-standard.inc"
+# 本板无附加钩子（板级差异全部在 board.toml 的事实里）

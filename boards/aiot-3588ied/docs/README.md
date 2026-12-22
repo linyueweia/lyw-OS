@@ -1,0 +1,126 @@
+# 视美泰 AIoT-3588IED（RK3588J）（`aiot-3588ied`）· iNextOS 板级入口
+
+> 状态：**未上板验证**（只有仓内静态门禁全绿，`[wireless].verified = false`）。
+> 不得据此宣称可启动、网口/WiFi 或任一外设已通；上板验收清单见文末。
+
+| 项 | 值 |
+|---|---|
+| 板 id | `aiot-3588ied` |
+| SoC | `rk3588`（RK3588J） |
+| 板级设备树 | `dts/rk3588-aiot-3588ied.dts` |
+| 编出的 DTB | `rk3588-aiot-3588ied.dtb`（`[build].boot_fdt_file = rockchip/rk3588-aiot-3588ied.dtb`） |
+| 内核 | vendor 6.1（`rk35xx-vendor-6.1`），`rk3588-generic_defconfig` |
+| 取证基线 | `factory-dtb` —— 原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb（1097 节点），见 `truth/README.md` |
+| 全树审计 | `none`（原厂 5.10 vs vendor 6.1 跨内核线，没有同线基线可做逐属性审计） |
+| 网口 | eth0 = 板载 GMAC1 `fe1c0000.ethernet`（RGMII-RXID，PHY@1，复位 GPIO3_B7）；eth1 = PCIe 网卡 `0004:41:00.0`（`pcie2x1l2`）；管理口 eth0（`192.168.100.1`） |
+| 无线 | AP6275P（BCM43752，PCIe `pcie2x1l0`，`bcmdhd`，wlan0）；`verified=false` |
+
+## 板级事实（全部可追到 `truth/facts.md` 或原厂 DTB）
+
+| 项 | 值 |
+|---|---|
+| model / compatible | `Rockchip RK3588IE 5.10  Board`（原厂两空格原名）/ `rockchip,rk3588-evb7-lp4-v10`, `rockchip,rk3588` |
+| 启动链 | `serial@feb50000`（uart2，ttyS2 1500000n8）；`/chosen` 无 bootargs；fiq-debugger 不存在 |
+| 有线 eth0 | GMAC1 `ethernet@fe1c0000`，`rgmii-rxid`，`tx_delay = 0x43`，PHY@1（`eee-broken-1000t`），复位 GPIO3_B7 低有效；GMAC0 `ethernet@fe1b0000` 保持 disabled |
+| 有线 eth1 | PCIe `pcie2x1l2`（`fe190000`，域4 bus 0x40-0x4f，复位 GPIO1_B4）上的千兆网卡；原厂 5.10 用私有网卡驱动，vendor 6.1 依赖主线驱动（型号待上板 `lspci` 确认） |
+| PCIe | `fe150000` pcie3x4（复位 nca9555 pin15，3.3V 由 `vcc3v3-pcie30` 供）；`fe170000` pcie2x1l0 = AP6275P 宿主（复位 GPIO3_C6，`vpcie3v3-supply = wifi_wl_reg_on`，`rockchip,perst-inactive-ms = 1000`）；`fe180000` disabled；`fe190000` pcie2x1l2 ok |
+| SATA | 三路 `sata@fe210000/fe220000/fe230000` 原厂全 disabled，保持关闭 |
+| 存储 | eMMC `mmc@fe2e0000`（bus-width 8，HS400 ES）；SDIO 主控 `mmc@fe2d0000`（bus-width 4，non-removable，`mmc-pwrseq = sdio_pwrseq`）；TF `mmc@fe2c0000`（bus-width 4，no-sdio/no-mmc） |
+| 显示 | HDMI1 `hdmi@fdea0000` ok（enable GPIO1_C6，pinctrl hdmim1_tx1_cec / hdmim0_tx1_hpd / hdmim2_tx1_scl / hdmim2_tx1_sda，接 hdptxphy_hdmi1）；DP0 `dp@fde50000` ok（经 `usbdp_phy0`，`dp-lane-mux = <0 1 2 3>`，sbu1 GPIO4_B1，sbu2 GPIO0_D1）；HDMI0 / eDP0 / hdptxphy0 / hdptxphy1 / hdmiphy@fed60000 全 disabled |
+| 面板 LED | 4 颗都在 nca9555（i2c6@0x20）扩展 IO：`sys`(pin 8, heartbeat)、`pwr`(pin 7, default-on/on)、`data`(pin 4, off)、`g4`(pin 1, off) |
+| 风扇 | `pwm@fd8b0030`（pwm3，20kHz）+ `pwm-fan`（cooling-levels 0..255） |
+| 音频 | ES8388（i2c7@0x11）+ `es8388-sound`（simple-audio-card，hp-det GPIO4_C2，mclk-fs 256）；`hdmi1-sound`（rockchip,hdmi，mclk-fs 128） |
+| 供电 | `vcc5v0-host`（无 GPIO，always-on/boot-on）；`vcc3v3-pcie30`、`wifi-wl-reg-on`（AP6275P 3.3V）、`vbus5v0-typec` 等按原厂启用事实保留 |
+| RTC / MCU | HYM8563（i2c6@0x51，wakeup-source）；SMDT MCU STM8S00K3（i2c6@0x62，`smdtmcu,STM8S00K3`）—— 看门狗由 MCU 承担，需用户态喂狗 |
+| 蓝牙 | `wireless-bluetooth`（bluetooth-platdata）：复位 GPIO2_PC1、唤醒 GPIO1_PC4、host_wake GPIO0_PA0、UART RTS GPIO4_PC4 低有效、32k 时钟取 HYM8563 |
+| 看门狗 | SoC `watchdog@feaf0000` 显式 disabled（原厂即关闭） |
+| 加速器 | GPU `arm,mali-bifrost`（kbase）；NPU `rockchip,rk3588-rknpu` + IOMMU；AV1D 保持原厂 disabled（仅 `av1d_mmu` okay）；JPEGE（`jpege-ccu` + 4 core）、RGA3（2 core）、RGA2、VEPU 按原厂 okay；AVSD 保持原厂 disabled |
+| 媒体 / CAN / 休眠 | 原厂 5.10 启用 `jpege-ccu`/`jpege-core@fdba0000..fdbac000`、`rga@fdb60000/7000/8000`、`vepu@fdb50000`、`can@fea50000`（can0）与 `can@fea70000`（can2），`can@fea60000` disabled、`i2s@fddf0000`（i2s5_8ch）disabled；`rockchip-suspend` okay（sleep-mode-config=0x5 = ARMPD\|ARMOFF_DDRPD，wakeup-config=0x100 仅 GPIO）。vendor 6.1 公共层这些媒体/CAN/休眠节点默认 disabled，板级已按原厂逐个打开/关闭 |
+| USB | `usbdrd3_0`（dwc3_0，dr_mode=otg）、`usbdrd3_1`（dwc3_1，host）、`usbhost3_0` 均 okay；`usbdp_phy0/1` 与 u3 口 okay |
+
+### Type-C PD / DP Alt-Mode（按 6.1 参考板完整声明）
+
+原厂 i2c6@0x22 有 FUSB302 Type-C PD 控制器，Type-C 走 DP Alt-Mode 接 DP0。按 vendor 6.1
+参考板 `rk3588-evb1-lp4.dtsi` 的写法，板级 DTS 已完整声明：
+
+- `fusb302@22`：`compatible = "fcs,fusb302"`、reg 0x22、中断 GPIO0_PD3 低有效、
+  `vbus-supply = <&vbus5v0_typec>`、`usbc0_int` pinctrl；
+- `usb-c-connector`：data/power-role dual、try-power-role sink、sink/source PDO 取原厂值
+  （5V/1A、5V/3A，USB_COMM）、DP altmode `svid=0xff01`、`mode-switch = <&dp0>`；
+- 端点：fusb302 `port@0` ↔ `usbdrd_dwc3_0` role-switch；connector `port@0` ↔
+  `usbdp_phy0` endpoint@0（orientation）；connector `port@1` ↔ `usbdp_phy0` endpoint@1
+  （DP alt-mode mux）；`usbdrd_dwc3_0` 加 `usb-role-switch`；
+- `u2phy0_otg` 加 `rockchip,typec-vbus-det`（Type-C 无 ID 脚，靠 VBUS 检测）。
+
+说明：KC08 规则现已精确化为只拦**属性名赋值** `fcs,* = ...`（原意拦 6.18 遗留的
+`fcs,suspend-voltage-selector`），不再误伤 6.1 树内 FUSB302 驱动的标准兼容串
+`fcs,fusb302`；判据含 26 条 Type-C 断言。
+
+## 本板特有件
+
+| 件 | 说明 |
+|---|---|
+| `extras/board-services.sh` | 板级钩子：安装下面 4 个静态件并挂两个 systemd 服务；已在 `official-deviations.toml` 登记为 `pending-verify` |
+| `assets/smdt_wdt` + `assets/smdt-wdt.service` | 静态 aarch64 喂狗工具 + 服务（每 10s 喂 SMDT MCU，i2c-6 0x62），避免未喂狗被 MCU 复位 |
+| `assets/aiot-3588ied-set-mac.sh` + `assets/aiot-3588ied-fix-macs.service` | 两个有线口按 serial-number + 设备路径派生稳定 `02:` 本地 MAC（主线读不到 MCU 里的出厂 MAC，否则每次启动随机、roceos 按 MAC 认口反复重建） |
+| `extensions/aiot-3588ied-roceos.sh` | 自动生成的 roceos 薄壳（`ROCEOS_WIRELESS_KIND="ap6275p"`），实现收敛在 `common/roceos-standard.inc`，不手写装机逻辑 |
+| `truth/rk3588-aiot-3588ied-factory.dtb` | 原厂 5.10 板级真值（归档件，仅作硬件事实，不作 6.1 构建基线） |
+
+## 目录索引
+
+| 路径 | 是什么 |
+|---|---|
+| `board.toml` | **唯一事实源**（身份 / 网络口序 / 无线 / 偏离登记 / 取证状态 / 门禁） |
+| `dts/rk3588-aiot-3588ied.dts` | vendor 6.1 板级 DTS（最小覆盖，公共层 include 末尾引入） |
+| `extensions/aiot-3588ied-roceos.sh` | **生成物**（`python3 tools/genboard.py` 生成，禁止手改） |
+| `config/boards/aiot-3588ied.csc` | **生成物**（同上） |
+| `extras/board-services.sh` | 板级服务安装钩子 |
+| `assets/` | 钩子安装的 4 个静态件 |
+| `truth/README.md` | 取证基线来源、指纹与「为什么跨内核只做硬件事实不做全树审计」 |
+| `truth/facts.md` | 原厂 DTB 自动提取的硬件事实表 |
+| `docs/README.md` | 本文件 |
+| `LEGACY-README.md` | 旧 `linyueweia/lyw-fn` 仓 AIOT-3588IED 的 README 原文（历史留档，路径是旧布局） |
+| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（176 条，`--selftest` 正例全绿 + 每条负例有效） |
+
+## 判据与门禁
+
+- 板级判据：`python3 tools/boards/aiot-3588ied-parity-check.py <dtb>` / `--selftest`
+- 契约与骨架：`python3 tools/framework-lint.py`、`python3 tools/contract-gate.py aiot-3588ied`
+- 6.1 静态契约：`python3 tools/kernel-contract-check.py boards/aiot-3588ied/dts/rk3588-aiot-3588ied.dts --board aiot-3588ied`
+- 一键：`python3 tools/adapt-board.py aiot-3588ied --with-dtb --full`、`bash tools/verify-all.sh`
+- 现有偏离仅 1 条：`aiot-extras-board-services`（`pending-verify`），其余 0 偏离；
+  未新增 overlay / kernel patch / 私有扩展。
+
+## 上板验收清单（未做之前不得宣称完成）
+
+```bash
+# 1) 串口 1500000 8N1 看 U-Boot 与内核到 multi-user.target（uart2）
+# 2) 网口与口序
+lspci -nn; lspci -k -s 0004:41:00.0          # 确认 PCIe 网卡型号与驱动
+ip -br link; ethtool eth0 2>/dev/null | grep -E 'Speed|Link'
+dmesg | grep -iE 'fe1c0000|stmmac|dwmac'
+# 3) 存储与 SDIO
+lsblk; dmesg | grep -iE 'mmc0|mmc1|mmc2|fe2e0000|fe2c0000|fe2d0000'
+# 4) 无线 / 蓝牙 / RTC / MCU 喂狗
+lspci -k -s 0002:21:00.0; ls /sys/class/net/wl* 2>/dev/null; dmesg | grep -iE 'bcmdhd|ap6275p|hci|uart9'
+i2cdetect -y 6; systemctl status smdt-wdt aiot-3588ied-fix-macs
+# 5) 显示 / 音频 / LED / 风扇
+ls /sys/class/leds/; dmesg | grep -iE 'hdmi|dp0|usbdp|es8388|rt5616'
+# 6) 加速器
+dmesg | grep -iE 'mali|rknpu|iommu'; cat /sys/kernel/debug/rknpu/load 2>/dev/null
+```
+
+## 未实机验证项（诚实清单）
+
+1. **启动**：整机镜像尚未在 AIOT-3588IED 上启动验收，不能宣称可启动。
+2. **eth0/eth1 口序与管理口**：`order` 与 `admin_interface = eth0` 按硬件拓扑推定，需 `ip -br link` 实测核对。
+3. **PCIe 网卡（eth1）**：`pcie2x1l2` 网卡的具体型号与 vendor 6.1 驱动匹配需 `lspci -k` 确认。
+4. **AP6275P WiFi/蓝牙**：`bcmdhd` + 软链固件 + `wireless-wlan`/`wireless-bluetooth` 绑定均未上板验证；`verified=false`。
+5. **SMDT MCU 看门狗与稳定 MAC 服务**：`smdt_wdt` 喂狗周期、`i2c-6 0x62` 地址、set-mac 派生出的口序均待实机确认；对应偏离登记仍为 `pending-verify`。
+6. **LED 映射**：`sys/pwr/data/g4` 与丝印对应按原厂 nca9555 引脚推定，需 `/sys/class/leds/` 核对。
+7. **GMAC1 PHY**：复位 GPIO3_B7、PHY@1、`tx_delay=0x43` 来自原厂事实，仍需看 probe 与打流。
+8. **Type-C DP / FUSB302 PD**：fusb302 + usb-c-connector + 端点/role-switch 已按 6.1 参考板声明并通过静态判据，但 PD 协商、角色切换、DP Alt-Mode 热插拔均未上板验证；还需 `zcat /proc/config.gz | grep FUSB302` 确认镜像内核启用该驱动。
+9. **TF / SATA**：TF 卡识别与 SATA 是否可用需实机确认（原厂 SATA 全 disabled）。
+10. **USB3 资源共用**：`usbhost3_0` 与 `pcie2x1l2` 共用 combphy 资源，需实机确认同时 okay 不冲突。
+11. **`av1d` 是否需打开**：当前保持原厂 disabled；若实机需要 AV1 硬解再显式打开并补判据。
+12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 已按原厂 okay，但硬编/转码实机出流、CAN0/CAN2 引脚外接与收发、`rockchip-suspend` 挂起唤醒均未验证；`can1` 与 `i2s5_8ch` 按原厂保持 disabled。

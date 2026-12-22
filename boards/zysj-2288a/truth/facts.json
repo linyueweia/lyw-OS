@@ -1,0 +1,656 @@
+{
+  "source": "/root/.codebuddy/artifact/2f8a7d30-9c21-4f0b-1da0-de63f2702000/lyw-OS/boards/zysj-2288a/truth/rk3588-zysj-2288a-factory.dtb",
+  "sha256": "dc5303e2263576c9a756a218bb97d08c1e3380d1151b20afc228c3eb0b56ed3e",
+  "size": 279642,
+  "node_count": 1555,
+  "identity": {
+    "model": "Rockchip RK3588 ZYSJ 2288A V10 Board",
+    "compatible": "rockchip,rk3588-ZYSJ-2288A-v10 | rockchip,rk3588-evb1-lp4-v10 | rockchip,rk3588",
+    "soc": "rk3588"
+  },
+  "chosen": {
+    "stdout_path": "",
+    "bootargs": "earlycon=uart8250,mmio32,0xfeb50000 console=ttyFIQ0 irqchip.gicv3_pseudo_nmi=0",
+    "fiq_debugger": "okay",
+    "uart_nodes": [
+      [
+        "/serial@fd890000",
+        "okay"
+      ],
+      [
+        "/serial@feb40000",
+        "okay"
+      ],
+      [
+        "/serial@feb50000",
+        "disabled"
+      ],
+      [
+        "/serial@feb60000",
+        "okay"
+      ],
+      [
+        "/serial@feb70000",
+        "disabled"
+      ],
+      [
+        "/serial@feb80000",
+        "disabled"
+      ],
+      [
+        "/serial@feb90000",
+        "okay"
+      ],
+      [
+        "/serial@feba0000",
+        "okay"
+      ],
+      [
+        "/serial@febb0000",
+        "okay"
+      ],
+      [
+        "/serial@febc0000",
+        "okay"
+      ]
+    ]
+  },
+  "network": {
+    "ethernet": [
+      {
+        "path": "/ethernet@fe1b0000",
+        "label": "gmac0",
+        "status": "disabled",
+        "compatible": "rockchip,rk3588-gmac snps,dwmac-4.20a",
+        "phy_mode": "",
+        "tx_delay": "-",
+        "rx_delay": "-",
+        "phy_handle": "-",
+        "fixed_link": "-",
+        "reset": "-",
+        "reset_prop": "-",
+        "reset_delays_us": "-",
+        "eee_broken_1000t": "-"
+      },
+      {
+        "path": "/ethernet@fe1c0000",
+        "label": "gmac1",
+        "status": "disabled",
+        "compatible": "rockchip,rk3588-gmac snps,dwmac-4.20a",
+        "phy_mode": "",
+        "tx_delay": "-",
+        "rx_delay": "-",
+        "phy_handle": "-",
+        "fixed_link": "-",
+        "reset": "-",
+        "reset_prop": "-",
+        "reset_delays_us": "-",
+        "eee_broken_1000t": "-"
+      },
+      {
+        "path": "/uio@fe1b0000",
+        "label": "gmac_uio0",
+        "status": "disabled",
+        "compatible": "rockchip,uio-gmac",
+        "phy_mode": "",
+        "tx_delay": "-",
+        "rx_delay": "-",
+        "phy_handle": "-",
+        "fixed_link": "-",
+        "reset": "-",
+        "reset_prop": "-",
+        "reset_delays_us": "-",
+        "eee_broken_1000t": "-"
+      },
+      {
+        "path": "/uio@fe1c0000",
+        "label": "gmac_uio1",
+        "status": "disabled",
+        "compatible": "rockchip,uio-gmac",
+        "phy_mode": "",
+        "tx_delay": "-",
+        "rx_delay": "-",
+        "phy_handle": "-",
+        "fixed_link": "-",
+        "reset": "-",
+        "reset_prop": "-",
+        "reset_delays_us": "-",
+        "eee_broken_1000t": "-"
+      }
+    ],
+    "phys": [
+      {
+        "path": "/ethernet@fe1b0000/mdio/phy@1",
+        "label": "rgmii_phy",
+        "status": "okay",
+        "compatible": "ethernet-phy-ieee802.3-c22",
+        "reg": "1",
+        "eee_broken_1000t": "-"
+      }
+    ],
+    "switches": [
+      {
+        "path": "/i2c@feca0000/rt5616@1b",
+        "label": "rt5616",
+        "status": "okay",
+        "compatible": "realtek,rt5616",
+        "children": 0
+      },
+      {
+        "path": "/pinctrl/rtl8111",
+        "label": "rtl8111",
+        "status": "okay",
+        "compatible": "",
+        "children": 1
+      },
+      {
+        "path": "/pinctrl/rtl8111/rtl8111-isolate",
+        "label": "rtl8111_isolate",
+        "status": "okay",
+        "compatible": "",
+        "children": 0
+      }
+    ],
+    "pcie": [
+      {
+        "path": "/pcie@fe150000",
+        "label": "pcie3x4",
+        "status": "disabled",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
+        "bus_range": "0 15",
+        "reg_names": "pcie-apb, pcie-dbi",
+        "has_config_seg": false,
+        "reset": "gpio4 pin14 高有效"
+      },
+      {
+        "path": "/pcie@fe160000",
+        "label": "pcie3x2",
+        "status": "disabled",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
+        "bus_range": "16 31",
+        "reg_names": "pcie-apb, pcie-dbi",
+        "has_config_seg": false,
+        "reset": "-"
+      },
+      {
+        "path": "/pcie@fe170000",
+        "label": "pcie2x1l0",
+        "status": "okay",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
+        "bus_range": "32 47",
+        "reg_names": "pcie-apb, pcie-dbi",
+        "has_config_seg": false,
+        "reset": "gpio1 pin12 高有效"
+      },
+      {
+        "path": "/pcie@fe180000",
+        "label": "pcie2x1l1",
+        "status": "okay",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
+        "bus_range": "48 63",
+        "reg_names": "pcie-apb, pcie-dbi",
+        "has_config_seg": false,
+        "reset": "gpio4 pin2 高有效"
+      },
+      {
+        "path": "/pcie@fe190000",
+        "label": "pcie2x1l2",
+        "status": "disabled",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
+        "bus_range": "64 79",
+        "reg_names": "pcie-apb, pcie-dbi",
+        "has_config_seg": false,
+        "reset": "-"
+      },
+      {
+        "path": "/syscon@fd5b8000",
+        "label": "pcie30_phy_grf",
+        "status": "okay",
+        "compatible": "rockchip,pcie30-phy-grf syscon",
+        "bus_range": "-",
+        "reg_names": "-",
+        "has_config_seg": false,
+        "reset": "-"
+      }
+    ],
+    "wifi": [
+      {
+        "path": "/pinctrl/wireless-bluetooth",
+        "label": "wireless-bluetooth",
+        "status": "okay",
+        "compatible": ""
+      },
+      {
+        "path": "/pinctrl/wireless-bluetooth/bt-irq-gpio",
+        "label": "bt_irq_gpio",
+        "status": "okay",
+        "compatible": ""
+      },
+      {
+        "path": "/pinctrl/wireless-bluetooth/bt-reset-gpio",
+        "label": "bt_reset_gpio",
+        "status": "okay",
+        "compatible": ""
+      },
+      {
+        "path": "/pinctrl/wireless-bluetooth/bt-wake-gpio",
+        "label": "bt_wake_gpio",
+        "status": "okay",
+        "compatible": ""
+      },
+      {
+        "path": "/pinctrl/wireless-bluetooth/uart7-gpios",
+        "label": "uart7_gpios",
+        "status": "okay",
+        "compatible": ""
+      },
+      {
+        "path": "/pinctrl/wireless-wlan",
+        "label": "wireless-wlan",
+        "status": "okay",
+        "compatible": ""
+      },
+      {
+        "path": "/pinctrl/wireless-wlan/wifi-host-wake-irq",
+        "label": "wifi_host_wake_irq",
+        "status": "okay",
+        "compatible": ""
+      },
+      {
+        "path": "/pinctrl/wireless-wlan/wifi-poweren-gpio",
+        "label": "wifi_poweren_gpio",
+        "status": "okay",
+        "compatible": ""
+      },
+      {
+        "path": "/wireless-bluetooth",
+        "label": "wireless_bluetooth",
+        "status": "okay",
+        "compatible": "bluetooth-platdata"
+      },
+      {
+        "path": "/wireless-wlan",
+        "label": "wireless_wlan",
+        "status": "okay",
+        "compatible": "wlan-platdata"
+      }
+    ],
+    "aliases": {
+      "ethernet0": "/ethernet@fe1b0000",
+      "ethernet1": "/ethernet@fe1c0000"
+    }
+  },
+  "leds": [
+    {
+      "path": "/leds/work",
+      "label": "work_led",
+      "gpios": "gpio3 pin15 高有效",
+      "trigger": "heartbeat",
+      "state": "-"
+    }
+  ],
+  "keys": [
+    {
+      "type": "adc-keys",
+      "path": "/adc-keys/back-key",
+      "label": "back",
+      "linux_code": "158",
+      "gpios": "-",
+      "io_channels": "-",
+      "press_threshold": "1235000"
+    },
+    {
+      "type": "adc-keys",
+      "path": "/adc-keys/menu-key",
+      "label": "menu",
+      "linux_code": "139",
+      "gpios": "-",
+      "io_channels": "-",
+      "press_threshold": "890000"
+    },
+    {
+      "type": "adc-keys",
+      "path": "/adc-keys/vol-down-key",
+      "label": "volume down",
+      "linux_code": "114",
+      "gpios": "-",
+      "io_channels": "-",
+      "press_threshold": "417000"
+    },
+    {
+      "type": "adc-keys",
+      "path": "/adc-keys/vol-up-key",
+      "label": "volume up",
+      "linux_code": "115",
+      "gpios": "-",
+      "io_channels": "-",
+      "press_threshold": "17000"
+    }
+  ],
+  "regulators": [
+    {
+      "path": "/pcie20-avdd0v85",
+      "label": "pcie20_avdd0v85",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "-",
+      "always_on": "yes",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/pcie20-avdd1v8",
+      "label": "pcie20_avdd1v8",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "-",
+      "always_on": "yes",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/pcie30-avdd0v75",
+      "label": "pcie30_avdd0v75",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "-",
+      "always_on": "yes",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/pcie30-avdd1v8",
+      "label": "pcie30_avdd1v8",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "-",
+      "always_on": "yes",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/vcc12v-dcin",
+      "label": "vcc12v_dcin",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "-",
+      "always_on": "yes",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/vcc3v3-lcd-edp0",
+      "label": "vcc3v3_lcd_edp0",
+      "status": "okay",
+      "gpio": "gpio2 pin20 高有效",
+      "enable_active_high": "yes",
+      "always_on": "-",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/vcc3v3-lcd0-n",
+      "label": "vcc3v3_lcd0_n",
+      "status": "okay",
+      "gpio": "gpio1 pin20 高有效",
+      "enable_active_high": "yes",
+      "always_on": "-",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/vcc3v3-pcie30",
+      "label": "vcc3v3_pcie30",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "yes",
+      "always_on": "-",
+      "boot_on": "-"
+    },
+    {
+      "path": "/vcc5v0-host",
+      "label": "vcc5v0_host",
+      "status": "okay",
+      "gpio": "gpio4 pin19 高有效",
+      "enable_active_high": "yes",
+      "always_on": "yes",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/vcc5v0-otg-regulator",
+      "label": "vcc5v0_otg",
+      "status": "okay",
+      "gpio": "gpio4 pin17 高有效",
+      "enable_active_high": "yes",
+      "always_on": "-",
+      "boot_on": "-"
+    },
+    {
+      "path": "/vcc5v0-sys",
+      "label": "vcc5v0_sys",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "-",
+      "always_on": "yes",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/vcc5v0-usb",
+      "label": "vcc5v0_usb",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "-",
+      "always_on": "yes",
+      "boot_on": "yes"
+    },
+    {
+      "path": "/vcc5v0-usbdcin",
+      "label": "vcc5v0_usbdcin",
+      "status": "okay",
+      "gpio": "-",
+      "enable_active_high": "-",
+      "always_on": "yes",
+      "boot_on": "yes"
+    }
+  ],
+  "storage": [
+    {
+      "path": "/mmc@fe2c0000",
+      "label": "sdmmc",
+      "status": "okay",
+      "bus_width": "4",
+      "non_removable": "-",
+      "no_sd": "-",
+      "no_sdio": "yes",
+      "no_mmc": "yes",
+      "vmmc": "-",
+      "vqmmc": "-",
+      "cd_gpios": "-",
+      "pwrseq": "-"
+    },
+    {
+      "path": "/mmc@fe2d0000",
+      "label": "sdio",
+      "status": "okay",
+      "bus_width": "4",
+      "non_removable": "yes",
+      "no_sd": "yes",
+      "no_sdio": "-",
+      "no_mmc": "yes",
+      "vmmc": "-",
+      "vqmmc": "-",
+      "cd_gpios": "-",
+      "pwrseq": "sdio_pwrseq (/sdio-pwrseq)"
+    },
+    {
+      "path": "/mmc@fe2e0000",
+      "label": "sdhci",
+      "status": "okay",
+      "bus_width": "8",
+      "non_removable": "yes",
+      "no_sd": "yes",
+      "no_sdio": "yes",
+      "no_mmc": "-",
+      "vmmc": "-",
+      "vqmmc": "-",
+      "cd_gpios": "-",
+      "pwrseq": "-"
+    }
+  ],
+  "audio": [
+    {
+      "path": "/hdmi0-sound",
+      "label": "hdmi0_sound",
+      "status": "disabled",
+      "compatible": "rockchip,hdmi"
+    },
+    {
+      "path": "/hdmi1-sound",
+      "label": "hdmi1_sound",
+      "status": "okay",
+      "compatible": "rockchip,hdmi"
+    },
+    {
+      "path": "/hdmiin-sound",
+      "label": "hdmiin-sound",
+      "status": "okay",
+      "compatible": "rockchip,hdmi"
+    },
+    {
+      "path": "/rt5616-sound",
+      "label": "rt5616_sound",
+      "status": "okay",
+      "compatible": "simple-audio-card"
+    }
+  ],
+  "usb": [
+    {
+      "path": "/clocks/aclk_usb@fd7c08a8",
+      "label": "aclk_usb",
+      "status": "okay",
+      "dr_mode": "-",
+      "compatible": "rockchip,rk3588-clock-gate-link"
+    },
+    {
+      "path": "/clocks/hclk_usb@fd7c08a8",
+      "label": "hclk_usb",
+      "status": "okay",
+      "dr_mode": "-",
+      "compatible": "rockchip,rk3588-clock-gate-link"
+    },
+    {
+      "path": "/usb@fc800000",
+      "label": "usb_host0_ehci",
+      "status": "okay",
+      "dr_mode": "-",
+      "compatible": "rockchip,rk3588-ehci generic-ehci"
+    },
+    {
+      "path": "/usb@fc840000",
+      "label": "usb_host0_ohci",
+      "status": "okay",
+      "dr_mode": "-",
+      "compatible": "generic-ohci"
+    },
+    {
+      "path": "/usb@fc880000",
+      "label": "usb_host1_ehci",
+      "status": "okay",
+      "dr_mode": "-",
+      "compatible": "rockchip,rk3588-ehci generic-ehci"
+    },
+    {
+      "path": "/usb@fc8c0000",
+      "label": "usb_host1_ohci",
+      "status": "okay",
+      "dr_mode": "-",
+      "compatible": "generic-ohci"
+    },
+    {
+      "path": "/usbdrd3_0",
+      "label": "usbdrd3_0",
+      "status": "okay",
+      "dr_mode": "-",
+      "compatible": "rockchip,rk3588-dwc3 rockchip,rk3399-dwc3"
+    },
+    {
+      "path": "/usbdrd3_0/usb@fc000000",
+      "label": "usbdrd_dwc3_0",
+      "status": "okay",
+      "dr_mode": "otg",
+      "compatible": "snps,dwc3"
+    },
+    {
+      "path": "/usbdrd3_1",
+      "label": "usbdrd3_1",
+      "status": "okay",
+      "dr_mode": "-",
+      "compatible": "rockchip,rk3588-dwc3 rockchip,rk3399-dwc3"
+    },
+    {
+      "path": "/usbdrd3_1/usb@fc400000",
+      "label": "usbdrd_dwc3_1",
+      "status": "okay",
+      "dr_mode": "host",
+      "compatible": "snps,dwc3"
+    },
+    {
+      "path": "/usbhost3_0",
+      "label": "usbhost3_0",
+      "status": "disabled",
+      "dr_mode": "-",
+      "compatible": "rockchip,rk3588-dwc3 rockchip,rk3399-dwc3"
+    },
+    {
+      "path": "/usbhost3_0/usb@fcd00000",
+      "label": "usbhost_dwc3_0",
+      "status": "disabled",
+      "dr_mode": "host",
+      "compatible": "snps,dwc3"
+    }
+  ],
+  "pci_controllers": [],
+  "fans": [
+    {
+      "path": "/pwm-fan",
+      "label": "fan",
+      "status": "okay",
+      "compatible": "pwm-fan",
+      "cooling_levels": "0 50 100 150 200 255",
+      "pwms": "465 0 50000 0"
+    }
+  ],
+  "misc": {
+    "sata": [
+      {
+        "path": "/sata@fe210000",
+        "status": "okay",
+        "compatible": "rockchip,rk-ahci snps,dwc-ahci"
+      },
+      {
+        "path": "/sata@fe220000",
+        "status": "disabled",
+        "compatible": "rockchip,rk-ahci snps,dwc-ahci"
+      },
+      {
+        "path": "/sata@fe230000",
+        "status": "disabled",
+        "compatible": "rockchip,rk-ahci snps,dwc-ahci"
+      }
+    ],
+    "pinctrl_groups": 636,
+    "thermal_zones": [
+      "/thermal-zones/bigcore0-thermal",
+      "/thermal-zones/bigcore1-thermal",
+      "/thermal-zones/center-thermal",
+      "/thermal-zones/gpu-thermal",
+      "/thermal-zones/littlecore-thermal",
+      "/thermal-zones/npu-thermal",
+      "/thermal-zones/soc-thermal"
+    ]
+  },
+  "warnings": [
+    "chosen 写死了 bootargs（6.1 会盖掉引导器生成的 root=UUID）→ 板级 DTS 必须删掉",
+    "fiq-debugger 为 okay（会抢 uart2，console=ttyS2 静默）→ 6.1 板级必须 disabled",
+    "chosen 缺 stdout-path（串口无输出）",
+    "在 /pcie@fe150000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）",
+    "在 /pcie@fe160000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）",
+    "在 /pcie@fe170000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）",
+    "在 /pcie@fe180000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）",
+    "在 /pcie@fe190000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）",
+    "节点数 1555（>900）：这是一整棵 SoC 树。板级 DTS 只写最小覆盖，绝不整棵搬"
+  ]
+}

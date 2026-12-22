@@ -1,0 +1,106 @@
+# 视美泰 AIoT-3588IED（RK3588J）—— iNextOS 板级事实源
+#
+# 硬件事实来源：原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb（归档于 truth/）。
+# 本文件是这块板的**唯一事实源**：改这里 → 跑 tools/genboard.py → 提交生成物。
+schema = 1
+
+[board]
+id = "aiot-3588ied"
+name = "视美泰 AIoT-3588IED（RK3588J）"
+vendor = "smdt"
+model = "Rockchip RK3588IE 5.10  Board"
+compatible = ["rockchip,rk3588-evb7-lp4-v10", "rockchip,rk3588"]
+soc = "rk3588"
+family = "rockchip-rk3588"
+maintainer = "linyueweia"
+legacy_repo = "linyueweia/lyw-fn"
+
+[build]
+kernel_target = "vendor"
+kernel_patch_dir = "rk35xx-vendor-6.1"
+bootconfig = "rk3588-generic_defconfig"
+boot_fdt_file = "rockchip/rk3588-aiot-3588ied.dtb"
+boot_scenario = "spl-blobs"
+release = "trixie"
+minimal = true
+desktop = false
+firmware = ""
+dtb_pkg = "linux-dtb-vendor-rk35xx"
+extensions = ["istorenext", "aiot-3588ied-roceos"]
+
+partition_table = "msdos"
+bootfs_type = "fat"
+networking_stack = "none"
+
+[network]
+admin_ip = "192.168.100.1"
+admin_netmask = "255.255.255.0"
+# 官方口径（armbian-easepi/istorenext-init-network）：首启写 static 100.1 后自禁用、
+# 删 .default-network，之后无常驻补地址守护。非桥板一律关闭 watchdog。
+admin_ip_watchdog = false
+admin_interface = "eth0"
+default_interface = "eth0"
+# eth0 = 板载 GMAC1 ethernet@fe1c0000（RGMII-RXID，PHY addr 1，复位 GPIO3_B7 低有效）
+# eth1 = PCIe YT6801 千兆（pcie2x1l2 → /pcie@fe190000，域4 bus 0x41）
+order = ["fe1c0000.ethernet", "0004:41:00.0"]
+roles = ["lan", "auto"]
+blacklist_modules = []
+note = "双口均为主板原生/PCIe 网卡（无 r8168 私有驱动问题）；eth0/eth1 序与管理口暂按硬件拓扑推定，待上板 ip -br link 实测核对"
+
+# PCI BDF → DTS 节点（通用判据用它断言该口 status=okay）
+[network.pcie_map]
+"0004:41:00.0" = "/pcie@fe190000"
+
+[wireless]
+enabled = true
+chip = "ap6275p"
+bus = "pcie"
+driver = "bcmdhd"
+iface = "wlan0"
+verified = false
+note = "AP6275P(BCM43752) 走 pcie2x1l0（fe170000，域2 bus 0x21 → 0002:21:00.0）；vendor 6.1 用 bcmdhd（不是 brcmfmac）；DT 里 wireless-wlan/wlan-platdata 提供 AP6275P 供电与唤醒脚"
+
+[roceos]
+extension = "aiot-3588ied-roceos"
+label = "AIOT-3588IED"
+wireless_kind = "ap6275p"
+note = """
+无线 = AP6275P（PCIe 版，宿主 pcie2x1l0）。**驱动是 bcmdhd，不是 brcmfmac**：
+vendor 6.1 的 brcmfmac/pcie.c 固件表里没有 BRCM_CC_43752；bcmdhd 路径写死
+/lib/firmware/ap6275p/{fw_bcmdhd.bin,nvram.txt}，与 armbian-firmware 实际文件名
+（fw_bcm43752a2_pcie_ag.bin / nvram_AP6275P.txt）不同，由 roceos-standard.inc
+建软链补齐；config.txt 由 armbian-firmware 提供。
+未上板验证（verified=false），wlan0 / 蓝牙需实机确认。
+"""
+
+[extras]
+# 板级件（均为旧 lyw-fn 适配已列、但新线尚未上板验证，登记为 pending-verify）：
+#   - smdt_wdt + smdt-wdt.service：SMDT MCU（i2c-6 0x62）看门狗喂狗，10s 周期；
+#   - aiot-3588ied-set-mac.sh + fix-macs.service：两个有线口按 serial+设备路径派生稳定 02: MAC
+#     （主线读不到 MCU 里的出厂 MAC，否则每次启动随机 MAC，roceos 按 MAC 认口会反复重建）。
+hooks = ["extras/board-services.sh"]
+assets = ["assets/smdt_wdt", "assets/smdt-wdt.service",
+          "assets/aiot-3588ied-set-mac.sh", "assets/aiot-3588ied-fix-macs.service"]
+
+[truth]
+kind = "factory-dtb"           # 原厂 Android 5.10 固件提取件（rk-kernel.dtb）
+dtb = "truth/rk3588-aiot-3588ied-factory.dtb"
+dts = "truth/rk3588-aiot-3588ied-factory.dts"
+sha256sums = "truth/SHA256SUMS"
+source = "原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb（原始提取件 sha256 c7a69d71…；本目录归档件为 SoC 级 compatible 对齐后的重编基线 sha256 ef695a99…）"
+note = """
+这是原厂固件的板级 DTB（1097 节点），只提供硬件事实（引脚/供电/外设地址/复位脚）。
+原厂树是 Android 5.10 口径，本仓构建走 vendor 6.1（完全不同的 dtsi/驱动绑定），
+所以 [gates].audit=none：不做跨内核全树逐属性审计，硬件事实以 facts.md 与本板
+parity 判据断言为准；上板后再用 /sys/firmware/fdt 回填实机真值。
+"""
+
+[dts]
+files = ["dts/rk3588-aiot-3588ied.dts"]
+
+[gates]
+audit = "none"           # 原厂 5.10 树 vs vendor 6.1 跨内核线，无同线可逐属性审计
+min_nodes = 1400         # RK3588 vendor 6.1 实测 1522 节点（防 dtc 漏 -@ 丢 pinctrl）
+parity = "tools/boards/aiot-3588ied-parity-check.py"
+console_rootfs = true
+image_gate = true

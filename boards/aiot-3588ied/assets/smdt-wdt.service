@@ -1,0 +1,13 @@
+[Unit]
+Description=AIoT-3588IED SMDT MCU watchdog feeder (i2c-6 0x62)
+After=systemd-modules-load.service local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/smdt_wdt
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

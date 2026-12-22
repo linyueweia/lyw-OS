@@ -12,7 +12,7 @@
   KC04 缺 SoC 基类 dtsi include（rk3568.dtsi / rk3588.dtsi）
   KC05 缺公共媒体层 include（rk3568-media-drm.dtsi / rk3588-media-drm.dtsi）
   KC06 include 了错误 SoC 的 dtsi
-  KC08 跨内核属性/兼容串 fcs,* / arm,mali-valhall
+  KC08 跨内核属性名 fcs,*（不含标准 compatible 值 fcs,fusb302）/ arm,mali-valhall
   KC09 含 PCIe 的 reg-names 缺 config 段（rk_pcie_remove 空指针 Oops）
   KC10 原厂私有交换节点 rtlgsw（6.1 无驱动认领，应映射 DSA）
   KC11 combphy 标签名与 SoC 不符（跨内核线抄名）
@@ -68,7 +68,7 @@ RULES = {
     "KC04": "缺 SoC 基类 dtsi include",
     "KC05": "缺公共媒体 dtsi include",
     "KC06": "include 了错误 SoC 的 dtsi",
-    "KC08": "跨内核属性/兼容串 fcs,* 或 arm,mali-valhall",
+    "KC08": "跨内核属性名 fcs,*（不含标准 compatible 值 fcs,fusb302）或 arm,mali-valhall",
     "KC09": "PCIe reg-names 缺 config 段",
     "KC10": "原厂私有交换节点 rtlgsw",
     "KC11": "combphy 标签名与 SoC 不符",
@@ -165,9 +165,10 @@ def check_text(raw: str, soc: str | None = None):
     for m in re.finditer(r'(?:^|\n)\s*/fiq-debugger\s*\{', text):
         pass  # 上面 _blocks 已覆盖 /fiq-debugger
 
-    # KC08 跨内核属性/兼容串
-    for m in re.finditer(r'\bfcs,[A-Za-z0-9,_-]+', text):
-        add("KC08", m.start(), m.group(0))
+    # KC08 跨内核属性名（只拦属性名赋值 fcs,xxx = ...，不拦 compatible 字符串值
+    # 如上游标准 "fcs,fusb302"；6.1 的 rk860 仍只认 rockchip, 前缀）
+    for m in re.finditer(r'\bfcs,[A-Za-z0-9,_-]+\s*=(?!=)', text):
+        add("KC08", m.start(), m.group(0).rstrip())
     for m in re.finditer(r'arm,mali-valhall', text):
         add("KC08", m.start(), "arm,mali-valhall")
     # KC09 PCIe reg-names 缺 config
@@ -320,6 +321,10 @@ def selftest() -> int:
     expect("KC06 错 SoC dtsi", GOOD.replace('#include "rk3588.dtsi"', '#include "rk3588.dtsi"\n#include "rk3568.dtsi"'), "KC06")
     expect("KC08 fcs 前缀", GOOD.replace('chosen { stdout-path', 'chosen { stdout-path = "serial2:1500000n8"; };\n&i2c0 { regulator { fcs,suspend-voltage-selector = <1>; }; };\n/ { chosen2 { stdout-path'), "KC08")
     expect("KC08 mali-valhall", GOOD.replace('compatible = "vendor,test"', 'compatible = "vendor,test"\n', 1) if False else GOOD + '\n&gpu { compatible = "arm,mali-valhall"; };\n', "KC08")
+    # 正例：上游标准 compatible "fcs,fusb302" 不是属性名，不得误报 KC08
+    _, fs_compat = check_text(GOOD + '\n&i2c0 { fusb302@22 { compatible = "fcs,fusb302"; reg = <0x22>; }; };\n', "rk3588")
+    if [f for f in fs_compat if f["code"] == "KC08"]:
+        fails.append("KC08 误伤 compatible=\"fcs,fusb302\"：%s" % fs_compat)
     expect("KC09 pcie 缺 config", GOOD.replace('reg-names = "dbi", "apb", "config"', 'reg-names = "pcie-dbi", "pcie-apb"'), "KC09")
     expect("KC10 rtlgsw", GOOD + '\n/ { switch@0 { compatible = "realtek,rtl8367s"; }; rtlgsw@0 { status = "okay"; }; };\n', "KC10")
     expect("KC11 错 combphy", GOOD.replace('&combphy0_ps', '&combphy0_us'), "KC11")

@@ -267,3 +267,15 @@ ours = "补齐 rockchip pm-domain ack 告警相关修复"
 classification = "hardware-required"
 reason = "本板 vendor 6.1 实测需要；与 K1 板级电源域行为配套。"
 evidence = ["boards/kickpi-k1/docs/README.md", "patch/kernel/rk35xx-vendor-6.1/rockchip-pm-domain-ack-warn.patch"]
+
+# ── aiot-3588ied：SMDT 喂狗 + 稳定 MAC（待上板确认）────────────────────────
+[[deviation]]
+id = "aiot-extras-board-services"
+scope = "aiot-3588ied"
+kind = "extras_hook"
+subject = "extras/board-services.sh"
+official = "官方框架无此钩子（新增板模板默认 0 偏离）"
+ours = "装 SMDT MCU 看门狗喂狗服务（smdt_wdt + smdt-wdt.service，i2c-6 0x62）与有线口稳定 MAC 服务（aiot-3588ied-set-mac.sh + fix-macs.service）"
+classification = "pending-verify"
+reason = "硬件事实：原厂 5.10 DTB 有 i2c6 mcu@62（smdtmcu,STM8S00K3），旧 lyw-fn 适配记载 MCU 看门狗需用户态喂狗、两个有线口主线读不到 MCU 内出厂 MAC（每次启动随机 → roceos 按 MAC 认口反复重建）。新线尚未上板验证，先按 pending-verify 登记，上板确认后升级 hardware-required 或收敛。"
+evidence = ["boards/aiot-3588ied/docs/README.md", "boards/aiot-3588ied/truth/facts.md"]

@@ -1,0 +1,64 @@
+# truth/ —— 本板取证基线（`factory-dtb`）
+
+`[truth].kind = "factory-dtb"`：基线来自**原厂整机固件提取的板级 DTB**，
+不是设计稿，也不是本仓 DTS 编出来的同源件。只提供**硬件事实**（引脚/供电/外设地址/
+复位脚/原厂启用状态），不作 vendor 6.1 的构建基线。
+
+## 文件与指纹
+
+| 文件 | 说明 |
+|---|---|
+| `rk3588-aiot-3588ied-factory.dtb` | 原厂 Android 5.10 板级 DTB 归档件，1097 节点，173,991 B，sha256 `ef695a99a5b3ec7eb08df2dcc05a13d084167d3178fa23eb9323c1973f76dc36` |
+| `rk3588-aiot-3588ied-factory.dts` | 上面 DTB 的反编译件（`dtc -I dtb -O dts`），供人读与事实提取 |
+| `facts.md` | `tools/factory-facts.py` 自动提取的硬件事实表 |
+| `facts.json` | 同上的结构化版本 |
+| `SHA256SUMS` | 以上 4 个文件的指纹，门禁与人工核对用 |
+
+来源：原厂 Android 5.10 固件 `3.boot.img` 里的 `rk-kernel.dtb`（与 recovery 分区的
+`rk3588_smdt_3588IE_v10.dtb` 为同一文件）。**原始提取件** sha256 为
+`c7a69d714f416bbc7e86dca48da304470965a3576793de146e4e448047c8d5de`；
+本目录归档件是**把 SoC 级 `compatible` 对齐后重编的基线**
+（`ef695a99…`，节点数与板级硬件属性不变），这样 `proto` 校验与板级事实提取稳定。
+两份 sha 的对应关系以本节为准，`[truth].source` 也写明了这一点。
+
+## 为什么 `[gates].audit = "none"`
+
+原厂树是 **Android 5.10** 口径，本仓构建走 **vendor 6.1**（完全不同的 dtsi 与驱动绑定）：
+
+- 原厂 `chosen` 写死 `bootargs`、`fiq-debugger` okay，6.1 必须删/关；
+- 原厂 GPU 写 `arm,mali-valhall`，6.1 kbase 只认 `arm,mali-bifrost`；
+- 原厂 PCIe `reg-names` 只有 `pcie-apb/pcie-dbi` 两段、缺 `config`（6.1 会 Oops）；
+- 原厂 `fcs,*` 私有属性在 6.1 改名为 `rockchip,suspend-voltage-selector`；
+- 原厂节点数 1097（>900），是整棵 SoC 树，6.1 板级只写最小覆盖、绝不整棵搬。
+
+因此 5.10 真值树与 6.1 编出的 DTB **不能逐属性全树比对**，`audit=none` 是显式登记的事实，
+不是漏配。要防的回归由两层守：
+
+1. `truth/facts.md`（从原厂真值自动提取的硬件事实）；
+2. 板级判据 `tools/boards/aiot-3588ied-parity-check.py`（176 条断言，覆盖身份/启动链/
+   网口/PCIe/存储/LED/显示/无线/Type-C PD/音频/加速器/媒体/CAN/休眠/USB 与关键 disabled 项）。
+
+## 怎么补实机真值（把基线升到 `run-capture`）
+
+整机上板启动后，在目标板上打包运行中的 FDT：
+
+```bash
+# 在目标板上（拿到 multi-user.target 后）
+dtc -I fs -O dts /proc/device-tree > rk3588-aiot-3588ied-run.dts
+dtc -I dts -O dtb rk3588-aiot-3588ied-run.dts -o rk3588-aiot-3588ied-run.dtb
+sha256sum rk3588-aiot-3588ied-run.dtb > SHA256SUMS.run
+```
+
+把运行件放进本目录，`board.toml` 的 `[truth]` 改为 `kind = "run-capture"`（填新
+`dtb`/`dts`/`sha256sums` 与 `source` 日期），并同步更新本文件与指纹；
+`[gates].audit` 只有拿到独立基线后才允许从 `none` 升到 `hardware-truth`。
+
+## 本板仍需实机确认的硬件事实
+
+- PCIe 网卡（`pcie2x1l2`）的具体型号与 vendor 6.1 驱动匹配（原厂 5.10 用私有驱动）；
+- AP6275P 的 PCIe 枚举与 `bcmdhd` 固件加载（`wireless-wlan` 绑定）；
+- SMDT MCU（i2c6@0x62）喂狗与两个有线口的稳定 MAC 服务；
+- 4 颗 nca9555 LED 的丝印对应关系；
+- Type-C DP / FUSB302 PD（已按 6.1 参考板声明 fusb302 + connector + 端点，PD 协商与 Alt-Mode 待上板验证，见 `../docs/README.md`）；
+- TF / SATA 与原厂 `av1d` 保持 disabled 是否满足实际需求；
+- JPEGE/RGA3/RGA2/VEPU 硬编出流、CAN0/CAN2 外接收发、`rockchip-suspend` 挂起唤醒（均按原厂 DTB 打开，静态已断言）。
