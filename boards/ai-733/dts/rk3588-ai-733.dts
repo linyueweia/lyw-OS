@@ -442,10 +442,19 @@
 	};
 };
 
-/* fnOS 真值树 pwm@fd8b0010 = PWM1 m1（GPIO1_D3），风扇调速。 */
+/*
+ * fnOS 真值树 pwm@fd8b0010 = PWM1 m1（GPIO1_D3），风扇调速。
+ * 【2026-12-23 实机定案】vendor 6.1 的 rockchip-pwm 驱动只 lookup
+ * pinctrl-names = "active"；沿用主线 6.18 的 "default" 会 probe 失败：
+ *   rockchip-pwm fd8b0010.pwm: No active pinctrl state
+ * → 没有 pwmchip → pwm-fan 报 "supplier fd8b0010.pwm not ready" 永远
+ * deferred probe pending → /sys/devices/platform/pwm-fan 根本不出现，
+ * 风扇任何温度都不转（不是曲线阈值、也不是 PWM1_M1/GPIO1_D3 针脚错）。
+ * 这里必须保持 "active"（原厂 vendor 6.1 DTB 同款），禁止改成 "default"。
+ */
 &pwm1 {
 	status = "okay";
-	pinctrl-names = "default";
+	pinctrl-names = "active";
 	pinctrl-0 = <&pwm1m1_pins>;
 };
 

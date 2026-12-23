@@ -19,6 +19,7 @@
 | `extras/mcu-poweroff.sh` → `/usr/lib/systemd/system-shutdown/` | 12V 总轨由板载 MCU 掌权。内核 poweroff 只写 PMIC 的 DEVICE_OFF，MCU 没收到「正常关机」帧就把掉电判成异常、重新拉电 —— 用户看到「点关机 → 又自己开机」。正解是关机末段由用户态发 i2c 断电帧（`01 00 00 00 ff 00 00`），且只对 `poweroff`/`halt` 发，`reboot` 绝不发。 |
 | `[leds]`（green=`LIGHT_BOARD_BLUE` GPIO2_B6，red=`LIGHT_BOARD_YELLOW` GPIO0_C5） | 之前 DTS 里没有 leds 节点 ⇒ 内核从未接管这两颗灯：红灯由 u-boot 点亮后没人熄灭，所以「开机红灯、系统起来了还是红灯」。现在由契约 + 判据双向钉住（DTS 里有 label、DTB 里引脚/trigger 全对）。 |
 | 7 个 gpio-hog（GPIO2_C3 ext_3V3 等） | 两颗 RTL8168h 在 PCIe 上，缺电就 Link Fail（LTSSM 0x3），两个口全哑。 |
+| 风扇 `pwm-fan` + `&pwm1` | `pwm-fan` 绑 `&pwm1`（PWM1 m1 = GPIO1_D3，period 50000ns），6 档 `0/50/100/150/200/255`，vendor 6.1 `rockchip,temp-trips` 产品曲线 **16/22/28/34/42℃ → 档位 1..5**（16℃起转 / 42℃全速）。**`&pwm1` 的 `pinctrl-names` 必须是 `"active"`**（vendor 6.1 `rockchip-pwm` 只 lookup `active`）；写成主线 6.18 的 `"default"` 时 probe 报 `No active pinctrl state` → pwm1 无 pwmchip → `pwm-fan: supplier fd8b0010.pwm not ready` 永远 deferred probe pending → 风扇任何温度都不转（2026-12-23 实机 dmesg 定位）。判据：`ai-733-parity-check.py` ⑨ 逐条钉死 pwm1 / pwm-fan / 温度全表。 |
 
 ## 目录索引
 

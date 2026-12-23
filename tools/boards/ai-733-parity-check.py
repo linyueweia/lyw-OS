@@ -261,14 +261,53 @@ def verify(nodes):
     print("--- ⑨ 温控 / 风扇 / RTC")
     check(nodes, status(nodes, "/tsadc@fec00000") == "okay", "tsadc okay",
           "tsadc status=%s" % status(nodes, "/tsadc@fec00000"))
+    # pwm1 控制器：vendor 6.1 的 rockchip-pwm 只 lookup pinctrl "active"；
+    # 若写主线 6.18 的 "default"，驱动 probe 直接失败并报：
+    #   rockchip-pwm fd8b0010.pwm: No active pinctrl state
+    # → 没有 pwmchip → pwm-fan 报 "supplier fd8b0010.pwm not ready" 永远
+    # deferred probe pending → /sys/devices/platform/pwm-fan 不出现，风扇任何
+    # 温度都不转（2026-12-23 实机 dmesg 铁证；不是曲线阈值/针脚问题）。
+    pwm1 = "/pwm@fd8b0010"
+    check(nodes, status(nodes, pwm1) == "okay", "pwm1(fd8b0010) okay",
+          "pwm1 status=%s（应为 okay，否则 pwm-fan 无 PWM provider）" % status(nodes, pwm1))
+    _pn = sget(nodes, pwm1, "pinctrl-names")
+    check(nodes, _pn == "active", "pwm1 pinctrl-names=active（vendor 6.1 驱动口径）",
+          "pwm1 pinctrl-names=%s（vendor 6.1 rockchip-pwm 只认 active；写 default 会 "
+          "No active pinctrl state → pwm1 不 probe → pwm-fan deferred、风扇永不转）" % _pn)
+    _p0 = cellget(nodes, pwm1, "pinctrl-0")
+    _p0_name = None
+    if _p0:
+        for _k in nodes:
+            if _k.startswith("/pinctrl/pwm1/") and cellget(nodes, _k, "phandle") == _p0:
+                _p0_name = _k
+                break
+    check(nodes, bool(_p0_name) and _p0_name.endswith("pwm1m1-pins"),
+          "pwm1 pinctrl-0 → pwm1m1-pins（GPIO1_D3 / PWM1_M1）",
+          "pwm1 pinctrl-0 → %s（应 pinctrl/pwm1/pwm1m1-pins = bank1 pin27 mux0xb）" % _p0_name)
     check(nodes, "/pwm-fan" in nodes, "pwm-fan 在位", "pwm-fan 缺失")
+    check(nodes, status(nodes, "/pwm-fan") == "okay", "pwm-fan status=okay",
+          "pwm-fan status=%s（应为 okay，否则内核不注册 hwmon/不调速）" % status(nodes, "/pwm-fan"))
+    _lv = nodes.get("/pwm-fan", {}).get("cooling-levels", b"")
+    _lv_vals = [_cell(_lv, i) for i in range(6)]
+    check(nodes, _lv_vals == [0, 50, 100, 150, 200, 255],
+          "pwm-fan cooling-levels = 0/50/100/150/200/255",
+          "pwm-fan cooling-levels=%s（应 6 档 0/50/100/150/200/255）" % _lv_vals)
+    # pwms = <&pwm1 0 50000 0>：phandle 必须指向 pwm1，周期 50000ns=20kHz
+    _pw = nodes.get("/pwm-fan", {}).get("pwms", b"")
+    _pwm1_ph = cellget(nodes, pwm1, "phandle")
+    _pw_vals = [_cell(_pw, i) for i in range(4)]
+    check(nodes, _pw_vals == [_pwm1_ph, 0, 50000, 0],
+          "pwm-fan pwms = <&pwm1 0 50000 0>（20kHz）",
+          "pwm-fan pwms=%s（应 [pwm1=%s, 0, 50000, 0]）"
+          % (_pw_vals, hex(_pwm1_ph or 0)))
     trips = nodes.get("/pwm-fan", {}).get("rockchip,temp-trips", b"")
-    # temp-trips = <16000 1 ...>，首格 16000=0x3e80 且第二格=1（起转档）
-    first = _cell(trips, 0)
-    second = _cell(trips, 1)
-    check(nodes, first == 16000 and second == 1, "风扇温标 16℃ 起转",
-          "风扇 temp-trips 首格=%s 档=%s（应 16000/1）" % (
-              hex(first or 0), second))
+    # 产品曲线：16/22/28/34/42℃ → 档位 1..5，全表逐对钉死
+    _want_trips = [16000, 1, 22000, 2, 28000, 3, 34000, 4, 42000, 5]
+    _got_trips = [_cell(trips, i) for i in range(10)]
+    check(nodes, _got_trips == _want_trips,
+          "风扇 temp-trips = 16/22/28/34/42℃ → 档位 1..5",
+          "风扇 temp-trips=%s（应 16000/1,22000/2,28000/3,34000/4,42000/5；"
+          "16℃起转/42℃全速）" % _got_trips)
     check(nodes, status(nodes, "/i2c@fec80000") == "okay", "i2c6 okay",
           "i2c6 status=%s" % status(nodes, "/i2c@fec80000"))
     rtc_compat = " ".join(_strings(nodes.get("/i2c@fec80000/rtc@51", {}).get("compatible", b"")))
@@ -456,9 +495,27 @@ def selftest():
     verify(bad_e)
     got_led = any("缺 gpio-leds" in f for f in FAILS)
 
-    if got_pcie and got_vsel and got_i2c4 and got_wdt and got_led:
+    # 负例 F：pwm1 pinctrl-names 退回主线 6.18 的 default（真值树就是 default）。
+    #   2026-12-23 实机：vendor 6.1 rockchip-pwm 报 No active pinctrl state →
+    #   pwm1 不 probe → pwm-fan deferred、风扇永不转。门禁必须精确判红。
+    bad_f = {k: dict(v) for k, v in t.items()}
+    if "/pwm@fd8b0010" in bad_f:
+        bad_f["/pwm@fd8b0010"]["pinctrl-names"] = b"default\x00"
+    verify(bad_f)
+    got_pwm_state = any("pwm1 pinctrl-names" in f for f in FAILS)
+
+    # 负例 G：temp-trips 改回原厂 50/55/60/65/70℃（产品要求 16..42℃）
+    bad_g = {k: dict(v) for k, v in t.items()}
+    if "/pwm-fan" in bad_g:
+        bad_g["/pwm-fan"]["rockchip,temp-trips"] = struct.pack(
+            ">10I", 50000, 1, 55000, 2, 60000, 3, 65000, 4, 70000, 5)
+    verify(bad_g)
+    got_trips = any("temp-trips" in f for f in FAILS)
+
+    if got_pcie and got_vsel and got_i2c4 and got_wdt and got_led and got_pwm_state and got_trips:
         print("  ✅ 负例被精确拦下：缺 PCIe config / fcs, 属性名 / "
-              "i2c4 缺 m3 引脚组 / MCU 夹带 wdt_timeout / 缺 gpio-leds")
+              "i2c4 缺 m3 引脚组 / MCU 夹带 wdt_timeout / 缺 gpio-leds / "
+              "pwm1 pinctrl-names 非 active / 风扇 temp-trips 非 16..42℃")
         return 0
     if not got_pcie:
         print("  ❌ 负例（缺 PCIe config）未被拦下，门禁失效")
@@ -468,6 +525,10 @@ def selftest():
         print("  ❌ 负例（i2c4 缺 m3 引脚组）未被拦下 —— 关机断电帧发到空气也照样判绿")
     if not got_wdt:
         print("  ❌ 负例（MCU 夹带 wdt_timeout）未被拦下 —— Debian 契约残留会漏过")
+    if not got_pwm_state:
+        print("  ❌ 负例（pwm1 pinctrl-names=default）未被拦下 —— 风扇会 deferred 永不转")
+    if not got_trips:
+        print("  ❌ 负例（temp-trips=50..70℃）未被拦下 —— 16..42℃ 曲线判据失效")
     return 1
 
 

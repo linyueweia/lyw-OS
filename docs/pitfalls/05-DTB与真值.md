@@ -61,11 +61,20 @@ RK 内核 Makefile 的 `dtc_cmd` 自带 `-@`；手写快验漏了这个参数就
 | GPU | `rockchip,rk3588-mali-csf` + `arm,mali-valhall`（panthor） | `arm,mali-bifrost`（kbase） |
 | WiFi 上电 | regulator-fixed | `keep_wifi_power_on`（rfkill-wlan 驱动） |
 | 风扇温标 | 用户态 pwm 写 hwmon | `rockchip,temp-trips`（vendor 私有） |
+| PWM 控制器 pinctrl 状态名 | `pinctrl-names = "default"`（主线走默认态） | `pinctrl-names = "active"`（vendor 6.1 `rockchip-pwm` 显式 lookup） |
 
 **实例**：AI733 曾照抄 `fcs,suspend-voltage-selector`，vendor 6.1 的 rk860 驱动不认这个
 属性名 → 电压选择器不生效 → 整机冻结 / `nputop` panic。改回 `rockchip,` 前缀即好。
 
-**判据落点**：AI733 parity ⑪（属性名必须是 vendor 口径）；`factory-parity-audit.py`
+**实例 2（2026-12-23 实机 dmesg）**：AI733 的 `&pwm1` 曾写主线写法
+`pinctrl-names = "default"`；vendor 6.1 的 `rockchip-pwm` 只 lookup `"active"`：
+`rockchip-pwm fd8b0010.pwm: No active pinctrl state` → pwm1 不注册 pwmchip →
+`pwm-fan: supplier fd8b0010.pwm not ready` 永远 deferred probe pending →
+`/sys/devices/platform/pwm-fan` 不出现，风扇任何温度都不转。改回 `"active"`（原厂
+vendor DTB 同款，pin 组仍 `pwm1m1_pins` = GPIO1_D3）即恢复；判据落点：AI733
+parity ⑨（pwm1 status/pinctrl-names/pinctrl-0 + pwm-fan pwms/cooling-levels/temp-trips 全表）。
+
+**判据落点**：AI733 parity ⑪（电压选择器属性名必须是 vendor 口径）与 ⑨（pwm1 pinctrl-names / pwm-fan 全表）；`factory-parity-audit.py`
 的属性白名单逐条注明"这是内核线差异，不是错"。
 
 ## 5.6 白名单要写理由，不写"忽略"
