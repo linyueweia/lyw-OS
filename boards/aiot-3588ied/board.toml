@@ -87,7 +87,7 @@ kind = "factory-dtb"           # 原厂 Android 5.10 固件提取件（rk-kernel
 dtb = "truth/rk3588-aiot-3588ied-factory.dtb"
 dts = "truth/rk3588-aiot-3588ied-factory.dts"
 sha256sums = "truth/SHA256SUMS"
-source = "原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb（原始提取件 sha256 c7a69d71…；本目录归档件为 SoC 级 compatible 对齐后的重编基线 sha256 ef695a99…）"
+source = "原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb（原厂原件，未作任何重编/改写，sha256 c7a69d71…，1097 节点；取证归档 linyueweia/aiot-3588ied-factory-hardware-facts 的 boot /images/fdt，对应 rk3588_smdt_3588IE_v10）"
 note = """
 这是原厂固件的板级 DTB（1097 节点），只提供硬件事实（引脚/供电/外设地址/复位脚）。
 原厂树是 Android 5.10 口径，本仓构建走 vendor 6.1（完全不同的 dtsi/驱动绑定），

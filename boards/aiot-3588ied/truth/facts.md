@@ -1,6 +1,6 @@
 # 原厂真值硬件事实表（自动提取）
 
-> 来源：`/root/.codebuddy/artifact/2f8a7d30-9c21-4f0b-1da0-de63f2702000/lyw-OS/boards/aiot-3588ied/truth/rk3588-aiot-3588ied-factory.dtb`（1097 节点，sha256 `ef695a99a5b3ec7eb08df2dcc05a13d084167d3178fa23eb9323c1973f76dc36`）。本表只记录硬件事实；属性名/节点路径是否可用，以目标内核树四查法（S4）为准。
+> 来源：`/root/.codebuddy/artifact/2f8a7d30-9c21-4f0b-1da0-de63f2702000/lyw-OS/boards/aiot-3588ied/truth/rk3588-aiot-3588ied-factory.dtb`（1097 节点，sha256 `c7a69d714f416bbc7e86dca48da304470965a3576793de146e4e448047c8d5de`）。本表只记录硬件事实；属性名/节点路径是否可用，以目标内核树四查法（S4）为准。
 
 ## 1. 身份与启动链
 
@@ -102,17 +102,17 @@
 | 音频 | dp0-sound | disabled | rockchip,hdmi |
 | 音频 | dp1-sound | disabled | rockchip,hdmi |
 | 音频 | es8388-sound | okay | rockchip,multicodecs-card |
-| 音频 | hdmi0-sound | disabled | simple-audio-card |
-| 音频 | hdmi1-sound | okay | simple-audio-card |
+| 音频 | hdmi0-sound | disabled | rockchip,hdmi |
+| 音频 | hdmi1-sound | okay | rockchip,hdmi |
 | 音频 | hdmiin-sound | okay | simple-audio-card |
 | 音频 | spdif-tx0-sound | disabled | simple-audio-card |
 | 音频 | spdif-tx1-sound | disabled | simple-audio-card |
 | USB | aclk_usb@fd7c08a8 | okay | dr_mode=-; rockchip,rk3588-clock-gate-link |
 | USB | hclk_usb@fd7c08a8 | okay | dr_mode=-; rockchip,rk3588-clock-gate-link |
-| USB | usb@fc800000 | okay | dr_mode=-; rockchip,rk3588-ehci generic-ehci |
-| USB | usb@fc840000 | okay | dr_mode=-; rockchip,rk3588-ohci generic-ohci |
-| USB | usb@fc880000 | okay | dr_mode=-; rockchip,rk3588-ehci generic-ehci |
-| USB | usb@fc8c0000 | okay | dr_mode=-; rockchip,rk3588-ohci generic-ohci |
+| USB | usb@fc800000 | okay | dr_mode=-; generic-ehci |
+| USB | usb@fc840000 | okay | dr_mode=-; generic-ohci |
+| USB | usb@fc880000 | okay | dr_mode=-; generic-ehci |
+| USB | usb@fc8c0000 | okay | dr_mode=-; generic-ohci |
 | USB | usbdrd3_0 | okay | dr_mode=-; rockchip,rk3588-dwc3 rockchip,rk3399-dwc3 |
 | USB | usb@fc000000 | okay | dr_mode=otg; snps,dwc3 |
 | USB | usbdrd3_1 | okay | dr_mode=-; rockchip,rk3588-dwc3 rockchip,rk3399-dwc3 |
@@ -125,10 +125,9 @@
 1. chosen 写死了 bootargs（6.1 会盖掉引导器生成的 root=UUID）→ 板级 DTS 必须删掉
 2. fiq-debugger 为 okay（会抢 uart2，console=ttyS2 静默）→ 6.1 板级必须 disabled
 3. chosen 缺 stdout-path（串口无输出）
-4. 在 /gpu@fb000000 发现 arm,mali-valhall → 6.1 基类已绑 arm,mali-bifrost，不写 compatible
-5. 在 /pcie@fe150000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
-6. 在 /pcie@fe160000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
-7. 在 /pcie@fe170000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
-8. 在 /pcie@fe180000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
-9. 在 /pcie@fe190000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
-10. 节点数 1097（>900）：这是一整棵 SoC 树。板级 DTS 只写最小覆盖，绝不整棵搬
+4. 在 /pcie@fe150000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
+5. 在 /pcie@fe160000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
+6. 在 /pcie@fe170000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
+7. 在 /pcie@fe180000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
+8. 在 /pcie@fe190000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）
+9. 节点数 1097（>900）：这是一整棵 SoC 树。板级 DTS 只写最小覆盖，绝不整棵搬

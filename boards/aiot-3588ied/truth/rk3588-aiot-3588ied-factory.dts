@@ -1696,7 +1696,7 @@
 	};
 
 	gpu@fb000000 {
-		compatible = "rockchip,rk3588-mali-csf\0arm,mali-valhall";
+		compatible = "arm,mali-bifrost";
 		reg = <0x00 0xfb000000 0x00 0x200000>;
 		interrupts = <0x00 0x5e 0x04 0x00 0x5d 0x04 0x00 0x5c 0x04>;
 		interrupt-names = "GPU\0MMU\0JOB";
@@ -1846,7 +1846,7 @@
 	};
 
 	usb@fc800000 {
-		compatible = "rockchip,rk3588-ehci\0generic-ehci";
+		compatible = "generic-ehci";
 		reg = <0x00 0xfc800000 0x00 0x40000>;
 		interrupts = <0x00 0xd7 0x04>;
 		clocks = <0x02 0x19d 0x02 0x19e 0x56>;
@@ -1858,7 +1858,7 @@
 	};
 
 	usb@fc840000 {
-		compatible = "rockchip,rk3588-ohci\0generic-ohci";
+		compatible = "generic-ohci";
 		reg = <0x00 0xfc840000 0x00 0x40000>;
 		interrupts = <0x00 0xd8 0x04>;
 		clocks = <0x02 0x19d 0x02 0x19e 0x56>;
@@ -1870,7 +1870,7 @@
 	};
 
 	usb@fc880000 {
-		compatible = "rockchip,rk3588-ehci\0generic-ehci";
+		compatible = "generic-ehci";
 		reg = <0x00 0xfc880000 0x00 0x40000>;
 		interrupts = <0x00 0xda 0x04>;
 		clocks = <0x02 0x19f 0x02 0x1a0 0x58>;
@@ -1882,7 +1882,7 @@
 	};
 
 	usb@fc8c0000 {
-		compatible = "rockchip,rk3588-ohci\0generic-ohci";
+		compatible = "generic-ohci";
 		reg = <0x00 0xfc8c0000 0x00 0x40000>;
 		interrupts = <0x00 0xdb 0x04>;
 		clocks = <0x02 0x19f 0x02 0x1a0 0x58>;
@@ -1959,13 +1959,13 @@
 	};
 
 	syscon@fd58a000 {
-		compatible = "rockchip,rk3588-pmugrf\0syscon\0simple-mfd";
+		compatible = "rockchip,rk3588-pmu1-grf\0syscon";
 		reg = <0x00 0xfd58a000 0x00 0x2000>;
 		phandle = <0xf2>;
 	};
 
 	syscon@fd58c000 {
-		compatible = "rockchip,rk3588-sys-grf\0syscon";
+		compatible = "rockchip,rk3588-sys-grf\0syscon\0simple-mfd";
 		reg = <0x00 0xfd58c000 0x00 0x1000>;
 		phandle = <0xb6>;
 
@@ -2049,14 +2049,14 @@
 	};
 
 	syscon@fd5a6000 {
-		compatible = "rockchip,rk3588-vo0-grf\0syscon";
+		compatible = "rockchip,rk3588-vo-grf\0syscon";
 		reg = <0x00 0xfd5a6000 0x00 0x2000>;
 		clocks = <0x5d>;
 		phandle = <0xe3>;
 	};
 
 	syscon@fd5a8000 {
-		compatible = "rockchip,rk3588-vo1-grf\0syscon";
+		compatible = "rockchip,rk3588-vo-grf\0syscon";
 		reg = <0x00 0xfd5a8000 0x00 0x100>;
 		clocks = <0x5e>;
 		phandle = <0xbb>;
@@ -2075,25 +2075,25 @@
 	};
 
 	syscon@fd5b4000 {
-		compatible = "rockchip,rk3588-csidphy-grf\0syscon";
+		compatible = "rockchip,mipi-dphy-grf\0syscon";
 		reg = <0x00 0xfd5b4000 0x00 0x1000>;
 		phandle = <0x17b>;
 	};
 
 	syscon@fd5b5000 {
-		compatible = "rockchip,rk3588-csidphy-grf\0syscon";
+		compatible = "rockchip,mipi-dphy-grf\0syscon";
 		reg = <0x00 0xfd5b5000 0x00 0x1000>;
 		phandle = <0x1b4>;
 	};
 
 	syscon@fd5bc000 {
-		compatible = "rockchip,rk3588-pipe-phy-grf\0syscon";
+		compatible = "rockchip,pipe-phy-grf\0syscon";
 		reg = <0x00 0xfd5bc000 0x00 0x100>;
 		phandle = <0x17c>;
 	};
 
 	syscon@fd5c4000 {
-		compatible = "rockchip,rk3588-pipe-phy-grf\0syscon";
+		compatible = "rockchip,pipe-phy-grf\0syscon";
 		reg = <0x00 0xfd5c4000 0x00 0x100>;
 		phandle = <0x17d>;
 	};
@@ -2196,13 +2196,13 @@
 	};
 
 	syscon@fd5e8000 {
-		compatible = "rockchip,rk3588-dcphy-grf\0syscon";
+		compatible = "rockchip,mipi-dcphy-grf\0syscon";
 		reg = <0x00 0xfd5e8000 0x00 0x4000>;
 		phandle = <0x179>;
 	};
 
 	syscon@fd5ec000 {
-		compatible = "rockchip,rk3588-dcphy-grf\0syscon";
+		compatible = "rockchip,mipi-dcphy-grf\0syscon";
 		reg = <0x00 0xfd5ec000 0x00 0x4000>;
 		phandle = <0x17a>;
 	};
@@ -2286,7 +2286,7 @@
 	};
 
 	pwm@fd8b0030 {
-		compatible = "rockchip,rk3588-pwm\0rockchip,rk3328-pwm";
+		compatible = "rockchip,remotectl-pwm";
 		reg = <0x00 0xfd8b0030 0x00 0x10>;
 		interrupts = <0x00 0x158 0x04 0x00 0x159 0x04>;
 		#pwm-cells = <0x03>;
@@ -2690,7 +2690,7 @@
 	};
 
 	iommu@fdab9000 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdab9000 0x00 0x100 0x00 0xfdaba000 0x00 0x100 0x00 0xfdaca000 0x00 0x100 0x00 0xfdada000 0x00 0x100>;
 		interrupts = <0x00 0x6e 0x04 0x00 0x6f 0x04 0x00 0x70 0x04>;
 		interrupt-names = "npu0_mmu\0npu1_mmu\0npu2_mmu";
@@ -2744,7 +2744,7 @@
 	};
 
 	iommu@fdb50800 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdb50800 0x00 0x40>;
 		interrupts = <0x00 0x76 0x04>;
 		interrupt-names = "irq_vdpu_mmu";
@@ -2786,7 +2786,7 @@
 	};
 
 	iommu@fdb60f00 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdb60f00 0x00 0x100>;
 		interrupts = <0x00 0x72 0x04>;
 		interrupt-names = "rga3_0_mmu";
@@ -2811,7 +2811,7 @@
 	};
 
 	iommu@fdb70f00 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdb70f00 0x00 0x100>;
 		interrupts = <0x00 0x73 0x04>;
 		interrupt-names = "rga3_1_mmu";
@@ -2855,7 +2855,7 @@
 	};
 
 	iommu@fdb90480 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdb90480 0x00 0x40>;
 		interrupts = <0x00 0x82 0x04>;
 		interrupt-names = "irq_jpegd_mmu";
@@ -2889,7 +2889,7 @@
 	};
 
 	iommu@fdba0800 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdba0800 0x00 0x40>;
 		interrupts = <0x00 0x79 0x04>;
 		interrupt-names = "irq_jpege0_mmu";
@@ -2923,7 +2923,7 @@
 	};
 
 	iommu@fdba4800 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdba4800 0x00 0x40>;
 		interrupts = <0x00 0x7b 0x04>;
 		interrupt-names = "irq_jpege1_mmu";
@@ -2957,7 +2957,7 @@
 	};
 
 	iommu@fdba8800 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdba8800 0x00 0x40>;
 		interrupts = <0x00 0x7d 0x04>;
 		interrupt-names = "irq_jpege2_mmu";
@@ -2991,7 +2991,7 @@
 	};
 
 	iommu@fdbac800 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdbac800 0x00 0x40>;
 		interrupts = <0x00 0x7f 0x04>;
 		interrupt-names = "irq_jpege3_mmu";
@@ -3021,7 +3021,7 @@
 	};
 
 	iommu@fdbb0800 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdbb0800 0x00 0x100>;
 		interrupts = <0x00 0x75 0x04>;
 		interrupt-names = "irq_iep_mmu";
@@ -3056,7 +3056,7 @@
 	};
 
 	iommu@fdbdf000 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdbdf000 0x00 0x40 0x00 0xfdbdf040 0x00 0x40>;
 		interrupts = <0x00 0x63 0x04 0x00 0x64 0x04>;
 		interrupt-names = "irq_rkvenc0_mmu0\0irq_rkvenc0_mmu1";
@@ -3094,7 +3094,7 @@
 	};
 
 	iommu@fdbef000 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdbef000 0x00 0x40 0x00 0xfdbef040 0x00 0x40>;
 		interrupts = <0x00 0x66 0x04 0x00 0x67 0x04>;
 		interrupt-names = "irq_rkvenc1_mmu0\0irq_rkvenc1_mmu1";
@@ -3152,7 +3152,7 @@
 	};
 
 	iommu@fdc38700 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdc38700 0x00 0x40 0x00 0xfdc38740 0x00 0x40>;
 		interrupts = <0x00 0x60 0x04>;
 		interrupt-names = "irq_rkvdec0_mmu";
@@ -3195,7 +3195,7 @@
 	};
 
 	iommu@fdc48700 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu\0rockchip,iommu-v2";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdc48700 0x00 0x40 0x00 0xfdc48740 0x00 0x40>;
 		interrupts = <0x00 0x62 0x04>;
 		interrupt-names = "irq_rkvdec1_mmu";
@@ -3232,7 +3232,7 @@
 	};
 
 	iommu@fdca0000 {
-		compatible = "rockchip,iommu-av1d";
+		compatible = "rockchip,iommu-av1";
 		reg = <0x00 0xfdca0000 0x00 0x600>;
 		interrupts = <0x00 0x6d 0x04>;
 		interrupt-names = "irq_av1d_mmu";
@@ -3691,7 +3691,7 @@
 	};
 
 	iommu@fdd97e00 {
-		compatible = "rockchip,rk3588-iommu\0rockchip,rk3568-iommu";
+		compatible = "rockchip,iommu-v2";
 		reg = <0x00 0xfdd97e00 0x00 0x100 0x00 0xfdd97f00 0x00 0x100>;
 		interrupts = <0x00 0x9c 0x04>;
 		interrupt-names = "vop_mmu";
@@ -4095,7 +4095,7 @@
 	};
 
 	hdmi@fde80000 {
-		compatible = "rockchip,rk3588-dw-hdmi-qp";
+		compatible = "rockchip,rk3588-dw-hdmi";
 		reg = <0x00 0xfde80000 0x00 0x20000>;
 		interrupts = <0x00 0xa9 0x04 0x00 0xaa 0x04 0x00 0xab 0x04 0x00 0xac 0x04 0x00 0x168 0x04>;
 		clocks = <0x02 0x221 0x02 0x265 0x02 0x222 0x02 0x223 0x02 0x246 0x02 0x274 0x02 0x275 0x02 0x276 0x02 0x277 0x05 0xe7>;
@@ -4195,288 +4195,288 @@
 	};
 
 	qos@fdf35000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf35000 0x00 0x20>;
 		phandle = <0x6e>;
 	};
 
 	qos@fdf35200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf35200 0x00 0x20>;
 		phandle = <0x6f>;
 	};
 
 	qos@fdf35400 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf35400 0x00 0x20>;
 		phandle = <0x70>;
 	};
 
 	qos@fdf35600 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf35600 0x00 0x20>;
 		phandle = <0x71>;
 	};
 
 	qos@fdf36000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf36000 0x00 0x20>;
 		phandle = <0x91>;
 	};
 
 	qos@fdf39000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf39000 0x00 0x20>;
 		phandle = <0x96>;
 	};
 
 	qos@fdf3d800 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf3d800 0x00 0x20>;
 		phandle = <0x97>;
 	};
 
 	qos@fdf3e000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf3e000 0x00 0x20>;
 		phandle = <0x93>;
 	};
 
 	qos@fdf3e200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf3e200 0x00 0x20>;
 		phandle = <0x92>;
 	};
 
 	qos@fdf3e400 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf3e400 0x00 0x20>;
 		phandle = <0x94>;
 	};
 
 	qos@fdf3e600 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf3e600 0x00 0x20>;
 		phandle = <0x95>;
 	};
 
 	qos@fdf40000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf40000 0x00 0x20>;
 		phandle = <0x8f>;
 	};
 
 	qos@fdf40200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf40200 0x00 0x20>;
 		phandle = <0x90>;
 	};
 
 	qos@fdf40400 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf40400 0x00 0x20>;
 		phandle = <0x89>;
 	};
 
 	qos@fdf40500 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf40500 0x00 0x20>;
 		phandle = <0x8a>;
 	};
 
 	qos@fdf40600 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf40600 0x00 0x20>;
 		phandle = <0x8b>;
 	};
 
 	qos@fdf40800 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf40800 0x00 0x20>;
 		phandle = <0x8c>;
 	};
 
 	qos@fdf41000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf41000 0x00 0x20>;
 		phandle = <0x8d>;
 	};
 
 	qos@fdf41100 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf41100 0x00 0x20>;
 		phandle = <0x8e>;
 	};
 
 	qos@fdf60000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf60000 0x00 0x20>;
 		phandle = <0x74>;
 	};
 
 	qos@fdf60200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf60200 0x00 0x20>;
 		phandle = <0x75>;
 	};
 
 	qos@fdf60400 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf60400 0x00 0x20>;
 		phandle = <0x76>;
 	};
 
 	qos@fdf61000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf61000 0x00 0x20>;
 		phandle = <0x77>;
 	};
 
 	qos@fdf61200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf61200 0x00 0x20>;
 		phandle = <0x78>;
 	};
 
 	qos@fdf61400 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf61400 0x00 0x20>;
 		phandle = <0x79>;
 	};
 
 	qos@fdf62000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf62000 0x00 0x20>;
 		phandle = <0x72>;
 	};
 
 	qos@fdf63000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf63000 0x00 0x20>;
 		phandle = <0x73>;
 	};
 
 	qos@fdf64000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf64000 0x00 0x20>;
 		phandle = <0x82>;
 	};
 
 	qos@fdf66000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf66000 0x00 0x20>;
 		phandle = <0x7a>;
 	};
 
 	qos@fdf66200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf66200 0x00 0x20>;
 		phandle = <0x7b>;
 	};
 
 	qos@fdf66400 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf66400 0x00 0x20>;
 		phandle = <0x7c>;
 	};
 
 	qos@fdf66600 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf66600 0x00 0x20>;
 		phandle = <0x7d>;
 	};
 
 	qos@fdf66800 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf66800 0x00 0x20>;
 		phandle = <0x7e>;
 	};
 
 	qos@fdf66a00 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf66a00 0x00 0x20>;
 		phandle = <0x7f>;
 	};
 
 	qos@fdf66c00 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf66c00 0x00 0x20>;
 		phandle = <0x80>;
 	};
 
 	qos@fdf66e00 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf66e00 0x00 0x20>;
 		phandle = <0x81>;
 	};
 
 	qos@fdf67000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf67000 0x00 0x20>;
 		phandle = <0x83>;
 	};
 
 	qos@fdf67200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf67200 0x00 0x20>;
 	};
 
 	qos@fdf70000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf70000 0x00 0x20>;
 		phandle = <0x6c>;
 	};
 
 	qos@fdf71000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf71000 0x00 0x20>;
 		phandle = <0x6d>;
 	};
 
 	qos@fdf72000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf72000 0x00 0x20>;
 		phandle = <0x69>;
 	};
 
 	qos@fdf72200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf72200 0x00 0x20>;
 		phandle = <0x6a>;
 	};
 
 	qos@fdf72400 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf72400 0x00 0x20>;
 		phandle = <0x6b>;
 	};
 
 	qos@fdf80000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf80000 0x00 0x20>;
 		phandle = <0x86>;
 	};
 
 	qos@fdf81000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf81000 0x00 0x20>;
 		phandle = <0x87>;
 	};
 
 	qos@fdf81200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf81200 0x00 0x20>;
 		phandle = <0x88>;
 	};
 
 	qos@fdf82000 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf82000 0x00 0x20>;
 		phandle = <0x84>;
 	};
 
 	qos@fdf82200 {
-		compatible = "rockchip,rk3588-qos\0syscon";
+		compatible = "syscon";
 		reg = <0x00 0xfdf82200 0x00 0x20>;
 		phandle = <0x85>;
 	};
@@ -4490,7 +4490,7 @@
 	};
 
 	pcie@fe180000 {
-		compatible = "rockchip,rk3588-pcie\0rockchip,rk3568-pcie";
+		compatible = "rockchip,rk3588-pcie\0snps,dw-pcie";
 		#address-cells = <0x03>;
 		#size-cells = <0x02>;
 		bus-range = <0x30 0x3f>;
@@ -4530,7 +4530,7 @@
 	};
 
 	pcie@fe190000 {
-		compatible = "rockchip,rk3588-pcie\0rockchip,rk3568-pcie";
+		compatible = "rockchip,rk3588-pcie\0snps,dw-pcie";
 		#address-cells = <0x03>;
 		#size-cells = <0x02>;
 		bus-range = <0x40 0x4f>;
@@ -4641,7 +4641,7 @@
 	};
 
 	sata@fe210000 {
-		compatible = "rockchip,rk3588-dwc-ahci\0snps,dwc-ahci";
+		compatible = "rockchip,rk-ahci\0snps,dwc-ahci";
 		reg = <0x00 0xfe210000 0x00 0x1000>;
 		clocks = <0x02 0x171 0x02 0x16e 0x02 0x174 0x02 0x163 0x02 0x17e>;
 		clock-names = "sata\0pmalive\0rxoob\0ref\0asic";
@@ -4654,7 +4654,7 @@
 	};
 
 	sata@fe230000 {
-		compatible = "rockchip,rk3588-dwc-ahci\0snps,dwc-ahci";
+		compatible = "rockchip,rk-ahci\0snps,dwc-ahci";
 		reg = <0x00 0xfe230000 0x00 0x1000>;
 		clocks = <0x02 0x173 0x02 0x170 0x02 0x176 0x02 0x165 0x02 0x180>;
 		clock-names = "sata\0pmalive\0rxoob\0ref\0asic";
@@ -4724,7 +4724,7 @@
 	};
 
 	mmc@fe2e0000 {
-		compatible = "rockchip,rk3588-dwcmshc";
+		compatible = "rockchip,rk3588-dwcmshc\0rockchip,dwcmshc-sdhci";
 		reg = <0x00 0xfe2e0000 0x00 0x10000>;
 		interrupts = <0x00 0xcd 0x04>;
 		assigned-clocks = <0x02 0x13b 0x02 0x13c 0x02 0x13a>;
@@ -5219,7 +5219,7 @@
 	};
 
 	watchdog@feaf0000 {
-		compatible = "rockchip,rk3588-wdt\0snps,dw-wdt";
+		compatible = "snps,dw-wdt";
 		reg = <0x00 0xfeaf0000 0x00 0x100>;
 		clocks = <0x02 0x6c 0x02 0x6b>;
 		clock-names = "tclk\0pclk";
@@ -5228,7 +5228,7 @@
 	};
 
 	spi@feb00000 {
-		compatible = "rockchip,rk3588-spi\0rockchip,rk3066-spi";
+		compatible = "rockchip,rk3066-spi";
 		reg = <0x00 0xfeb00000 0x00 0x1000>;
 		interrupts = <0x00 0x146 0x04>;
 		#address-cells = <0x01>;
@@ -5244,7 +5244,7 @@
 	};
 
 	spi@feb10000 {
-		compatible = "rockchip,rk3588-spi\0rockchip,rk3066-spi";
+		compatible = "rockchip,rk3066-spi";
 		reg = <0x00 0xfeb10000 0x00 0x1000>;
 		interrupts = <0x00 0x147 0x04>;
 		#address-cells = <0x01>;
@@ -5260,7 +5260,7 @@
 	};
 
 	spi@feb20000 {
-		compatible = "rockchip,rk3588-spi\0rockchip,rk3066-spi";
+		compatible = "rockchip,rk3066-spi";
 		reg = <0x00 0xfeb20000 0x00 0x1000>;
 		interrupts = <0x00 0x148 0x04>;
 		#address-cells = <0x01>;
@@ -5677,7 +5677,7 @@
 	};
 
 	spi@feb30000 {
-		compatible = "rockchip,rk3588-spi\0rockchip,rk3066-spi";
+		compatible = "rockchip,rk3066-spi";
 		reg = <0x00 0xfeb30000 0x00 0x1000>;
 		interrupts = <0x00 0x149 0x04>;
 		#address-cells = <0x01>;
@@ -6223,7 +6223,7 @@
 	};
 
 	spi@fecb0000 {
-		compatible = "rockchip,rk3588-spi\0rockchip,rk3066-spi";
+		compatible = "rockchip,rk3066-spi";
 		reg = <0x00 0xfecb0000 0x00 0x1000>;
 		interrupts = <0x00 0x14a 0x04>;
 		#address-cells = <0x01>;
@@ -7685,13 +7685,13 @@
 	};
 
 	syscon@fd5b8000 {
-		compatible = "rockchip,rk3588-pcie3-phy-grf\0syscon";
+		compatible = "rockchip,pcie30-phy-grf\0syscon";
 		reg = <0x00 0xfd5b8000 0x00 0x10000>;
 		phandle = <0x1b6>;
 	};
 
 	syscon@fd5c0000 {
-		compatible = "rockchip,rk3588-pipe-phy-grf\0syscon";
+		compatible = "rockchip,pipe-phy-grf\0syscon";
 		reg = <0x00 0xfd5c0000 0x00 0x100>;
 		phandle = <0x1b5>;
 	};
@@ -7983,7 +7983,7 @@
 	};
 
 	hdmi@fdea0000 {
-		compatible = "rockchip,rk3588-dw-hdmi-qp";
+		compatible = "rockchip,rk3588-dw-hdmi";
 		reg = <0x00 0xfdea0000 0x00 0x20000>;
 		interrupts = <0x00 0xad 0x04 0x00 0xae 0x04 0x00 0xaf 0x04 0x00 0xb0 0x04 0x00 0x169 0x04>;
 		clocks = <0x02 0x224 0x02 0x266 0x02 0x225 0x02 0x226 0x02 0x24c 0x02 0x274 0x02 0x275 0x02 0x276 0x02 0x277 0x05 0x196>;
@@ -8104,7 +8104,7 @@
 	};
 
 	pcie@fe150000 {
-		compatible = "rockchip,rk3588-pcie\0rockchip,rk3568-pcie";
+		compatible = "rockchip,rk3588-pcie\0snps,dw-pcie";
 		#address-cells = <0x03>;
 		#size-cells = <0x02>;
 		bus-range = <0x00 0x0f>;
@@ -8147,7 +8147,7 @@
 	};
 
 	pcie@fe160000 {
-		compatible = "rockchip,rk3588-pcie\0rockchip,rk3568-pcie";
+		compatible = "rockchip,rk3588-pcie\0snps,dw-pcie";
 		#address-cells = <0x03>;
 		#size-cells = <0x02>;
 		bus-range = <0x10 0x1f>;
@@ -8188,7 +8188,7 @@
 	};
 
 	pcie@fe170000 {
-		compatible = "rockchip,rk3588-pcie\0rockchip,rk3568-pcie";
+		compatible = "rockchip,rk3588-pcie\0snps,dw-pcie";
 		#address-cells = <0x03>;
 		#size-cells = <0x02>;
 		bus-range = <0x20 0x2f>;
@@ -8288,7 +8288,7 @@
 	};
 
 	sata@fe220000 {
-		compatible = "rockchip,rk3588-dwc-ahci\0snps,dwc-ahci";
+		compatible = "rockchip,rk-ahci\0snps,dwc-ahci";
 		reg = <0x00 0xfe220000 0x00 0x1000>;
 		clocks = <0x02 0x172 0x02 0x16f 0x02 0x175 0x02 0x164 0x02 0x17f>;
 		clock-names = "sata\0pmalive\0rxoob\0ref\0asic";
@@ -8448,7 +8448,7 @@
 
 	hdmi0-sound {
 		status = "disabled";
-		compatible = "simple-audio-card";
+		compatible = "rockchip,hdmi";
 		rockchip,mclk-fs = <0x80>;
 		rockchip,card-name = "rockchip-hdmi0";
 		rockchip,cpu = <0x1ba>;
@@ -8458,7 +8458,7 @@
 
 	hdmi1-sound {
 		status = "okay";
-		compatible = "simple-audio-card";
+		compatible = "rockchip,hdmi";
 		rockchip,mclk-fs = <0x80>;
 		rockchip,card-name = "rockchip-hdmi1";
 		rockchip,cpu = <0x1bc>;

@@ -1,7 +1,7 @@
 {
   "source": "/root/.codebuddy/artifact/2f8a7d30-9c21-4f0b-1da0-de63f2702000/lyw-OS/boards/aiot-3588ied/truth/rk3588-aiot-3588ied-factory.dtb",
-  "sha256": "ef695a99a5b3ec7eb08df2dcc05a13d084167d3178fa23eb9323c1973f76dc36",
-  "size": 173991,
+  "sha256": "c7a69d714f416bbc7e86dca48da304470965a3576793de146e4e448047c8d5de",
+  "size": 172059,
   "node_count": 1097,
   "identity": {
     "model": "Rockchip RK3588IE 5.10  Board",
@@ -104,7 +104,7 @@
         "path": "/pcie@fe150000",
         "label": "pcie@fe150000",
         "status": "okay",
-        "compatible": "rockchip,rk3588-pcie rockchip,rk3568-pcie",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
         "bus_range": "0 15",
         "reg_names": "pcie-apb, pcie-dbi",
         "has_config_seg": false,
@@ -114,7 +114,7 @@
         "path": "/pcie@fe160000",
         "label": "pcie@fe160000",
         "status": "disabled",
-        "compatible": "rockchip,rk3588-pcie rockchip,rk3568-pcie",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
         "bus_range": "16 31",
         "reg_names": "pcie-apb, pcie-dbi",
         "has_config_seg": false,
@@ -124,7 +124,7 @@
         "path": "/pcie@fe170000",
         "label": "pcie@fe170000",
         "status": "okay",
-        "compatible": "rockchip,rk3588-pcie rockchip,rk3568-pcie",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
         "bus_range": "32 47",
         "reg_names": "pcie-apb, pcie-dbi",
         "has_config_seg": false,
@@ -134,7 +134,7 @@
         "path": "/pcie@fe180000",
         "label": "pcie@fe180000",
         "status": "disabled",
-        "compatible": "rockchip,rk3588-pcie rockchip,rk3568-pcie",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
         "bus_range": "48 63",
         "reg_names": "pcie-apb, pcie-dbi",
         "has_config_seg": false,
@@ -144,7 +144,7 @@
         "path": "/pcie@fe190000",
         "label": "pcie@fe190000",
         "status": "okay",
-        "compatible": "rockchip,rk3588-pcie rockchip,rk3568-pcie",
+        "compatible": "rockchip,rk3588-pcie snps,dw-pcie",
         "bus_range": "64 79",
         "reg_names": "pcie-apb, pcie-dbi",
         "has_config_seg": false,
@@ -154,7 +154,7 @@
         "path": "/syscon@fd5b8000",
         "label": "syscon@fd5b8000",
         "status": "okay",
-        "compatible": "rockchip,rk3588-pcie3-phy-grf syscon",
+        "compatible": "rockchip,pcie30-phy-grf syscon",
         "bus_range": "-",
         "reg_names": "-",
         "has_config_seg": false,
@@ -494,13 +494,13 @@
       "path": "/hdmi0-sound",
       "label": "hdmi0-sound",
       "status": "disabled",
-      "compatible": "simple-audio-card"
+      "compatible": "rockchip,hdmi"
     },
     {
       "path": "/hdmi1-sound",
       "label": "hdmi1-sound",
       "status": "okay",
-      "compatible": "simple-audio-card"
+      "compatible": "rockchip,hdmi"
     },
     {
       "path": "/hdmiin-sound",
@@ -541,28 +541,28 @@
       "label": "usb@fc800000",
       "status": "okay",
       "dr_mode": "-",
-      "compatible": "rockchip,rk3588-ehci generic-ehci"
+      "compatible": "generic-ehci"
     },
     {
       "path": "/usb@fc840000",
       "label": "usb@fc840000",
       "status": "okay",
       "dr_mode": "-",
-      "compatible": "rockchip,rk3588-ohci generic-ohci"
+      "compatible": "generic-ohci"
     },
     {
       "path": "/usb@fc880000",
       "label": "usb@fc880000",
       "status": "okay",
       "dr_mode": "-",
-      "compatible": "rockchip,rk3588-ehci generic-ehci"
+      "compatible": "generic-ehci"
     },
     {
       "path": "/usb@fc8c0000",
       "label": "usb@fc8c0000",
       "status": "okay",
       "dr_mode": "-",
-      "compatible": "rockchip,rk3588-ohci generic-ohci"
+      "compatible": "generic-ohci"
     },
     {
       "path": "/usbdrd3_0",
@@ -623,17 +623,17 @@
       {
         "path": "/sata@fe210000",
         "status": "disabled",
-        "compatible": "rockchip,rk3588-dwc-ahci snps,dwc-ahci"
+        "compatible": "rockchip,rk-ahci snps,dwc-ahci"
       },
       {
         "path": "/sata@fe220000",
         "status": "disabled",
-        "compatible": "rockchip,rk3588-dwc-ahci snps,dwc-ahci"
+        "compatible": "rockchip,rk-ahci snps,dwc-ahci"
       },
       {
         "path": "/sata@fe230000",
         "status": "disabled",
-        "compatible": "rockchip,rk3588-dwc-ahci snps,dwc-ahci"
+        "compatible": "rockchip,rk-ahci snps,dwc-ahci"
       }
     ],
     "pinctrl_groups": 227,
@@ -651,7 +651,6 @@
     "chosen 写死了 bootargs（6.1 会盖掉引导器生成的 root=UUID）→ 板级 DTS 必须删掉",
     "fiq-debugger 为 okay（会抢 uart2，console=ttyS2 静默）→ 6.1 板级必须 disabled",
     "chosen 缺 stdout-path（串口无输出）",
-    "在 /gpu@fb000000 发现 arm,mali-valhall → 6.1 基类已绑 arm,mali-bifrost，不写 compatible",
     "在 /pcie@fe150000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）",
     "在 /pcie@fe160000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）",
     "在 /pcie@fe170000 的 reg-names 缺 config 段（6.1 需 dbi/apb/config 三段，缺则 Oops）",

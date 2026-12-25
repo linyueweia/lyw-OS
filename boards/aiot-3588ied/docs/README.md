@@ -10,10 +10,14 @@
 | 板级设备树 | `dts/rk3588-aiot-3588ied.dts` |
 | 编出的 DTB | `rk3588-aiot-3588ied.dtb`（`[build].boot_fdt_file = rockchip/rk3588-aiot-3588ied.dtb`） |
 | 内核 | vendor 6.1（`rk35xx-vendor-6.1`），`rk3588-generic_defconfig` |
-| 取证基线 | `factory-dtb` —— 原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb（1097 节点），见 `truth/README.md` |
+| 取证基线 | `factory-dtb` —— 原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb **原件**（sha256 `c7a69d71…`，1097 节点，取证归档 `linyueweia/aiot-3588ied-factory-hardware-facts`），见 `truth/README.md` |
 | 全树审计 | `none`（原厂 5.10 vs vendor 6.1 跨内核线，没有同线基线可做逐属性审计） |
 | 网口 | eth0 = 板载 GMAC1 `fe1c0000.ethernet`（RGMII-RXID，PHY@1，复位 GPIO3_B7）；eth1 = PCIe 网卡 `0004:41:00.0`（`pcie2x1l2`）；管理口 eth0（`192.168.100.1`） |
 | 无线 | AP6275P（BCM43752，PCIe `pcie2x1l0`，`bcmdhd`，wlan0）；`verified=false` |
+
+> 范围说明：**4G/5G 属副板功能，主板不配置**（原厂 DTB 亦无 4G/5G 节点/引脚，主板 DTS 不保留任何 4G/5G 配置）。
+> 原厂 camera 子系统（rkcif/rkisp/csi2-dphy）是 EVB 默认模板且无任何 sensor 节点，板级保持 disabled。
+> 硬件事实唯一来源为原厂 DTB 原件 `c7a69d71…`（`linyueweia/aiot-3588ied-factory-hardware-facts`），不再引用其它来源。
 
 ## 板级事实（全部可追到 `truth/facts.md` 或原厂 DTB）
 
@@ -23,14 +27,14 @@
 | 启动链 | `serial@feb50000`（uart2，ttyS2 1500000n8）；`/chosen` 无 bootargs；fiq-debugger 不存在 |
 | 有线 eth0 | GMAC1 `ethernet@fe1c0000`，`rgmii-rxid`，`tx_delay = 0x43`，PHY@1（`eee-broken-1000t`），复位 GPIO3_B7 低有效；GMAC0 `ethernet@fe1b0000` 保持 disabled |
 | 有线 eth1 | PCIe `pcie2x1l2`（`fe190000`，域4 bus 0x40-0x4f，复位 GPIO1_B4）上的千兆网卡；原厂 5.10 用私有网卡驱动，vendor 6.1 依赖主线驱动（型号待上板 `lspci` 确认） |
-| PCIe | `fe150000` pcie3x4（复位 nca9555 pin15，3.3V 由 `vcc3v3-pcie30` 供）；`fe170000` pcie2x1l0 = AP6275P 宿主（复位 GPIO3_C6，`vpcie3v3-supply = wifi_wl_reg_on`，`rockchip,perst-inactive-ms = 1000`）；`fe180000` disabled；`fe190000` pcie2x1l2 ok |
+| PCIe | `fe150000` pcie3x4（复位 nca9555 pin15，3.3V 由 `vcc3v3-pcie30` 供）；`fe170000` pcie2x1l0 = AP6275P 宿主（复位 GPIO3_C6，`rockchip,perst-inactive-ms = 1000`；3.3V 由 `wireless-wlan` 的 `WIFI,poweren_gpio`（GPIO1_PA5，rfkill-wlan 驱动）上电，与原厂一致，不自造 regulator/vpcie3v3-supply）；`fe180000` disabled；`fe190000` pcie2x1l2 ok |
 | SATA | 三路 `sata@fe210000/fe220000/fe230000` 原厂全 disabled，保持关闭 |
 | 存储 | eMMC `mmc@fe2e0000`（bus-width 8，HS400 ES）；SDIO 主控 `mmc@fe2d0000`（bus-width 4，non-removable，`mmc-pwrseq = sdio_pwrseq`）；TF `mmc@fe2c0000`（bus-width 4，no-sdio/no-mmc） |
 | 显示 | HDMI1 `hdmi@fdea0000` ok（enable GPIO1_C6，pinctrl hdmim1_tx1_cec / hdmim0_tx1_hpd / hdmim2_tx1_scl / hdmim2_tx1_sda，接 hdptxphy_hdmi1）；DP0 `dp@fde50000` ok（经 `usbdp_phy0`，`dp-lane-mux = <0 1 2 3>`，sbu1 GPIO4_B1，sbu2 GPIO0_D1）；HDMI0 / eDP0 / hdptxphy0 / hdptxphy1 / hdmiphy@fed60000 全 disabled |
 | 面板 LED | 4 颗都在 nca9555（i2c6@0x20）扩展 IO：`sys`(pin 8, heartbeat)、`pwr`(pin 7, default-on/on)、`data`(pin 4, off)、`g4`(pin 1, off) |
 | 风扇 | `pwm@fd8b0030`（pwm3，20kHz）+ `pwm-fan`（cooling-levels 0..255） |
 | 音频 | ES8388（i2c7@0x11）+ `es8388-sound`（simple-audio-card，hp-det GPIO4_C2，mclk-fs 256）；`hdmi1-sound`（rockchip,hdmi，mclk-fs 128） |
-| 供电 | `vcc5v0-host`（无 GPIO，always-on/boot-on）；`vcc3v3-pcie30`、`wifi-wl-reg-on`（AP6275P 3.3V）、`vbus5v0-typec` 等按原厂启用事实保留 |
+| 供电 | `vcc5v0-host`（无 GPIO，always-on/boot-on）；`vcc3v3-pcie30`、`vbus5v0-typec` 等按原厂启用事实保留；原厂无 `wifi-wl-reg-on`，AP6275P 3.3V 由 `wireless-wlan` 的 `WIFI,poweren_gpio` 上电 |
 | RTC / MCU | HYM8563（i2c6@0x51，wakeup-source）；SMDT MCU STM8S00K3（i2c6@0x62，`smdtmcu,STM8S00K3`）—— 看门狗由 MCU 承担，需用户态喂狗 |
 | 蓝牙 | `wireless-bluetooth`（bluetooth-platdata）：复位 GPIO2_PC1、唤醒 GPIO1_PC4、host_wake GPIO0_PA0、UART RTS GPIO4_PC4 低有效、32k 时钟取 HYM8563 |
 | 看门狗 | SoC `watchdog@feaf0000` 显式 disabled（原厂即关闭） |
@@ -80,7 +84,7 @@
 | `truth/facts.md` | 原厂 DTB 自动提取的硬件事实表 |
 | `docs/README.md` | 本文件 |
 | `LEGACY-README.md` | 旧 `linyueweia/lyw-fn` 仓 AIOT-3588IED 的 README 原文（历史留档，路径是旧布局） |
-| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（176 条，`--selftest` 正例全绿 + 每条负例有效） |
+| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（177 条，`--selftest` 正例全绿 + 每条负例有效） |
 
 ## 判据与门禁
 

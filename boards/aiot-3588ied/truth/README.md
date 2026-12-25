@@ -8,18 +8,21 @@
 
 | 文件 | 说明 |
 |---|---|
-| `rk3588-aiot-3588ied-factory.dtb` | 原厂 Android 5.10 板级 DTB 归档件，1097 节点，173,991 B，sha256 `ef695a99a5b3ec7eb08df2dcc05a13d084167d3178fa23eb9323c1973f76dc36` |
+| `rk3588-aiot-3588ied-factory.dtb` | 原厂 Android 5.10 板级 DTB **原件**，1097 节点，172,059 B，sha256 `c7a69d714f416bbc7e86dca48da304470965a3576793de146e4e448047c8d5de` |
 | `rk3588-aiot-3588ied-factory.dts` | 上面 DTB 的反编译件（`dtc -I dtb -O dts`），供人读与事实提取 |
 | `facts.md` | `tools/factory-facts.py` 自动提取的硬件事实表 |
 | `facts.json` | 同上的结构化版本 |
 | `SHA256SUMS` | 以上 4 个文件的指纹，门禁与人工核对用 |
 
 来源：原厂 Android 5.10 固件 `3.boot.img` 里的 `rk-kernel.dtb`（与 recovery 分区的
-`rk3588_smdt_3588IE_v10.dtb` 为同一文件）。**原始提取件** sha256 为
-`c7a69d714f416bbc7e86dca48da304470965a3576793de146e4e448047c8d5de`；
-本目录归档件是**把 SoC 级 `compatible` 对齐后重编的基线**
-（`ef695a99…`，节点数与板级硬件属性不变），这样 `proto` 校验与板级事实提取稳定。
-两份 sha 的对应关系以本节为准，`[truth].source` 也写明了这一点。
+`rk3588_smdt_3588IE_v10.dtb` 为同一文件），取自原厂硬件事实归档
+`linyueweia/aiot-3588ied-factory-hardware-facts` 的 boot `/images/fdt`
+（`原厂DTB_boot_images_fdt.dtb`）。本目录归档件是**逐字节原厂原件**，
+sha256 `c7a69d714f416bbc7e86dca48da304470965a3576793de146e4e448047c8d5de`，
+未做任何重编或改写——它是本板硬件事实的唯一来源。
+
+> 历史说明：本目录曾用「SoC 级 `compatible` 对齐后重编」的 `ef695a99…` 作为基线，
+> 该修正已全部撤销，恢复为原厂原件 `c7a69d71…`。
 
 ## 为什么 `[gates].audit = "none"`
 
@@ -35,7 +38,7 @@
 不是漏配。要防的回归由两层守：
 
 1. `truth/facts.md`（从原厂真值自动提取的硬件事实）；
-2. 板级判据 `tools/boards/aiot-3588ied-parity-check.py`（176 条断言，覆盖身份/启动链/
+2. 板级判据 `tools/boards/aiot-3588ied-parity-check.py`（177 条断言，覆盖身份/启动链/
    网口/PCIe/存储/LED/显示/无线/Type-C PD/音频/加速器/媒体/CAN/休眠/USB 与关键 disabled 项）。
 
 ## 怎么补实机真值（把基线升到 `run-capture`）

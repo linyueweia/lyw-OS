@@ -9,7 +9,9 @@
     gmac0 @fe1b0000 出厂 disabled；第二个网口是 PCIe3.0 x4 上的 4 口网卡
     （pcie3x4 @fe150000，总线 0004:41:00.0），不是板载 MAC；
   · 板载 WiFi 是 AP6275P，挂 pcie2x1l0 @fe170000（复位 GPIO3_PC6），
-    3.3V 由 wifi_wl_reg_on 给；PCIe2x1l1 @fe180000 出厂 disabled；
+    3.3V 由 wireless-wlan 的 WIFI,poweren_gpio（GPIO1_PA5，rfkill-wlan 驱动）上电；
+    原厂无 wifi_wl_reg_on / vpcie3v3-supply / keep_wifi_power_on（蓝本 dc-a588 同），
+    不得自造；PCIe2x1l1 @fe180000 出厂 disabled；
   · 4 颗面板 LED 全部在 nca9555 扩展 IO（i2c6@0x20）上，**不是** SoC GPIO；
   · 显示只走 HDMI1 @fdea0000（enable GPIO1_PC6）+ Type-C DP0（经 usbdp_phy0），
     HDMI0 / eDP0 出厂 disabled；
@@ -91,8 +93,10 @@ GROUPS.append(("PCIe", [
     ("pcie2x1l0 max-link-speed=2", pk.r_cells("/pcie@fe170000", "max-link-speed", 2)),
     ("pcie2x1l0 reset = GPIO3_PC6 高有效",
      pk.r_gpio("/pcie@fe170000", "reset-gpios", "gpio3", PC6, AH)),
-    ("pcie2x1l0 vpcie3v3-supply → wifi_wl_reg_on",
-     pk.r_ph("/pcie@fe170000", "vpcie3v3-supply", "/wifi-wl-reg-on")),
+    ("pcie2x1l0 不得自造 vpcie3v3-supply（原厂与蓝本均无）",
+     pk.r_not_has("/pcie@fe170000", "vpcie3v3-supply", "原厂 5.10 DTB 无此属性")),
+    ("不得自造 wifi-wl-reg-on 节点（原厂无此 regulator）",
+     pk.r_absent("/wifi-wl-reg-on", "原厂 5.10 DTB 无此节点，供电由 rfkill-wlan 管")),
     ("pcie2x1l0 perst-inactive-ms=1000",
      pk.r_cells("/pcie@fe170000", "rockchip,perst-inactive-ms", 1000)),
     ("pcie2x1l1 必须 disabled（原厂 disabled）",
@@ -191,8 +195,8 @@ GROUPS.append(("无线与外设", [
      pk.r_gpio("/wireless-wlan", "WIFI,host_wake_irq", "gpio0", PB2, AH)),
     ("WIFI,poweren_gpio = GPIO1_PA5 高有效",
      pk.r_gpio("/wireless-wlan", "WIFI,poweren_gpio", "gpio1", PA5, AH)),
-    ("wireless-wlan keep_wifi_power_on",
-     pk.r_has_bool("/wireless-wlan", "keep_wifi_power_on")),
+    ("wireless-wlan 不得自造 keep_wifi_power_on（原厂与蓝本均无）",
+     pk.r_not_has("/wireless-wlan", "keep_wifi_power_on", "原厂 5.10 DTB 无此属性")),
     ("wireless-bluetooth compatible = bluetooth-platdata",
      pk.r_str("/wireless-bluetooth", "compatible", "bluetooth-platdata")),
     ("wireless-bluetooth okay", pk.r_status("/wireless-bluetooth", "okay")),
@@ -363,7 +367,7 @@ def synth_tree():
         "usbdp_phy0": "/phy@fed80000",
     }
     G0, G1, G2, G3, G4 = 0x101, 0x102, 0x103, 0x104, 0x105
-    X9555, PHY1, V33P, WLREG, PWRSEQ = 0x106, 0x107, 0x108, 0x109, 0x10b
+    X9555, PHY1, V33P, PWRSEQ = 0x106, 0x107, 0x108, 0x10b
     PWM3, HMIPHY1, DPPORT, HPCEC, HPD = 0x10c, 0x10d, 0x10e, 0x110, 0x111
     USBC_EP, DWC3_EP, ORIEN_EP, CONN0_EP, CONN1_EP, ALT_EP = (
         0x120, 0x121, 0x122, 0x123, 0x124, 0x125)
@@ -396,7 +400,6 @@ def synth_tree():
         "/pcie@fe170000": {
             "status": _s("okay"), "max-link-speed": _p32(2),
             "reset-gpios": _p32(G3, PC6, AH),
-            "vpcie3v3-supply": _p32(WLREG),
             "rockchip,perst-inactive-ms": _p32(1000),
         },
         "/pcie@fe180000": {"status": _s("disabled")},
@@ -468,7 +471,6 @@ def synth_tree():
             "status": _s("okay"),
             "WIFI,host_wake_irq": _p32(G0, PB2, AH),
             "WIFI,poweren_gpio": _p32(G1, PA5, AH),
-            "keep_wifi_power_on": b"",
         },
         "/wireless-bluetooth": {
             "compatible": _s("bluetooth-platdata"), "status": _s("okay"),
@@ -558,7 +560,6 @@ def synth_tree():
         "/vcc5v0-host": {"compatible": _s("regulator-fixed"),
                          "regulator-always-on": b"", "regulator-boot-on": b""},
         "/vcc3v3-pcie30": {"phandle": _p32(V33P)},
-        "/wifi-wl-reg-on": {"phandle": _p32(WLREG)},
         "/sdio-pwrseq": {"compatible": _s("mmc-pwrseq-simple"),
                          "phandle": _p32(PWRSEQ)},
         "/pinctrl/gpio@fd8a0000": {"phandle": _p32(G0)},
@@ -599,6 +600,11 @@ def extra_variants():
         t[path] = props
         return t
 
+    def add_prop(path, prop, val):
+        t = {k: dict(v) for k, v in base.items()}
+        t.setdefault(path, {})[prop] = val
+        return t
+
     return [
         ("加 /npu@fdac0000（5.10 分核形态）",
          add("/npu@fdac0000", {"status": _s("okay")})),
@@ -606,6 +612,11 @@ def extra_variants():
          add("/npu@fdad0000", {"status": _s("okay")})),
         ("把 /fiq-debugger 加回来并开成 okay",
          add("/fiq-debugger", {"status": _s("okay")})),
+        ("加 /wifi-wl-reg-on（自造 regulator）",
+         add("/wifi-wl-reg-on", {"compatible": _s("regulator-fixed"),
+                                 "regulator-name": _s("wifi_wl_reg_on")})),
+        ("给 /wireless-wlan 加 keep_wifi_power_on",
+         add_prop("/wireless-wlan", "keep_wifi_power_on", b"")),
     ]
 
 

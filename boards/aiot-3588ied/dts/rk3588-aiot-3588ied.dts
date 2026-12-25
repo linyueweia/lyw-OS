@@ -3,8 +3,10 @@
  * 视美泰 AIoT-3588IED（RK3588J）—— iNextOS / vendor 6.1 板级设备树
  *
  * 依据：
- *   · 硬件事实：原厂 Android 5.10 DTB（历史只读资料）与 lyw-fn 6.18.18 重写树
- *     （仅作引脚/供电/外设地址/复位脚参考，不抄 6.18 绑定）；
+ *   · 硬件事实：唯一来源 = 原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb 原件
+ *     （truth/rk3588-aiot-3588ied-factory.dtb，sha256 c7a69d71…，取证归档
+ *     linyueweia/aiot-3588ied-factory-hardware-facts 的 boot /images/fdt）；
+ *     只取引脚/供电/外设地址/复位脚/启用状态，不抄 5.10 绑定；
  *   · 内核契约：armbian/linux-rockchip @ rk-6.1-rkr5.1（vendor 6.1）
  *     所有节点名/属性名/兼容串按 6.1 树源码与本仓《DTS节点适配通用标准》裁定；
  *   · 公共层：rk3588-media-drm.dtsi（硬编 + 显示路由，末尾 include）。
@@ -302,18 +304,6 @@
 		vin-supply = <&vcc5v0_usb>;
 	};
 
-	/* AP6275P 模组供电使能 WL_REG_ON = GPIO1_A5 */
-	wifi_wl_reg_on: wifi-wl-reg-on {
-		compatible = "regulator-fixed";
-		regulator-name = "wifi_wl_reg_on";
-		gpio = <&gpio1 RK_PA5 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
-		regulator-boot-on;
-		regulator-always-on;
-		pinctrl-names = "default";
-		pinctrl-0 = <&wifi_poweren_gpio>;
-	};
-
 	pcie20_avdd0v85: pcie20-avdd0v85 {
 		compatible = "regulator-fixed";
 		regulator-name = "pcie20_avdd0v85";
@@ -384,7 +374,6 @@
 		pinctrl-0 = <&wifi_host_wake_irq &wifi_poweren_gpio>;
 		WIFI,host_wake_irq = <&gpio0 RK_PB2 GPIO_ACTIVE_HIGH>;
 		WIFI,poweren_gpio = <&gpio1 RK_PA5 GPIO_ACTIVE_HIGH>;
-		keep_wifi_power_on;
 		status = "okay";
 	};
 };
@@ -786,11 +775,10 @@
 };
 
 &pcie2x1l0 {
-	/* AP6275P WiFi（BCM43752），perst GPIO3_C6 */
-	vpcie3v3-supply = <&wifi_wl_reg_on>;
+	/* AP6275P WiFi（BCM43752），perst GPIO3_C6；3.3V 由 wireless-wlan 的
+	 * WIFI,poweren_gpio（GPIO1_PA5，rfkill-wlan 驱动）上电，与原厂一致，
+	 * 不自造 regulator / vpcie3v3-supply（dc-a588 蓝本同） */
 	reset-gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_HIGH>;
-	pinctrl-names = "default";
-	pinctrl-0 = <&wifi_poweren_gpio>;
 	rockchip,skip-scan-in-resume;
 	rockchip,perst-inactive-ms = <1000>;
 	status = "okay";
