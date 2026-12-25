@@ -62,6 +62,7 @@ EXTRA_PROP_CANDIDATES = [
     "vpcie3v3-supply", "wifi_chip_type", "snps,reset-gpio", "reset-gpios",
     "vmmc-supply", "regulator-always-on", "system-power-controller",
     "mcu,system-power-controller", "wdt_timeout", "wdt_auto",
+    "mmc-hs400-enhanced-strobe",
 ]
 
 

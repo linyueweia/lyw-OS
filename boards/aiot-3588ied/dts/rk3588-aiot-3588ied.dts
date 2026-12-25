@@ -375,7 +375,9 @@
 		compatible = "wlan-platdata";
 		wifi_chip_type = "ap6275p";
 		pinctrl-names = "default";
-		pinctrl-0 = <&wifi_host_wake_irq &wifi_poweren_gpio>;
+		/* truth wireless-wlan 仅引用 wifi-host-wake-irq；wifi-poweren-gpio
+		 * 归 pcie@fe170000（pcie2x1l0）的 pinctrl-0，避免重复接管/抢占 */
+		pinctrl-0 = <&wifi_host_wake_irq>;
 		WIFI,host_wake_irq = <&gpio0 RK_PB2 GPIO_ACTIVE_HIGH>;
 		WIFI,poweren_gpio = <&gpio1 RK_PA5 GPIO_ACTIVE_HIGH>;
 		status = "okay";
@@ -383,14 +385,15 @@
 };
 
 /* ── CPU / 加速器供电（vendor 6.1 契约）────────────────────────────── */
-&cpu_l0 { cpu-supply = <&vdd_cpu_lit_s0>; };
-&cpu_l1 { cpu-supply = <&vdd_cpu_lit_s0>; };
-&cpu_l2 { cpu-supply = <&vdd_cpu_lit_s0>; };
-&cpu_l3 { cpu-supply = <&vdd_cpu_lit_s0>; };
-&cpu_b0 { cpu-supply = <&vdd_cpu_big0_s0>; };
-&cpu_b1 { cpu-supply = <&vdd_cpu_big0_s0>; };
-&cpu_b2 { cpu-supply = <&vdd_cpu_big1_s0>; };
-&cpu_b3 { cpu-supply = <&vdd_cpu_big1_s0>; };
+/* truth：仅每簇首核（cpu@0 / cpu@400 / cpu@600）带 cpu-supply + mem-supply，
+ * 且两者同为该簇调压轨（cpu@0→vdd_cpu_lit_s0 0x12；cpu@400→vdd_cpu_big0_s0 0x18；
+ * cpu@600→vdd_cpu_big1_s0 0x1c），其余同簇从核不写 supply（与真值/6.1 EVB 一致）。
+ * 6.1 基类 cluster opp-microvolt 每档为双 3 元组（需 2 个 supply）；缺 mem-supply 时
+ * OPP 解析报 "Invalid number of elements in opp-microvolt property (6) with supplies (1)"
+ * → cpu cpu0 OPP 表空（-22）。 */
+&cpu_l0 { cpu-supply = <&vdd_cpu_lit_s0>; mem-supply = <&vdd_cpu_lit_s0>; };
+&cpu_b0 { cpu-supply = <&vdd_cpu_big0_s0>; mem-supply = <&vdd_cpu_big0_s0>; };
+&cpu_b2 { cpu-supply = <&vdd_cpu_big1_s0>; mem-supply = <&vdd_cpu_big1_s0>; };
 
 &gpu {
 	/* 基类 rk3588s.dtsi 已绑 arm,mali-bifrost（kbase）；不写飞牛 6.18 的 mali-csf */
@@ -407,6 +410,21 @@
 
 &rknpu_mmu {
 	status = "okay";
+};
+
+/* rkvenc OPP（6.1 基类 venc_opp_table 每档双元组 → 需 2 个 supply：
+ * venc-supply + mem-supply；缺任一报 _opp_set_regulators: no regulator (venc) / -EINVAL）。
+ * 本机 truth DCDC_REG4 单轨 vdd_vdenc_s0（550–950mV，起机 750mV），
+ * 6.1 rk806-single.dtsi 该节点同时带 vdd_vdenc_s0/vdd_vdenc_mem_s0 两 label
+ * （与 EVB &rkvenc0/1 写法一致，mem 与主轨同一物理电源，不新增 truth 外稳压器）。 */
+&rkvenc0 {
+	venc-supply = <&vdd_vdenc_s0>;
+	mem-supply = <&vdd_vdenc_mem_s0>;
+};
+
+&rkvenc1 {
+	venc-supply = <&vdd_vdenc_s0>;
+	mem-supply = <&vdd_vdenc_mem_s0>;
 };
 
 /* 原厂 5.10 真值 av1d@fdc70000=disabled（仅 av1d_mmu okay）；保持原厂口径，
@@ -726,6 +744,11 @@
 };
 
 &vop {
+	/* 6.1 基类 vop@fdd90000 带 vop_opp_table（单 supply "vop"，opp-microvolt 单三元组）；
+	 * 缺 vop-supply → _opp_set_regulators: no regulator (vop) (-ENODEV) 报错；
+	 * 供电取本机 truth 真实电源轨 DCDC_REG3 vdd_log_s0（原厂 5.10 vop 无此 OPP 属性，
+	 * 属 6.1 OPP 契约补齐，对齐官方 EVB）。 */
+	vop-supply = <&vdd_log_s0>;
 	status = "okay";
 };
 
@@ -781,8 +804,11 @@
 &pcie2x1l0 {
 	/* AP6275P WiFi（BCM43752），perst GPIO3_C6；3.3V 由 wireless-wlan 的
 	 * WIFI,poweren_gpio（GPIO1_PA5，rfkill-wlan 驱动）上电，与原厂一致，
-	 * 不自造 regulator / vpcie3v3-supply（dc-a588 蓝本同） */
+	 * 不自造 regulator / vpcie3v3-supply（dc-a588 蓝本同）。
+	 * truth pcie@fe170000 的 pinctrl-0 = wifi-poweren-gpio（GPIO1_A5 func0 pull-up）。 */
 	reset-gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_HIGH>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&wifi_poweren_gpio>;
 	rockchip,skip-scan-in-resume;
 	rockchip,perst-inactive-ms = <1000>;
 	status = "okay";
@@ -835,15 +861,17 @@
 };
 
 &sdio {
-	/* 第二 eMMC（原厂 sdio 槽位，HS400；supports-emmc 必填，否则 dw_mmc 按 SDIO 处理不认 eMMC） */
+	/* 第二 eMMC（原厂 sdio 槽位，HS400；supports-emmc 必填，否则 dw_mmc 按 SDIO 处理不认 eMMC）
+	 * 属性严格按 truth mmc@fe2d0000：keep-power-in-suspend 有；无 mmc-hs400-enhanced-strobe
+	 * （enhanced-strobe 仅属于 eMMC 控制器 mmc@fe2e0000） */
 	bus-width = <4>;
 	supports-emmc;
 	max-frequency = <150000000>;
+	keep-power-in-suspend;
 	mmc-pwrseq = <&sdio_pwrseq>;
 	non-removable;
 	mmc-ddr-1_8v;
 	mmc-hs400-1_8v;
-	mmc-hs400-enhanced-strobe;
 	pinctrl-names = "default";
 	pinctrl-0 = <&sdiom0_pins>;
 	status = "okay";
@@ -868,7 +896,9 @@
 /* ── 风扇 PWM3 / 温控 / ADC ─────────────────────────────────────────── */
 &pwm3 {
 	status = "okay";
-	pinctrl-names = "default";
+	/* 6.1 pwm-rockchip 驱动只查 "active" pinctrl 状态（No active pinctrl state）；
+	 * 引脚组取 truth pwm@fd8b0030 的 pinctrl-0 = pwm3m3-pins（GPIO1_A7 func11） */
+	pinctrl-names = "active";
 	pinctrl-0 = <&pwm3m3_pins>;
 };
 
@@ -902,7 +932,10 @@
 &uart9 {
 	status = "okay";
 	pinctrl-names = "default";
-	pinctrl-0 = <&uart9m0_xfer &uart9m0_ctsn &uart9m0_rtsn>;
+	/* truth serial@febc0000 pinctrl-0 = uart9m0_xfer + uart9m0_ctsn；
+	 * uart9m0_rtsn（GPIO4_C4）由 wireless-bluetooth pinctrl-0 持有，
+	 * 此处不得再声明，否则抢占 pin gpio4-20 致 rfkill_bt 应用 pinctrl 失败 (-22) */
+	pinctrl-0 = <&uart9m0_xfer &uart9m0_ctsn>;
 };
 
 /* ── 原厂启用的其他通用控制器 ──────────────────────────────────────── */

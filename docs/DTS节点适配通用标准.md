@@ -102,7 +102,7 @@ MPP 无 DMA 分配器 → `h264_rkmpp`/`hevc_rkmpp` 初始化 SIGSEGV。硬编�
 | 节点 | 通用标准 | 门禁 |
 |---|---|---|
 | `&hdmi*`、`&hdmi*_in_vp*`、`&route_hdmi*`、`&vp*` | 由公共 media-drm dtsi 统一打开（见 §3） | — |
-| `&vop`/`&vop_mmu` + `&hdptxphy_hdmi0/1` | **可选** `common/dts/rk3588-hdmi-display.dtsi`，仅需要 HDMI 真正出画面的板 include | `generic-parity-check.py` 互斥断言 |
+| `&vop`/`&vop_mmu` + `&hdptxphy_hdmi0/1` | **可选** `common/dts/rk3588-hdmi-display.dtsi`，仅需要 HDMI 真正出画面的板 include；**6.1 基类 `vop` 带 `vop_opp_table`（单 supply `vop`），板级必须给 `vop-supply` 指向真值真实电源轨**（如 RK3588 EVB/本仓 `vdd_log_s0`），否则 `_opp_set_regulators: no regulator (vop)` 且 `Unsupported VOP aclk dvfs`（iNextOS 实测，2026-12-25） | `generic-parity-check.py` 互斥断言 + 板级 parity |
 | **互斥铁律** | include hdmi-display 的板必须把 `&hdptxphy0/&hdptxphy1`（DP PHY）置 `disabled`——它们与 hdmi PHY 共用 `fed60000/70000` 寄存器窗，同时 okay 会 EBUSY、display-subsystem 永不绑定、无 `/dev/dri`（AI-733 踩过） | 通用判据负例（红线 9） |
 | EDID/DDC 超时 | 实机出画面异常时按 1080p60 兜底（AI-733 经验） | 板级实测 |
 
@@ -116,7 +116,7 @@ MPP 无 DMA 分配器 → `h264_rkmpp`/`hevc_rkmpp` 初始化 SIGSEGV。硬编�
 |---|---|
 | `&i2s0_8ch`/`i2s1`/`i2s5-7`、`&spdif_tx2`、`&hdmi*_sound` | 按真值开；音频路径（Codec/amps）来自原厂 DTS |
 | 声卡命名 | 有"多个 HDMI/声卡顺序固定"需求的板用 `extras/audio-naming.sh` 写 udev 规则（如 h88k 的 `90-naming-audios.rules`）；官方 R2 板 csc 也有同类 `naming_audios()` |
-| 无线蓝牙 | `&wireless_bluetooth`/`&wireless_wlan` 按模组登记 |
+| 无线蓝牙 | `&wireless_bluetooth`/`&wireless_wlan` 按模组登记；**UART 与蓝牙 pin 归属必须按真值互斥**：`&uart9` pinctrl-0 只放 xfer+ctsn，`uart9m0_rtsn`（如 RK3588 GPIO4_C4）归 `wireless-bluetooth` pinctrl-0（两处同声明会 `pin already requested by febc0000.serial` → `rfkill_bt` 应用 pinctrl -22）；模组的 `wifi_poweren_gpio` 组归对应 PCIe 控制器 `pinctrl-0`（如 pcie2x1l0），不重复挂到 `wireless-wlan`（iNextOS/6.1 日志实证，2026-12-25） |
 
 **新增板**：音频不是"能出声就行"，顺序/命名要对齐用户可识别的名字；照 h88k 钩子模式。
 
@@ -128,6 +128,7 @@ MPP 无 DMA 分配器 → `h264_rkmpp`/`hevc_rkmpp` 初始化 SIGSEGV。硬编�
 |---|---|
 | `&sdhci`（eMMC）、`&sdmmc0/2`（SD/SDIO WiFi）、`&sfc`（SPI NOR）、`&sata0/2`、`&nvme`（走 PCIe） | 按真值开；无卡的控制器（如 G68 `sdmmc2` 无卡无 pinctrl）要 `disabled` 并删多余 alias/pwrseq，否则启动告警 |
 | 分区表 | 镜像层统一 `msdos`（MBR），**与官方 gpt 不同**——官方 gpt 按镜像大小算备份头，dd 进大卡内核拒表（坑库 [`03 §3.1`](pitfalls/03-分区表与镜像.md)）；生成器写死 + 契约 + 镜像门禁三道守 |
+| 双 eMMC/SDIO 属性 | 多控制器 eMMC 板按 truth 逐属性对齐：`mmc-hs400-enhanced-strobe` 只属真正启用的控制器节点，另一颗若 truth 无该属性不得照抄；`keep-power-in-suspend` 等也以 truth 为准（iNextOS 日志核对整改，2026-12-25） |
 | hold dtb | 公共钩子 `apt-mark hold linux-dtb-vendor-rk35xx`（官方 a2/r1/r2 都有），防升级覆盖板级 dtb |
 
 ---
@@ -158,7 +159,7 @@ MPP 无 DMA 分配器 → `h264_rkmpp`/`hevc_rkmpp` 初始化 SIGSEGV。硬编�
 
 | 节点 | 通用标准 |
 |---|---|
-| `&pwm*`/`fan`/`thermal-zones` | 风扇曲线按**实机温度 vs PWM 实测**定：起转温度/占空比、满速温度必须实测；PWM 周期按控制器数据手册（鲁班猫4 曾 50000ns 周期修正 16℃ 像满速的问题，见 lyw-fn） |
+| `&pwm*`/`fan`/`thermal-zones` | 风扇曲线按**实机温度 vs PWM 实测**定：起转温度/占空比、满速温度必须实测；PWM 周期按控制器数据手册（鲁班猫4 曾 50000ns 周期修正 16℃ 像满速的问题，见 lyw-fn）；**6.1 `pwm-rockchip` 只查 `pinctrl-names = "active"`**（写 `"default"` 会 `No active pinctrl state` 且引脚复用不落地），组仍按真值（如 truth 的 `pwm3m3_pins`） |
 | `temp_div` | 温度除数按传感器数据手册，**不靠猜**；错误会 10 倍偏差（lyw-fn 踩过并回滚） |
 | 原则 | 温度/曲线是板级事实，不进公共层；不写"加了这个就能起"的伪 trips（坑库 05 §5.5，G68 翻案） |
 
@@ -168,8 +169,10 @@ MPP 无 DMA 分配器 → `h264_rkmpp`/`hevc_rkmpp` 初始化 SIGSEGV。硬编�
 
 | 节点 | 通用标准 |
 |---|---|
-| `&gpu` | RK3588 基类已绑 `arm,mali-bifrost`（kbase），**不写 compatible**；供电走 `mali-supply`/`mem-supply`（不是飞牛 6.18 的 power-off-delay + mali-csf） |
-| `&rknpu`+`&rknpu_mmu` | 供电 `rknpu-supply`；名字/契约按 6.1，**不跨内核抄**（ai-733 教训） |
+| `&gpu` | RK3588 基类已绑 `arm,mali-bifrost`（kbase），**不写 compatible**；供电走 `mali-supply`/`mem-supply`（不是飞牛 6.18 的 power-off-delay + mali-csf）；truth 单电源轨时两者同引用同一 regulator |
+| `&rknpu`+`&rknpu_mmu` | 供电 `rknpu-supply` + `mem-supply`；名字/契约按 6.1，**不跨内核抄**（ai-733 教训） |
+| `&cpu_l0/&cpu_b0/&cpu_b2` OPP | 6.1 cluster `opp-microvolt` 每档为双 3 元组 → 每簇首核（cpu@0/400/600）必须 `cpu-supply` + `mem-supply`（truth 同轨则同引用），从核与 6.1 EVB 一致不写 supply；缺 mem-supply → `opp_parse_supplies: Invalid number of elements (6) with supplies (1)` + `OPP table can't be empty` |
+| `&rkvenc*` OPP | 6.1 `venc_opp_table` 同样双元组 → `&rkvenc0/1` 必须 `venc-supply` + `mem-supply`（truth 单轨 `vdd_vdenc_s0` 时两 label 同指 DCDC_REG4，对齐 EVB）；缺 → `_opp_set_regulators: no regulator (venc) -ENODEV` + `failed to add venc devfreq`（iNextOS 日志实证，2026-12-25） |
 | `&rga*`/`&rkvdec*`/`&rkvenc*`/`&av1d`/`&crypto`/`&rng` | 解码类由公共 media dtsi 统一；其余按真值 + SoC 契约 |
 | 禁止 | 不 include `rk3588-linux.dtsi` 引入的 dmc/cspmu/debug/ramoops/fiq-debugger/optee 那套（见 §1） |
 

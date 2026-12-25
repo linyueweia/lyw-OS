@@ -40,6 +40,23 @@ PD1, PD3 = 25, 27
 
 AH, AL = 0, 1
 
+
+def r_ph_list(path, prop, targets, why=""):
+    """有序 phandle 列表精确匹配（pinctrl-0 多组引用等场景）。"""
+    def rule(n, ph):
+        if path not in n:
+            return "节点 %s 不存在" % path
+        v = n.get(path, {}).get(prop)
+        if v is None:
+            return "%s 缺属性 %s" % (path, prop)
+        got = [ph.get(c) for c in pk.cells(v)]
+        if got != list(targets):
+            return "%s %s 指向 %r，期望 %r%s" % (
+                path, prop, got, list(targets), ("（%s）" % why) if why else "")
+        return None
+    return rule
+
+
 GROUPS = []
 
 # ── ① 身份与控制台 ────────────────────────────────────────────
@@ -99,6 +116,8 @@ GROUPS.append(("PCIe", [
      pk.r_absent("/wifi-wl-reg-on", "原厂 5.10 DTB 无此节点，供电由 rfkill-wlan 管")),
     ("pcie2x1l0 perst-inactive-ms=1000",
      pk.r_cells("/pcie@fe170000", "rockchip,perst-inactive-ms", 1000)),
+    ("pcie2x1l0 pinctrl-0 → wifi-poweren-gpio（truth pcie@fe170000 pinctrl-0=0x1ac）",
+     pk.r_ph("/pcie@fe170000", "pinctrl-0", "/pinctrl/wireless-wlan/wifi-poweren-gpio")),
     ("pcie2x1l1 必须 disabled（原厂 disabled）",
      pk.r_status("/pcie@fe180000", "disabled")),
     ("pcie2x1l2 okay（第三槽）", pk.r_status("/pcie@fe190000", "okay")),
@@ -121,6 +140,10 @@ GROUPS.append(("存储", [
     ("sdio bus-width=4", pk.r_cells("/mmc@fe2d0000", "bus-width", 4)),
     ("sdio non-removable（板载第二 eMMC）", pk.r_has_bool("/mmc@fe2d0000", "non-removable")),
     ("sdio supports-emmc", pk.r_has_bool("/mmc@fe2d0000", "supports-emmc")),
+    ("sdio keep-power-in-suspend（truth mmc@fe2d0000 有）",
+     pk.r_has_bool("/mmc@fe2d0000", "keep-power-in-suspend")),
+    ("sdio 不得带 mmc-hs400-enhanced-strobe（truth 无，属 eMMC fe2e0000）",
+     pk.r_not_has("/mmc@fe2d0000", "mmc-hs400-enhanced-strobe", "truth mmc@fe2d0000 无此属性")),
     ("sdio mmc-pwrseq → sdio_pwrseq", pk.r_ph("/mmc@fe2d0000", "mmc-pwrseq", "/sdio-pwrseq")),
     ("SD 槽(sdmmc) okay", pk.r_status("/mmc@fe2c0000", "okay")),
     ("SD 槽 bus-width=4", pk.r_cells("/mmc@fe2c0000", "bus-width", 4)),
@@ -155,6 +178,10 @@ GROUPS.append(("LED与风扇", [
      pk.r_cells_all("/pwm-fan", "rockchip,temp-trips",
                     [16000, 1, 23000, 2, 30000, 3, 37000, 4, 42000, 5])),
     ("pwm3 okay（风扇 PWM）", pk.r_status("/pwm@fd8b0030", "okay")),
+    ("pwm3 pinctrl-names=active（6.1 pwm-rockchip 只查 active 状态）",
+     pk.r_str("/pwm@fd8b0030", "pinctrl-names", "active")),
+    ("pwm3 pinctrl-0 → pinctrl/pwm3/pwm3m3-pins（truth 0x68 pwm3m3）",
+     pk.r_ph("/pwm@fd8b0030", "pinctrl-0", "/pinctrl/pwm3/pwm3m3-pins")),
 ]))
 
 # ── ⑥ 显示（HDMI1 + Type-C DP0）──────────────────────────────
@@ -203,6 +230,9 @@ GROUPS.append(("无线与外设", [
      pk.r_gpio("/wireless-wlan", "WIFI,poweren_gpio", "gpio1", PA5, AH)),
     ("wireless-wlan 不得自造 keep_wifi_power_on（原厂与蓝本均无）",
      pk.r_not_has("/wireless-wlan", "keep_wifi_power_on", "原厂 5.10 DTB 无此属性")),
+    ("wireless-wlan pinctrl-0 仅 wifi-host-wake-irq（truth 0x1da；poweren 归 pcie2x1l0）",
+     r_ph_list("/wireless-wlan", "pinctrl-0",
+               ["/pinctrl/wireless-wlan/wifi-host-wake-irq"])),
     ("wireless-bluetooth compatible = bluetooth-platdata",
      pk.r_str("/wireless-bluetooth", "compatible", "bluetooth-platdata")),
     ("wireless-bluetooth okay", pk.r_status("/wireless-bluetooth", "okay")),
@@ -212,6 +242,12 @@ GROUPS.append(("无线与外设", [
      pk.r_gpio("/wireless-bluetooth", "BT,wake_gpio", "gpio1", PC4, AH)),
     ("Bluetooth UART RTS = GPIO4_PC4 低有效",
      pk.r_gpio("/wireless-bluetooth", "uart_rts_gpios", "gpio4", PC4, AL)),
+    ("wireless-bluetooth pinctrl-0 首个 → uart9m0-rtsn（GPIO4_C4 归蓝牙组，truth 0x1d5）",
+     pk.r_ph("/wireless-bluetooth", "pinctrl-0", "/pinctrl/uart9/uart9m0-rtsn")),
+    ("uart9 pinctrl-0 仅 uart9m0_xfer + uart9m0_ctsn（truth febc0000 不含 rtsn）",
+     r_ph_list("/serial@febc0000", "pinctrl-0",
+               ["/pinctrl/uart9/uart9m0-xfer",
+                "/pinctrl/uart9/uart9m0-ctsn"])),
     ("SMDT MCU = smdtmcu,STM8S00K3（i2c6@0x62）",
      pk.r_str("/i2c@fec80000/mcu@62", "compatible", "smdtmcu,STM8S00K3")),
     ("SMDT MCU reg = 0x62", pk.r_cells("/i2c@fec80000/mcu@62", "reg", 0x62)),
@@ -312,6 +348,36 @@ GROUPS.append(("音频", [
      pk.r_str("/hdmi1-sound", "rockchip,card-name", "rockchip-hdmi1")),
 ]))
 
+# ── ⑧b CPU / 显示 / 编码 OPP 供电（vendor 6.1 契约 + truth 电源轨）──
+GROUPS.append(("CPU与OPP供电", [
+    ("cpu@0 cpu-supply → DCDC_REG2(vdd_cpu_lit_s0)",
+     pk.r_ph("/cpus/cpu@0", "cpu-supply", "/spi@feb20000/rk806single@0/regulators/DCDC_REG2")),
+    ("cpu@0 mem-supply → DCDC_REG2(vdd_cpu_lit_s0，truth 同轨)",
+     pk.r_ph("/cpus/cpu@0", "mem-supply", "/spi@feb20000/rk806single@0/regulators/DCDC_REG2")),
+    ("cpu@400 cpu-supply → i2c@feaa0000/regulator@42(vdd_cpu_big0_s0)",
+     pk.r_ph("/cpus/cpu@400", "cpu-supply", "/i2c@feaa0000/regulator@42")),
+    ("cpu@400 mem-supply → i2c@feaa0000/regulator@42（truth 同轨）",
+     pk.r_ph("/cpus/cpu@400", "mem-supply", "/i2c@feaa0000/regulator@42")),
+    ("cpu@600 cpu-supply → i2c@feaa0000/regulator@43(vdd_cpu_big1_s0)",
+     pk.r_ph("/cpus/cpu@600", "cpu-supply", "/i2c@feaa0000/regulator@43")),
+    ("cpu@600 mem-supply → i2c@feaa0000/regulator@43（truth 同轨）",
+     pk.r_ph("/cpus/cpu@600", "mem-supply", "/i2c@feaa0000/regulator@43")),
+    ("vop-supply → DCDC_REG3(vdd_log_s0，6.1 vop OPP 契约)",
+     pk.r_ph("/vop@fdd90000", "vop-supply", "/spi@feb20000/rk806single@0/regulators/DCDC_REG3")),
+    ("rkvenc0 venc-supply → DCDC_REG4(vdd_vdenc_s0)",
+     pk.r_ph("/rkvenc-core@fdbd0000", "venc-supply",
+             "/spi@feb20000/rk806single@0/regulators/DCDC_REG4")),
+    ("rkvenc0 mem-supply → DCDC_REG4（truth 单轨同节点，6.1 双元组契约）",
+     pk.r_ph("/rkvenc-core@fdbd0000", "mem-supply",
+             "/spi@feb20000/rk806single@0/regulators/DCDC_REG4")),
+    ("rkvenc1 venc-supply → DCDC_REG4(vdd_vdenc_s0)",
+     pk.r_ph("/rkvenc-core@fdbe0000", "venc-supply",
+             "/spi@feb20000/rk806single@0/regulators/DCDC_REG4")),
+    ("rkvenc1 mem-supply → DCDC_REG4（truth 单轨同节点，6.1 双元组契约）",
+     pk.r_ph("/rkvenc-core@fdbe0000", "mem-supply",
+             "/spi@feb20000/rk806single@0/regulators/DCDC_REG4")),
+]))
+
 # ── ⑨ 加速器 / USB / 看门狗 / 供电 ───────────────────────────
 GROUPS.append(("加速器与USB", [
     ("gpu okay", pk.r_status("/gpu@fb000000", "okay")),
@@ -388,6 +454,10 @@ def synth_tree():
     USBC_EP, DWC3_EP, ORIEN_EP, CONN0_EP, CONN1_EP, ALT_EP = (
         0x120, 0x121, 0x122, 0x123, 0x124, 0x125)
     USBC_INT, VBUST, DP0_PH = 0x126, 0x127, 0x128
+    REG_LIT, REG_BIG0, REG_BIG1, REG_LOG, REG_VDENC = (
+        0x160, 0x161, 0x162, 0x163, 0x164)
+    WIFIPWR, WIFIHOST, RTSN, XFER, CTSN, PWM3M3 = (
+        0x170, 0x171, 0x172, 0x173, 0x174, 0x175)
 
     t = {
         "/": {"model": _s("Rockchip RK3588IE 5.10  Board"),
@@ -417,6 +487,7 @@ def synth_tree():
             "status": _s("okay"), "max-link-speed": _p32(2),
             "reset-gpios": _p32(G3, PC6, AH),
             "rockchip,perst-inactive-ms": _p32(1000),
+            "pinctrl-names": _s("default"), "pinctrl-0": _p32(WIFIPWR),
         },
         "/pcie@fe180000": {"status": _s("disabled")},
         "/pcie@fe190000": {
@@ -432,6 +503,7 @@ def synth_tree():
         "/mmc@fe2d0000": {
             "status": _s("okay"), "bus-width": _p32(4), "non-removable": b"",
             "supports-emmc": b"", "mmc-pwrseq": _p32(PWRSEQ),
+            "keep-power-in-suspend": b"",
         },
         "/mmc@fe2c0000": {
             "status": _s("okay"), "bus-width": _p32(4),
@@ -452,7 +524,9 @@ def synth_tree():
                      "cooling-levels": _p32(0, 50, 100, 150, 200, 255),
                      "rockchip,temp-trips": _p32(16000, 1, 23000, 2, 30000, 3,
                                                  37000, 4, 42000, 5)},
-        "/pwm@fd8b0030": {"status": _s("okay"), "phandle": _p32(PWM3)},
+        "/pwm@fd8b0030": {"status": _s("okay"), "phandle": _p32(PWM3),
+                          "pinctrl-names": _s("active"),
+                          "pinctrl-0": _p32(PWM3M3)},
         "/hdmi@fdea0000": {
             "status": _s("okay"), "enable-gpios": _p32(G1, PC6, AH),
             "pinctrl-0": _p32(HPCEC), "phys": _p32(HMIPHY1),
@@ -490,12 +564,18 @@ def synth_tree():
             "status": _s("okay"),
             "WIFI,host_wake_irq": _p32(G0, PB2, AH),
             "WIFI,poweren_gpio": _p32(G1, PA5, AH),
+            "pinctrl-names": _s("default"), "pinctrl-0": _p32(WIFIHOST),
         },
         "/wireless-bluetooth": {
             "compatible": _s("bluetooth-platdata"), "status": _s("okay"),
             "BT,reset_gpio": _p32(G2, PC1, AH),
             "BT,wake_gpio": _p32(G1, PC4, AH),
             "uart_rts_gpios": _p32(G4, PC4, AL),
+            "pinctrl-0": _p32(RTSN),
+        },
+        "/serial@febc0000": {
+            "status": _s("okay"), "pinctrl-names": _s("default"),
+            "pinctrl-0": _p32(XFER, CTSN),
         },
         "/i2c@fec80000/mcu@62": {
             "compatible": _s("smdtmcu,STM8S00K3"), "reg": _p32(0x62),
@@ -614,6 +694,36 @@ def synth_tree():
             "rockchip,sleep-mode-config": _p32(5),
             "rockchip,wakeup-config": _p32(0x100),
         },
+        "/cpus/cpu@0": {"cpu-supply": _p32(REG_LIT),
+                        "mem-supply": _p32(REG_LIT)},
+        "/cpus/cpu@400": {"cpu-supply": _p32(REG_BIG0),
+                          "mem-supply": _p32(REG_BIG0)},
+        "/cpus/cpu@600": {"cpu-supply": _p32(REG_BIG1),
+                          "mem-supply": _p32(REG_BIG1)},
+        "/spi@feb20000/rk806single@0/regulators/DCDC_REG2": {
+            "phandle": _p32(REG_LIT)},
+        "/spi@feb20000/rk806single@0/regulators/DCDC_REG3": {
+            "phandle": _p32(REG_LOG)},
+        "/spi@feb20000/rk806single@0/regulators/DCDC_REG4": {
+            "phandle": _p32(REG_VDENC)},
+        "/i2c@feaa0000/regulator@42": {"phandle": _p32(REG_BIG0)},
+        "/i2c@feaa0000/regulator@43": {"phandle": _p32(REG_BIG1)},
+        "/vop@fdd90000": {"status": _s("okay"),
+                          "vop-supply": _p32(REG_LOG)},
+        "/rkvenc-core@fdbd0000": {
+            "status": _s("okay"), "venc-supply": _p32(REG_VDENC),
+            "mem-supply": _p32(REG_VDENC)},
+        "/rkvenc-core@fdbe0000": {
+            "status": _s("okay"), "venc-supply": _p32(REG_VDENC),
+            "mem-supply": _p32(REG_VDENC)},
+        "/pinctrl/wireless-wlan/wifi-poweren-gpio": {
+            "phandle": _p32(WIFIPWR)},
+        "/pinctrl/wireless-wlan/wifi-host-wake-irq": {
+            "phandle": _p32(WIFIHOST)},
+        "/pinctrl/uart9/uart9m0-rtsn": {"phandle": _p32(RTSN)},
+        "/pinctrl/uart9/uart9m0-xfer": {"phandle": _p32(XFER)},
+        "/pinctrl/uart9/uart9m0-ctsn": {"phandle": _p32(CTSN)},
+        "/pinctrl/pwm3/pwm3m3-pins": {"phandle": _p32(PWM3M3)},
     }
     return t
 
