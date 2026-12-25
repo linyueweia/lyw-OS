@@ -427,10 +427,14 @@
 	mem-supply = <&vdd_vdenc_mem_s0>;
 };
 
-/* 原厂 5.10 真值 av1d@fdc70000=disabled（仅 av1d_mmu okay）；保持原厂口径，
- * 上板确认 VPU/AV1 需求后再显式打开。 */
+/* AV1 解码器是 SoC 内建硬件块：原厂 5.10 DTB 节点资源完整（av1d@fdc70000：reg/clocks/
+ * resets/power-domain/iommu，且 av1d_mmu=okay），只是原厂产品配置把它设成 disabled；
+ * vendor 6.1 内建驱动 CONFIG_ROCKCHIP_MPP_AV1DEC=y（mpp_av1dec.c match "rockchip,av1-decoder"）。
+ * 用户要求 AV1 硬解 → 板级显式启用（仅影响本板 DTB），用户态 libmpp client 4（AV1DEC）
+ * 不再报 not ready；只需上板用 ffmpeg av1_rkmpp / mpp 实片确认出帧。
+ * avsd-plus（client 12）保持 disabled：6.1 MPP 目录没有 AVS+ 解码驱动（无 Kconfig/注册）。 */
 &av1d {
-	status = "disabled";
+	status = "okay";
 };
 
 &av1d_mmu {

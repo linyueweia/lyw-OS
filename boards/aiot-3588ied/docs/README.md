@@ -84,7 +84,7 @@
 | RTC / MCU | HYM8563（i2c6@0x51，wakeup-source）；SMDT MCU STM8S00K3（i2c6@0x62，`smdtmcu,STM8S00K3`）—— 看门狗由 MCU 承担，需用户态喂狗 |
 | 蓝牙 | `wireless-bluetooth`（bluetooth-platdata）：pinctrl-0 = uart9m0_rtsn + bt_reset/bt_wake/bt_irq（truth 0x1d5-0x1d8），pinctrl-1 = uart9m0_rtsn_gpio；复位 GPIO2_PC1、唤醒 GPIO1_PC4、host_wake GPIO0_PA0、UART RTS GPIO4_PC4 低有效、32k 时钟取 HYM8563；`uart9` pinctrl-0 仅 uart9m0_xfer + uart9m0_ctsn（truth febc0000 0x154/0x155，不含 rtsn，避免抢 GPIO4_C4） |
 | 看门狗 | SoC `watchdog@feaf0000` 显式 disabled（原厂即关闭） |
-| 加速器 | GPU `arm,mali-bifrost`（kbase，`mali-supply`/`mem-supply` 同轨 vdd_gpu_s0）；NPU `rockchip,rk3588-rknpu` + IOMMU（`rknpu-supply`/`mem-supply` 同轨 vdd_npu_s0）；rkvenc0/1 `venc-supply` + `mem-supply` 同取 DCDC_REG4 `vdd_vdenc_s0`（truth 仅单轨 vdd_vdenc_s0，6.1 双元组 OPP 契约）；VOP `vop-supply = <&vdd_log_s0>`（truth DCDC_REG3，6.1 vop OPP 契约）；AV1D 保持原厂 disabled（仅 `av1d_mmu` okay）；JPEGE（`jpege-ccu` + 4 core）、RGA3（2 core）、RGA2、VEPU 按原厂 okay；AVSD 保持原厂 disabled |
+| 加速器 | GPU `arm,mali-bifrost`（kbase，`mali-supply`/`mem-supply` 同轨 vdd_gpu_s0）；NPU `rockchip,rk3588-rknpu` + IOMMU（`rknpu-supply`/`mem-supply` 同轨 vdd_npu_s0）；rkvenc0/1 `venc-supply` + `mem-supply` 同取 DCDC_REG4 `vdd_vdenc_s0`（truth 仅单轨 vdd_vdenc_s0，6.1 双元组 OPP 契约）；VOP `vop-supply = <&vdd_log_s0>`（truth DCDC_REG3，6.1 vop OPP 契约）；**AV1D 板级启用 okay**（truth 节点资源完整 + 6.1 内建 `CONFIG_ROCKCHIP_MPP_AV1DEC=y`、用户要求 AV1 硬解；详见下文 AV1 启用节）；JPEGE（`jpege-ccu` + 4 core）、RGA3（2 core）、RGA2、VEPU 按原厂 okay；AVSD 保持原厂 disabled（6.1 无 AVS+ 驱动） |
 | CPU 供电 | truth 仅每簇首核带 supply：`cpu@0`（`cpu-supply`/`mem-supply` = vdd_cpu_lit_s0 0x12）、`cpu@400`（均 vdd_cpu_big0_s0 0x18）、`cpu@600`（均 vdd_cpu_big1_s0 0x1c）；从核不写 supply（与真相/6.1 EVB 一致；6.1 cluster OPP 为双元组，缺 mem-supply 会 -EINVAL） |
 | 媒体 / CAN / 休眠 | 原厂 5.10 启用 `jpege-ccu`/`jpege-core@fdba0000..fdbac000`、`rga@fdb60000/7000/8000`、`vepu@fdb50000`、`can@fea50000`（can0）与 `can@fea70000`（can2，实板无 CAN 端子/收发器，仅 SoC 引脚），`can@fea60000` disabled、`i2s@fddf0000`（i2s5_8ch）disabled；`rockchip-suspend` okay（sleep-mode-config=0x5 = ARMPD\|ARMOFF_DDRPD，wakeup-config=0x100 仅 GPIO）。vendor 6.1 公共层这些媒体/CAN/休眠节点默认 disabled，板级已按原厂逐个打开/关闭 |
 | USB | `usbdrd3_0`（dwc3_0，dr_mode=otg）、`usbdrd3_1`（dwc3_1，host）、`usbhost3_0` 均 okay；`usbdp_phy0/1` 与 u3 口 okay |
@@ -259,7 +259,7 @@
 | 3 | `RKNPU fdab0000.npu: can't request region for resource [mem 0xfdab0000/0xfdac0000/0xfdad0000-...]` | IOMMU 寄存器落在 NPU core 窗口内先占用 → `-EBUSY`，`rknpu_drv.c:1359-1375` 按设计回退 `devm_ioremap` |
 | 11 | `[dhd] _dhd_module_init: in Dongle Host Driver ...`（含 1 行续行）+ 9 行 `STATIC-MSG` `dhd_wlan_mem_prealloc` | bcmdhd 模块初始化 printk（err 级），非 DTS |
 | 4 | `systemd-udevd` `90-alsa-restore.rules:18/22 GOTO` ×2、`systemd-tmpfiles` `/var/log/journal`、`blkmapd` `rpc_pipefs` | rootfs/发行版服务日志 |
-| 28 | `mpp[pid]: mpp_platform: client 4 / client 12 driver is not ready!`（14 进程 ×2） | 用户态 libmpp 期望 `VPU_CLIENT_AV1DEC(4)`/`VPU_CLIENT_AVSPLUS_DEC(12)`；truth 本板 `av1d@fdc70000` 与 `avsd-plus@fdb51000` 均 `disabled`，6.1 官方 `rk3588s.dtsi` 默认也是 `disabled` 且无任何官方板启用；按 truth 保持（需 AV1/AVS+ 硬解时按未实机验证项 #11 显式打开再验证） |
+| 28 | `mpp[pid]: mpp_platform: client 4 / client 12 driver is not ready!`（14 进程 ×2） | 用户态 libmpp 期望 `VPU_CLIENT_AV1DEC(4)`/`VPU_CLIENT_AVSPLUS_DEC(12)`；**后续处理**：`av1d` 已按用户要求板级启用（client 4 的 14 行应随新 DTB 消失，见下节 AV1 启用节）；`avsd-plus` 因 6.1 MPP 无 AVS+ 驱动保持 disabled，client 12 的 14 行仍为固定噪音 |
 | 2 | `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` | rootfs 拉起 CAN 未配 bitrate 的运行期提示；`fea70000` 即 truth `can2`（无 CAN alias 时内核按 probe 顺排显示为 `can1`）；CAN 均按原厂 okay |
 | **75** | **合计** | **未归类 0 条；DTS 可修项 0 条** |
 
@@ -268,6 +268,38 @@
 > （内核可选属性/信息级 `dev_err`、ATF 固件返回、rootfs 服务与 libmpp 期望），**无剩余 DTS 可修项**。
 > 仍不宣称"启动日志零错误/全功能通过"：err 仍有上述非 DTS 噪音；PCIe 枚举（`0004:41:00.0` / `0002:21:00.0`）、
 > 网口口序、无线/蓝牙、双 eMMC 等功能需按文末清单核对（本日志不含 `lspci`/`lsblk` 输出，`[wireless].verified` 保持 `false`）。
+
+### 可修性复核：只改 aiot 板级 DTS 能否再消行（结论：不能，本轮 DTS 零改动）
+
+针对剩余 75 行逐类检查“是否存在只影响本板的 DTS 合法改动能消掉”，结论均否：
+
+| 候选 | 板级硬改后的效果 | 为什么不做（真值/官方契约/行为） |
+|---|---|---|
+| 给 rk806 补 `pmic-sleep`/`pmic-reset`/`pmic-dvs` 三态（可消 3 行） | 用 truth 里未引用的 `rk806_dvs*_slp/rst` 组拼状态 | 6.1 官方 `rk3588-rk806-single.dtsi`、6.18/主线、所有 RK3588 原厂真值（AIoT、ZYSJ、AI733 等）都只有 `default`+`pmic-power-off`；truth 组组合语义无依据，且 `pmic-reset` 会在 reboot 时真切引脚、改重启时序（未实机验证） |
+| 给 rkvdec0/1 补 `niu_a`/`niu_h` reset（可消 8 行） | 把 CRU 里存在的 `SRST_A/H_RKVDECx_BIU` 加进 `reset-names` | 6.1 官方基类与 6.18 树、原厂 truth 都只列 `video_a/video_h/video_core/video_cabac/video_hevc_cabac`；补上会让驱动复位流程新增 BIU 复位动作，属未验证行为变更 |
+| 给 gmac1 补 `rx_delay`（最多消 2 行，3 个时钟仍无解） | 编一个延迟值 | vendor 6.1 全 RK3588 官方板 `rx_delay` 0 命中、truth 无该属性，本板 `rgmii-rxid` 实际忽略；补值即造假时序 |
+| 打开 `av1d@fdc70000` + `avsd-plus@fdb51000`（最多消 28 行） | 让用户态 libmpp 看到 client 4/12 | `av1d` 已按用户明确要求启用（见下节 AV1 启用节：SoC 块完整 + 6.1 `mpp_av1dec` 内建）；`avsd-plus` 仍不启用：vendor 6.1 MPP 无 AVS+ 驱动物（`mpp_service` 未注册 `MPP_DEVICE_AVSPLUS_DEC`），开了也无驱动绑定 |
+| 其余 9 类（debugfs 同名、ATF `pvtpll` -1、RKNPU EBUSY 回退、vop2 `dev_err`、SCMI 17、dhd printk、systemd/udev/tmpfiles、CAN bit-timing、gmac 3 时钟） | 无板级开关 | 由驱动调试注册/ATF 固件/rootfs 用户态触发，DTS 无法表达 |
+
+> 除上述 AV1 启用外，其余项均不改；本轮 DTS 仅改 `boards/aiot-3588ied/dts/` 的 `&av1d`，其余 7 块板零影响。
+
+### 2026-12-25 AV1 解码器板级启用（用户要求；仅本板 DTB）
+
+- **为什么原厂是 disabled**：truth 的 `av1d@fdc70000` 节点资源齐全（reg `vcd/cache/afbc`、3 中断、ACLK/PCLK_AV1、
+  2 reset、`rockchip,srv`、taskqueue-node 11、`power-domains = RK3588_PD_AV1`、`iommus = <&av1d_mmu>`），
+  且 `iommu@fdca0000`（av1d_mmu，compatible `rockchip,iommu-av1`）在 truth 就是 `okay`；`status = "disabled"`
+  是原厂 5.10 产品配置 / SoC 基类默认（vendor 6.1 `rk3588s.dtsi` 与官方所有 RK3588 板也都默认 disabled），
+  **不是硬件不存在**。
+- **6.1 能不能开**：vendor 6.1 `drivers/video/rockchip/mpp/mpp_av1dec.c` 匹配 `"rockchip,av1-decoder"`，
+  Armbian `linux-rk35xx-vendor.config` 与 vendor `rockchip_linux_defconfig` 均 `CONFIG_ROCKCHIP_MPP_AV1DEC=y`
+  （`mpp_service.c` 注册 `MPP_DEVICE_AV1DEC = 4`），所以只要板级 `&av1d status = "okay"` 就会 probe 并把
+  client 4 上报给 libmpp。
+- **改动**：`&av1d { status = "okay"; };`（`&av1d_mmu` 原已 okay）；判据改为断言 `/av1d@fdc70000` okay，
+  仍 210 条；各板 DTS 独立编译，只影响本板 DTB。
+- **预期日志效果**：14 个用户态进程的 `mpp_platform: client 4 driver is not ready!` 应消失（75 → 约 61 err）；
+  `client 12`（`VPU_CLIENT_AVSPLUS_DEC`）仍保留，因 6.1 MPP 无 AVS+ 驱动。
+- **诚实边界**：AV1 硬解出流（如 `ffmpeg -hwaccel rkmpp -c:v av1_rkmpp ...`）**需重刷本 DTB 后实片验证**；
+  验证前只宣称“驱动已使能/设备已启用”，不宣称“AV1 解码已通过”。
 
 ## 上板验收清单（未做之前不得宣称完成）
 
@@ -303,7 +335,7 @@ dmesg | grep -iE 'mali|rknpu|iommu'; cat /sys/kernel/debug/rknpu/load 2>/dev/nul
 8. **Type-C DP / FUSB302 PD**：fusb302 + usb-c-connector + 端点/role-switch 已按 6.1 参考板声明并通过静态判据，但 PD 协商、角色切换、DP Alt-Mode 热插拔均未上板验证；还需 `zcat /proc/config.gz | grep FUSB302` 确认镜像内核启用该驱动。
 9. **TF / SATA / 双 eMMC**：TF 卡识别需实机确认；原厂 SATA 全 disabled 且实板无 SATA 数据口（2× 红色 4pin 仅供电）；双 eMMC（sdhci `mmc0` + sdio `mmc1`）均需 `lsblk`/`dmesg | grep -E 'mmc0|mmc1'` 确认两颗都枚举。
 10. **USB3 资源共用**：`usbhost3_0` 与 `pcie2x1l2` 共用 combphy 资源，需实机确认同时 okay 不冲突。
-11. **`av1d` 是否需打开**：当前保持原厂 disabled；若实机需要 AV1 硬解再显式打开并补判据。
+11. **AV1 硬解**：已按用户要求板级启用 `&av1d = okay`（6.1 `mpp_av1dec` 内建、truth 节点资源完整 + `av1d_mmu` okay），**需重刷新 DTB 后**用 `ffmpeg -hwaccel rkmpp -c:v av1_rkmpp` 实片验证出帧；`avsd-plus` 保持 disabled（6.1 MPP 无 AVS+ 驱动，client 12 提示为固定噪音）。
 12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 已按原厂 okay，但硬编/转码实机出流、`rockchip-suspend` 挂起唤醒均未验证；CAN0/CAN2 按原厂保留 okay，但实板无 CAN 端子/收发器，是否测试点待确认；`can1` 与 `i2s5_8ch` 按原厂保持 disabled。
 13. **音频增强项**：`es8388-sound` 的 `hp-con-gpio`（nca9555 pin14 耳机/外放切换）、`play-pause-key`（原厂未配 `io-channels`，6.1 multicodecs 驱动无 ADC 通道时不注册按键）、Headphone/Speaker Power 路由均按原厂声明，需上板实测出声与耳机切换。
 14. **风扇温控**：`rockchip,temp-trips` 16/23/30/37/42℃ 五段（仓库统一 16–42℃ 口径）需上板用 `cat /sys/class/hwmon/hwmon*/pwm*` 与温升验证；原厂 5.10 只有 `pwms`，无温控曲线。

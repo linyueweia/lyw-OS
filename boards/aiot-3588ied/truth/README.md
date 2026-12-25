@@ -67,5 +67,6 @@ sha256sum rk3588-aiot-3588ied-run.dtb > SHA256SUMS.run
 - 4 颗 nca9555 LED 的丝印对应关系；
 - Type-C DP / FUSB302 PD（已按 6.1 参考板声明 fusb302 + connector + 端点，PD 协商与 Alt-Mode 待上板验证，见 `../docs/README.md`）；
 - 双 eMMC 枚举：`mmc0` = sdhci（`fe2e0000`，8-bit）+ `mmc1` = sdio（`fe2d0000`，4-bit，原厂 `supports-emmc`，`mmc-pwrseq = sdio_pwrseq`），需 `lsblk` / `dmesg | grep -E 'mmc0|mmc1'` 确认两颗都识别；
-- TF / SATA 与原厂 `av1d` 保持 disabled 是否满足实际需求；
+- AV1 硬解出流：原厂 5.10 把 `av1d@fdc70000` 设 disabled（产品配置/基类默认，节点资源完整且 `av1d_mmu` okay），
+  2026-12-25 已按用户要求板级启用 okay（6.1 `CONFIG_ROCKCHIP_MPP_AV1DEC=y`），需重刷后实片验证；AVSD 无 6.1 驱动保持 disabled；
 - JPEGE/RGA3/RGA2/VEPU 硬编出流、CAN0/CAN2 外接收发、`rockchip-suspend` 挂起唤醒（均按原厂 DTB 打开，静态已断言）。
