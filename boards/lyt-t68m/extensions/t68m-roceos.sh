@@ -25,7 +25,7 @@ ROCEOS_WIRELESS_KIND="aic8800"
 ROCEOS_STALE_PATHS="usr/local/sbin/t68m-gmac-delay usr/local/sbin/t68m-eee-off etc/systemd/system/t68m-gmac-delay.service etc/systemd/system/eth-eee-off.service etc/systemd/system/gmac-phy-hold.service etc/modprobe.d/r8125-eee.conf"
 
 # 载荷指纹：唯一真源是仓根 official-roceos.txt（contract-gate 双向断言同值）。
-ROCEOS_PAYLOAD_SHA256="b01b2fc39320a658e664b0bcca8fb78e3a701f14599a26827f0b9eb5b030af53"
+ROCEOS_PAYLOAD_SHA256="ce42456640391ee250fc934cddf6894455f96f7a6e91ceaac65a9850b9745b16"
 
 source "${BASH_SOURCE[0]%/*}/../config/common/roceos-standard.inc"
 
