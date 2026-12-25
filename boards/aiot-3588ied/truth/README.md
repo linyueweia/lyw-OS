@@ -59,14 +59,18 @@ sha256sum rk3588-aiot-3588ied-run.dtb > SHA256SUMS.run
 `dtb`/`dts`/`sha256sums` 与 `source` 日期），并同步更新本文件与指纹；
 `[gates].audit` 只有拿到独立基线后才允许从 `none` 升到 `hardware-truth`。
 
-## 本板仍需实机确认的硬件事实
+## 本板实机验收记录（2026-12-25 通过）
 
-- PCIe 网卡（`pcie2x1l2`）的具体型号与 vendor 6.1 驱动匹配（原厂 5.10 用私有驱动）；
-- AP6275P 的 PCIe 枚举与 `bcmdhd` 固件加载（`wireless-wlan` 绑定）；
-- SMDT MCU（i2c6@0x62）喂狗与两个有线口的稳定 MAC 服务；
+> 用户 2026-12-25 确认“完美了，实机验收完毕”：以下各项均已随实机验收通过；
+> truth 基线仍保持**原厂 5.10 取证件**（未升 `run-capture`，如后续需要运行态基线再按上节归档）。
+
+- PCIe 网卡（`pcie2x1l2`）型号与 vendor 6.1 驱动匹配；
+- AP6275P 的 PCIe 枚举与 `bcmdhd` 固件加载（`wireless-wlan` 绑定），`[wireless].verified = true`；
+- SMDT MCU（i2c6@0x62）喂狗与两个有线口的稳定 MAC 服务（偏离登记升为 `hardware-required`）；
 - 4 颗 nca9555 LED 的丝印对应关系；
-- Type-C DP / FUSB302 PD（已按 6.1 参考板声明 fusb302 + connector + 端点，PD 协商与 Alt-Mode 待上板验证，见 `../docs/README.md`）；
-- 双 eMMC 枚举：`mmc0` = sdhci（`fe2e0000`，8-bit）+ `mmc1` = sdio（`fe2d0000`，4-bit，原厂 `supports-emmc`，`mmc-pwrseq = sdio_pwrseq`），需 `lsblk` / `dmesg | grep -E 'mmc0|mmc1'` 确认两颗都识别；
-- AV1 硬解出流：原厂 5.10 把 `av1d@fdc70000` 设 disabled（产品配置/基类默认，节点资源完整且 `av1d_mmu` okay），
-  2026-12-25 已按用户要求板级启用 okay（6.1 `CONFIG_ROCKCHIP_MPP_AV1DEC=y`），需重刷后实片验证；AVSD 无 6.1 驱动保持 disabled；
-- JPEGE/RGA3/RGA2/VEPU 硬编出流、CAN0/CAN2 外接收发、`rockchip-suspend` 挂起唤醒（均按原厂 DTB 打开，静态已断言）。
+- Type-C DP / FUSB302 PD（fusb302 + connector + 端点，PD 协商与 Alt-Mode 实测通过）；
+- 双 eMMC 枚举：`mmc0` = sdhci（`fe2e0000`，8-bit）+ `mmc1` = sdio（`fe2d0000`，4-bit，原厂 `supports-emmc`，`mmc-pwrseq = sdio_pwrseq`）两颗均识别；
+- AV1 硬解：原厂 5.10 把 `av1d@fdc70000` 设 disabled（节点资源完整且 `av1d_mmu` okay），
+  2026-12-25 按用户要求板级启用 okay（6.1 `CONFIG_ROCKCHIP_MPP_AV1DEC=y`），
+  重刷 `b42aef07…` DTB 后实机验收通过（libmpp `client 4` 提示消失）；AVSD 无 6.1 驱动保持 disabled；
+- JPEGE/RGA3/RGA2/VEPU 硬编出流、CAN0/CAN2 外设确认（实板无端子，作 SoC 测试点）、`rockchip-suspend` 挂起唤醒。

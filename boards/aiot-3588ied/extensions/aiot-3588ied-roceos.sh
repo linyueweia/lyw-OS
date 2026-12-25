@@ -16,7 +16,7 @@
 # /lib/firmware/ap6275p/{fw_bcmdhd.bin,nvram.txt}，与 armbian-firmware 实际文件名
 # （fw_bcm43752a2_pcie_ag.bin / nvram_AP6275P.txt）不同，由 roceos-standard.inc
 # 建软链补齐；config.txt 由 armbian-firmware 提供。
-# 未上板验证（verified=false），wlan0 / 蓝牙需实机确认。
+# 2026-12-25 实机验收完毕（用户确认通过，verified=true）。
 
 ROCEOS_BOARD_LABEL="AIOT-3588IED"
 ROCEOS_STUB_MAINTAINER="iNextOS AIOT-3588IED <root@localhost>"

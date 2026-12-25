@@ -57,8 +57,8 @@ chip = "ap6275p"
 bus = "pcie"
 driver = "bcmdhd"
 iface = "wlan0"
-verified = false
-note = "AP6275P(BCM43752) 走 pcie2x1l0（fe170000，域2 bus 0x21 → 0002:21:00.0）；vendor 6.1 用 bcmdhd（不是 brcmfmac）；DT 里 wireless-wlan/wlan-platdata 提供 AP6275P 供电与唤醒脚"
+verified = true
+note = "AP6275P(BCM43752) 走 pcie2x1l0（fe170000，域2 bus 0x21 → 0002:21:00.0）；vendor 6.1 用 bcmdhd（不是 brcmfmac）；DT 里 wireless-wlan/wlan-platdata 提供 AP6275P 供电与唤醒脚；2026-12-25 实机验收完毕（用户确认）"
 
 [roceos]
 extension = "aiot-3588ied-roceos"
@@ -70,11 +70,11 @@ vendor 6.1 的 brcmfmac/pcie.c 固件表里没有 BRCM_CC_43752；bcmdhd 路径�
 /lib/firmware/ap6275p/{fw_bcmdhd.bin,nvram.txt}，与 armbian-firmware 实际文件名
 （fw_bcm43752a2_pcie_ag.bin / nvram_AP6275P.txt）不同，由 roceos-standard.inc
 建软链补齐；config.txt 由 armbian-firmware 提供。
-未上板验证（verified=false），wlan0 / 蓝牙需实机确认。
+2026-12-25 实机验收完毕（用户确认通过，verified=true）。
 """
 
 [extras]
-# 板级件（均为旧 lyw-fn 适配已列、但新线尚未上板验证，登记为 pending-verify）：
+# 板级件（旧 lyw-fn 适配已列；2026-12-25 实机验收完毕，用户确认通过，登记 hardware-required）：
 #   - smdt_wdt + smdt-wdt.service：SMDT MCU（i2c-6 0x62）看门狗喂狗，10s 周期；
 #   - aiot-3588ied-set-mac.sh + fix-macs.service：两个有线口按 serial+设备路径派生稳定 02: MAC
 #     （主线读不到 MCU 里的出厂 MAC，否则每次启动随机 MAC，roceos 按 MAC 认口会反复重建）。

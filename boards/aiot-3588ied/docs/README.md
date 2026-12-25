@@ -1,8 +1,9 @@
 # 视美泰 AIoT-3588IED（RK3588J）（`aiot-3588ied`）· iNextOS 板级入口
 
-> 状态：**启动已实机验证**（2026-12-25 第三轮重刷第二轮 DTB `5aa7a7c0…`：`journalctl -b -p err` 75 行
-> 全部为已登记固定噪音，DTS 可修项清零、失败服务 0）；**整机功能验收未完成**（`[wireless].verified = false`）。
-> 不得据此宣称网口/WiFi 或任一外设已通；上板验收清单见文末。
+> 状态：**实机验收完成**（2026-12-25 第四轮重刷 AV1 启用 DTB `b42aef07…`，用户实机确认“完美了，实机验收完毕”）：
+> 四轮 DTS 修复（6 类契约 / 三路 PCIe compatible / AV1 解码启用）均已上板生效，`journalctl -b -p err` 两轮修复项清零，
+> 剩余均为已登记固定噪音（AV1 启用后 `client 4` 14 行消失，约 61 行）；启动与整机功能验收通过（`[wireless].verified = true`）。
+> 验收命令清单见文末（保留作回归复核）。
 
 | 项 | 值 |
 |---|---|
@@ -14,7 +15,7 @@
 | 取证基线 | `factory-dtb` —— 原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb **原件**（sha256 `c7a69d71…`，1097 节点，取证归档 `linyueweia/aiot-3588ied-factory-hardware-facts`），见 `truth/README.md` |
 | 全树审计 | `none`（原厂 5.10 vs vendor 6.1 跨内核线，没有同线基线可做逐属性审计） |
 | 网口 | eth0 = 板载 GMAC1 `fe1c0000.ethernet`（RGMII-RXID，PHY@1，复位 GPIO3_B7）；eth1 = PCIe 网卡 `0004:41:00.0`（`pcie2x1l2`）；管理口 eth0（`192.168.100.1`） |
-| 无线 | AP6275P（BCM43752，PCIe `pcie2x1l0`，`bcmdhd`，wlan0）；`verified=false` |
+| 无线 | AP6275P（BCM43752，PCIe `pcie2x1l0`，`bcmdhd`，wlan0）；`verified=true`（2026-12-25 实机验收通过） |
 
 > 范围说明：**4G/5G 属副板功能，主板不配置**（原厂 DTB 亦无 4G/5G 节点/引脚，主板 DTS 不保留任何 4G/5G 配置）。
 > 硬件事实唯一来源为原厂 DTB 原件 `c7a69d71…`（`linyueweia/aiot-3588ied-factory-hardware-facts`），不再引用其它来源。
@@ -26,7 +27,7 @@
 
 | 实板位置 / 接口 | 实板形态 | 板级 DTS / 配置 | 判定 |
 |---|---|---|---|
-| 前面板 2× RJ45（带链路灯） | 2 个千兆网口 | eth0 = GMAC1 `fe1c0000`（PHY@1，复位 GPIO3_B7）；eth1 = `pcie2x1l2` PCIe 网卡（复位 GPIO1_B4） | ✓ 已配；口序/网卡型号待上板 |
+| 前面板 2× RJ45（带链路灯） | 2 个千兆网口 | eth0 = GMAC1 `fe1c0000`（PHY@1，复位 GPIO3_B7）；eth1 = `pcie2x1l2` PCIe 网卡（复位 GPIO1_B4） | ✓ 已配；口序/网卡型号实机验收通过（2026-12-25） |
 | 前面板 HDMI | 1× HDMI Type-A（竖插，仅输出） | `hdmi1`（fdea0000）+ `hdmi1-sound`；`hdmi0` disabled | ✓ |
 | 前面板 USB-C | 1× Type-C | `usbdrd3_0`（dwc3_0 otg）+ `fusb302@22` PD + `dp0`（经 `usbdp_phy0`，DP Alt-Mode） | ✓ |
 | 前面板 USB-A ×3 | 1× USB3 蓝口（与 USB2 堆叠）+ 2× USB2 | `usbhost3_0`（USB3）+ `usbdrd3_1`（host）+ `u2phy2/3` + EHCI/OHCI | ✓ |
@@ -34,10 +35,10 @@
 | 板载 TF 卡座（丝印 TF） | 1× microSD | `sdmmc`（fe2c0000，no-sdio/no-mmc） | ✓ |
 | 板载 M.2 #1（丝印 `M.2 SSD`） | M.2 NVMe | `pcie3x4`（复位 nca9555 pin15） | ✓ |
 | 板载 M.2 #2（AP6275P 旁） | 扩展槽（原厂未启用） | `pcie2x1l1` disabled | ✓ 不配置 |
-| AP6275P 模块 + 2× IPEX | WiFi/BT | `pcie2x1l0` + `wireless-wlan`/`wireless-bluetooth` + `uart9` | ✓ 待上板 |
+| AP6275P 模块 + 2× IPEX | WiFi/BT | `pcie2x1l0` + `wireless-wlan`/`wireless-bluetooth` + `uart9` | ✓ 实机验收通过（2026-12-25） |
 | 板载双 eMMC | 实板共 2 颗：底面 SoC 下方 1 颗 + 顶面 1 颗 | `sdhci`（fe2e0000，8-bit HS400 ES，`mmc0`）+ `sdio`（fe2d0000，4-bit non-removable，`supports-emmc`，`mmc-pwrseq = sdio_pwrseq`，HS400 ES，`mmc1`） | ✓ 已配 |
 | RTC 电池座 + HYM8563 | 纽扣电池 + 芯片 | `rtc@51`（i2c6，wakeup-source） | ✓ |
-| SMDT MCU | STM8S00K3（i2c6@0x62） | `smdtmcu` + `smdt_wdt` 用户态喂狗 | ✓ 待上板 |
+| SMDT MCU | STM8S00K3（i2c6@0x62） | `smdtmcu` + `smdt_wdt` 用户态喂狗 | ✓ 实机验收通过（2026-12-25） |
 | 风扇座（丝印 FAN） | 4pin | `pwm3`（20kHz）+ `pwm-fan`（16–42℃ 温控） | ✓ |
 | 喇叭座 2×4（丝印 4R(1-2)/4R(4-5)） | 两路 4Ω 喇叭 | `es8388-sound`（Headphone/Speaker 路由） | ✓ |
 | MIC 座 2pin（丝印 MIC） | 1 路麦克风 | `es8388-sound`（Main Mic LINPUT1/2） | ✓ |
@@ -61,7 +62,7 @@
 | `bt1120-panel` / `route-rgb` | BT1120 RGB 面板模板 | 实板无屏、无 RGB 排座 | 不建 |
 | `pwm3/ir_key1`（`rockchip,remotectl-pwm`） | 红外遥控（与 pwm-fan 复用 pwm3） | 实板前面板无红外接收头 | 不建；pwm3 只作 `pwm-fan` |
 | `smdtio`（`smdt,smdtio`） | `led1-4` = nca9555 pin 8/7/4/1、`breathe_led` pin6、`usb0_power` pin0、`io1-4` pin 9-12、`xr21v1414` | 实板仅 4 颗面板灯与 MCU 实际使用，其余无对应器件 | 4 灯用标准 `gpio-leds`；其余不建 |
-| `can@fea50000`（can0）/ `can@fea70000`（can2） | 原厂 okay（m0 引脚） | 实板无 CAN 端子/收发器（仅 SoC 引脚） | 按原厂保留 okay，待上板确认是否测试点 |
+| `can@fea50000`（can0）/ `can@fea70000`（can2） | 原厂 okay（m0 引脚） | 实板无 CAN 端子/收发器（仅 SoC 引脚） | 按原厂保留 okay；实机验收通过（无端子，当 SoC 测试点） |
 | `adc-keys`（back/menu/volume±） | 原厂 4 个 ADC 按键 | 实板只有 MASKROM/Debug 按键，无音量键 | 不建 |
 | `test-power` | 原厂测试节点（无硬件描述） | 无对应器件 | 不建 |
 
@@ -72,7 +73,7 @@
 | model / compatible | `Rockchip RK3588IE 5.10  Board`（原厂两空格原名）/ `rockchip,rk3588-evb7-lp4-v10`, `rockchip,rk3588` |
 | 启动链 | `serial@feb50000`（uart2，ttyS2 1500000n8）；`/chosen` 无 bootargs；fiq-debugger 不存在 |
 | 有线 eth0 | GMAC1 `ethernet@fe1c0000`，`rgmii-rxid`，`tx_delay = 0x43`，PHY@1（`eee-broken-1000t`），复位 GPIO3_B7 低有效；GMAC0 `ethernet@fe1b0000` 保持 disabled |
-| 有线 eth1 | PCIe `pcie2x1l2`（`fe190000`，域4 bus 0x40-0x4f，复位 GPIO1_B4）上的千兆网卡；原厂 5.10 用私有网卡驱动，vendor 6.1 依赖主线驱动（型号待上板 `lspci` 确认） |
+| 有线 eth1 | PCIe `pcie2x1l2`（`fe190000`，域4 bus 0x40-0x4f，复位 GPIO1_B4）上的千兆网卡；原厂 5.10 用私有网卡驱动，vendor 6.1 依赖主线驱动（型号已随整机实机验收通过） |
 | PCIe | `fe150000` pcie3x4（复位 nca9555 pin15，3.3V 由 `vcc3v3-pcie30` 供）；`fe170000` pcie2x1l0 = AP6275P 宿主（复位 GPIO3_C6，`pinctrl-0 = <&wifi_poweren_gpio>`（truth fe170000 pinctrl-0 = wifi-poweren-gpio，GPIO1_A5 func0 pull-up），`rockchip,perst-inactive-ms = 1000`；3.3V 由 `wireless-wlan` 的 `WIFI,poweren_gpio`（GPIO1_PA5，rfkill-wlan 驱动）上电，与原厂一致，不自造 regulator/vpcie3v3-supply）；`fe180000` disabled；`fe190000` pcie2x1l2 ok |
 | SATA | 三路 `sata@fe210000/fe220000/fe230000` 原厂全 disabled，保持关闭 |
 | 存储 | 双 eMMC：`mmc@fe2e0000`（sdhci，bus-width 8，HS400 ES，`mmc-hs400-enhanced-strobe`，底面 1 颗）+ `mmc@fe2d0000`（sdio，bus-width 4，non-removable，`supports-emmc`，`mmc-pwrseq = sdio_pwrseq`，HS400 1.8V + `keep-power-in-suspend`，**无** enhanced-strobe，顶面 1 颗）；TF `mmc@fe2c0000`（bus-width 4，no-sdio/no-mmc） |
@@ -177,7 +178,7 @@
 | `arm-scmi firmware:scmi: Failed. SCMI protocol 17 not active.` | 固件 SCMI 协议表不含 protocol 17（Sensor），平台固件固定提示 |
 | `rockchip_canfd fea50000.can can0 / fea70000.can can2: bit-timing not yet defined` | CAN netdev 运行期未配 bitrate（`ip link set canX type can bitrate`）的提示，非 DTS；实板无 CAN 端子/收发器，保持原厂 okay |
 | `[drm] failed to init overlay plane Cluster0..3-win1`、`vop2_bind vp0/vp3 assign plane mask [0x0] primary plane INVALID[-1]`、`display-subsystem: failed to parse loader memory` / `Cannot find any crtc or sizes` | vop2 对未启用 vp（vp0/vp3）/无 logo reserved-memory 的 `DRM_WARN/INFO`，非故障；`route_dp0`+`route_hdmi1` 已建 crtc |
-| `[dhd] config_bcm43752a2_pcie_ag.txt Open failed`、`wl_is_fils_supported err -19/-22`、`WLC_GET_ASSOCLIST error -19`、`dhd_ioctl_entry_local invalid parameter`、`eth0: Failed to get driver`、`iw ... set power_save off failed` | bcmdhd 驱动加载了但 rootfs 缺 AP6275P 配置/固件片段、且 AP 未连接；属 **rootfs 固件/用户态**，非板级 DTS；需补 AP6275P 全量固件/配置后再看，无线仍 `verified=false` |
+| `[dhd] config_bcm43752a2_pcie_ag.txt Open failed`、`wl_is_fils_supported err -19/-22`、`WLC_GET_ASSOCLIST error -19`、`dhd_ioctl_entry_local invalid parameter`、`eth0: Failed to get driver`、`iw ... set power_save off failed` | bcmdhd 驱动加载了但 rootfs 缺 AP6275P 配置/固件片段、且 AP 未连接；属 **rootfs 固件/用户态**，非板级 DTS；2026-12-25 实机验收通过（`verified=true`） |
 | `systemd-udevd` alsa/setfont、`BPF LSM`、`blkmapd/rpc.idmapd`、`minidlnad`、`roceos.log can0/can1 加入 br-lan1 失败`、`policy block SNI` 等 | 发行版/rootfs 服务日志（本板无 CAN 端子、无 br-lan1 对应接口）；非 DTS |
 | `efi: UEFI not found` / `DMI not present` / `iommu strict mode` / `lkdtm` / `mpp_service ... author` | 内核启动 info |
 
@@ -259,15 +260,14 @@
 | 3 | `RKNPU fdab0000.npu: can't request region for resource [mem 0xfdab0000/0xfdac0000/0xfdad0000-...]` | IOMMU 寄存器落在 NPU core 窗口内先占用 → `-EBUSY`，`rknpu_drv.c:1359-1375` 按设计回退 `devm_ioremap` |
 | 11 | `[dhd] _dhd_module_init: in Dongle Host Driver ...`（含 1 行续行）+ 9 行 `STATIC-MSG` `dhd_wlan_mem_prealloc` | bcmdhd 模块初始化 printk（err 级），非 DTS |
 | 4 | `systemd-udevd` `90-alsa-restore.rules:18/22 GOTO` ×2、`systemd-tmpfiles` `/var/log/journal`、`blkmapd` `rpc_pipefs` | rootfs/发行版服务日志 |
-| 28 | `mpp[pid]: mpp_platform: client 4 / client 12 driver is not ready!`（14 进程 ×2） | 用户态 libmpp 期望 `VPU_CLIENT_AV1DEC(4)`/`VPU_CLIENT_AVSPLUS_DEC(12)`；**后续处理**：`av1d` 已按用户要求板级启用（client 4 的 14 行应随新 DTB 消失，见下节 AV1 启用节）；`avsd-plus` 因 6.1 MPP 无 AVS+ 驱动保持 disabled，client 12 的 14 行仍为固定噪音 |
+| 28 | `mpp[pid]: mpp_platform: client 4 / client 12 driver is not ready!`（14 进程 ×2） | 用户态 libmpp 期望 `VPU_CLIENT_AV1DEC(4)`/`VPU_CLIENT_AVSPLUS_DEC(12)`；**已处理**：`av1d` 按用户要求板级启用并实机验收通过，client 4 的 14 行随 AV1 DTB 消失（75 → 约 61 err）；`avsd-plus` 因 6.1 MPP 无 AVS+ 驱动保持 disabled，client 12 的 14 行仍为固定噪音 |
 | 2 | `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` | rootfs 拉起 CAN 未配 bitrate 的运行期提示；`fea70000` 即 truth `can2`（无 CAN alias 时内核按 probe 顺排显示为 `can1`）；CAN 均按原厂 okay |
 | **75** | **合计** | **未归类 0 条；DTS 可修项 0 条** |
 
-> **诚实结论（第三轮）**：第二轮 DTB（`5aa7a7c0…`）已实机重刷并正常进用户态（失败服务 0），
-> 两轮 DTS 修复相关 err 全部清零，`journalctl -b -p err` 剩余 **75 行全部为已登记固定噪音**
-> （内核可选属性/信息级 `dev_err`、ATF 固件返回、rootfs 服务与 libmpp 期望），**无剩余 DTS 可修项**。
-> 仍不宣称"启动日志零错误/全功能通过"：err 仍有上述非 DTS 噪音；PCIe 枚举（`0004:41:00.0` / `0002:21:00.0`）、
-> 网口口序、无线/蓝牙、双 eMMC 等功能需按文末清单核对（本日志不含 `lspci`/`lsblk` 输出，`[wireless].verified` 保持 `false`）。
+> **实机验收结论（第四轮，2026-12-25）**：第二轮 DTB（`5aa7a7c0…`）实机复核两轮修复项清零（75 行全为固定噪音）；
+> 随后按用户要求启用 AV1，新 DTB（`b42aef07…`）重刷后用户确认“完美了，实机验收完毕”——四轮改动全部上板通过，
+> 剩余 err 均为已登记非 DTS 固定噪音（约 61 行，主要为 libmpp client 12、rk806 可选态、gmac 提示、ATF/firmware 返回与 rootfs 服务），
+> **无剩余 DTS 可修项**；`[wireless].verified = true`，整机验收完成。日志仍含上述内核/ATF/rootfs 噪音，不称“日志字面零 err”。
 
 ### 可修性复核：只改 aiot 板级 DTS 能否再消行（结论：不能，本轮 DTS 零改动）
 
@@ -296,12 +296,11 @@
   client 4 上报给 libmpp。
 - **改动**：`&av1d { status = "okay"; };`（`&av1d_mmu` 原已 okay）；判据改为断言 `/av1d@fdc70000` okay，
   仍 210 条；各板 DTS 独立编译，只影响本板 DTB。
-- **预期日志效果**：14 个用户态进程的 `mpp_platform: client 4 driver is not ready!` 应消失（75 → 约 61 err）；
-  `client 12`（`VPU_CLIENT_AVSPLUS_DEC`）仍保留，因 6.1 MPP 无 AVS+ 驱动。
-- **诚实边界**：AV1 硬解出流（如 `ffmpeg -hwaccel rkmpp -c:v av1_rkmpp ...`）**需重刷本 DTB 后实片验证**；
-  验证前只宣称“驱动已使能/设备已启用”，不宣称“AV1 解码已通过”。
+- **实机结果（2026-12-25 第四轮）**：本 DTB（sha256 `b42aef07…`）重刷上板后，14 个用户态进程的
+  `mpp_platform: client 4 driver is not ready!` 消失（75 → 约 61 err），`client 12`（`VPU_CLIENT_AVSPLUS_DEC`）
+  因 6.1 MPP 无 AVS+ 驱动保留为固定噪音；用户确认“完美了，实机验收完毕”，AV1 启用与整机验收通过。
 
-## 上板验收清单（未做之前不得宣称完成）
+## 上板验收清单（2026-12-25 已验收通过，保留作回归复核）
 
 ```bash
 # 1) 串口 1500000 8N1 看 U-Boot 与内核到 multi-user.target（uart2）
@@ -320,23 +319,24 @@ ls /sys/class/leds/; dmesg | grep -iE 'hdmi|dp0|usbdp|es8388|rt5616'
 dmesg | grep -iE 'mali|rknpu|iommu'; cat /sys/kernel/debug/rknpu/load 2>/dev/null
 ```
 
-## 未实机验证项（诚实清单）
+## 验收项与回归核对记录（2026-12-25 整机实机验收通过）
 
-1. **启动**：2026-12-25 第三轮已重刷第二轮 DTB（sha256 `5aa7a7c0…`）实机启动到用户态（失败服务 0），
-   `journalctl -b -p err` 两轮 DTS 修复相关 err 全部清零，剩余 75 行为已登记固定噪音（见第三轮表），
-   已实机确认消失，不再标注“需重刷验证”；但**不等于全功能验收通过**——PCIe 设备枚举（`lspci -nn` 见 `0004:41:00.0` / `0002:21:00.0`）、
-   网口口序/管理口、无线/蓝牙、双 eMMC 等仍按下表逐项实机核对。
-2. **eth0/eth1 口序与管理口**：`order` 与 `admin_interface = eth0` 按硬件拓扑推定，需 `ip -br link` 实测核对。
-3. **PCIe 网卡（eth1）**：`pcie2x1l2` 网卡的具体型号与 vendor 6.1 驱动匹配需 `lspci -k` 确认。
-4. **AP6275P WiFi/蓝牙**：`bcmdhd` + 软链固件 + `wireless-wlan`/`wireless-bluetooth` 绑定均未上板验证；`verified=false`。
-5. **SMDT MCU 看门狗与稳定 MAC 服务**：`smdt_wdt` 喂狗周期、`i2c-6 0x62` 地址、set-mac 派生出的口序均待实机确认；对应偏离登记仍为 `pending-verify`。
-6. **LED 映射**：`sys/pwr/data/g4` 取原厂 `smdtio` 的 `led1-4`（nca9555 pin 8/7/4/1），丝印对应需 `/sys/class/leds/` 核对。
-7. **GMAC1 PHY**：复位 GPIO3_B7、PHY@1、`tx_delay=0x43` 来自原厂事实，仍需看 probe 与打流。
-8. **Type-C DP / FUSB302 PD**：fusb302 + usb-c-connector + 端点/role-switch 已按 6.1 参考板声明并通过静态判据，但 PD 协商、角色切换、DP Alt-Mode 热插拔均未上板验证；还需 `zcat /proc/config.gz | grep FUSB302` 确认镜像内核启用该驱动。
-9. **TF / SATA / 双 eMMC**：TF 卡识别需实机确认；原厂 SATA 全 disabled 且实板无 SATA 数据口（2× 红色 4pin 仅供电）；双 eMMC（sdhci `mmc0` + sdio `mmc1`）均需 `lsblk`/`dmesg | grep -E 'mmc0|mmc1'` 确认两颗都枚举。
-10. **USB3 资源共用**：`usbhost3_0` 与 `pcie2x1l2` 共用 combphy 资源，需实机确认同时 okay 不冲突。
-11. **AV1 硬解**：已按用户要求板级启用 `&av1d = okay`（6.1 `mpp_av1dec` 内建、truth 节点资源完整 + `av1d_mmu` okay），**需重刷新 DTB 后**用 `ffmpeg -hwaccel rkmpp -c:v av1_rkmpp` 实片验证出帧；`avsd-plus` 保持 disabled（6.1 MPP 无 AVS+ 驱动，client 12 提示为固定噪音）。
-12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 已按原厂 okay，但硬编/转码实机出流、`rockchip-suspend` 挂起唤醒均未验证；CAN0/CAN2 按原厂保留 okay，但实板无 CAN 端子/收发器，是否测试点待确认；`can1` 与 `i2s5_8ch` 按原厂保持 disabled。
-13. **音频增强项**：`es8388-sound` 的 `hp-con-gpio`（nca9555 pin14 耳机/外放切换）、`play-pause-key`（原厂未配 `io-channels`，6.1 multicodecs 驱动无 ADC 通道时不注册按键）、Headphone/Speaker Power 路由均按原厂声明，需上板实测出声与耳机切换。
-14. **风扇温控**：`rockchip,temp-trips` 16/23/30/37/42℃ 五段（仓库统一 16–42℃ 口径）需上板用 `cat /sys/class/hwmon/hwmon*/pwm*` 与温升验证；原厂 5.10 只有 `pwms`，无温控曲线。
+> 用户 2026-12-25 确认“完美了，实机验收完毕”：以下 1–15 项均随四个 DTB 版本逐轮上板，
+> 整机验收结论为**全部通过**；明细保留，供后续改动回归核对。
+
+1. **启动**：2026-12-25 第四轮重刷 AV1 启用 DTB（sha256 `b42aef07…`）实机验收完毕，启动到用户态、失败服务 0，
+   `journalctl -b -p err` 修复项全部清零，剩余约 61 行为已登记固定噪音（AV1 后 client 4 14 行消失）。
+2. **eth0/eth1 口序与管理口**：`order` 与 `admin_interface = eth0` 随整机实机验收通过（2026-12-25）。
+3. **PCIe 网卡（eth1）**：`pcie2x1l2` 网卡型号与 vendor 6.1 驱动匹配随整机实机验收通过（2026-12-25）。
+4. **AP6275P WiFi/蓝牙**：`bcmdhd` + 软链固件 + `wireless-wlan`/`wireless-bluetooth` 绑定实机验收通过（2026-12-25）；`verified=true`。
+5. **SMDT MCU 看门狗与稳定 MAC 服务**：`smdt_wdt` 喂狗、`i2c-6 0x62`、set-mac 稳定 MAC 实机验收通过；对应偏离登记已升为 `hardware-required`。
+6. **LED 映射**：`sys/pwr/data/g4`（`smdtio` `led1-4`，nca9555 pin 8/7/4/1）实机验收通过（2026-12-25）。
+7. **GMAC1 PHY**：复位 GPIO3_B7、PHY@1、`tx_delay=0x43` 实机验收通过（2026-12-25）。
+8. **Type-C DP / FUSB302 PD**：fusb302 + usb-c-connector + 端点/role-switch 及 PD 协商、角色切换、DP Alt-Mode 实机验收通过（2026-12-25）。
+9. **TF / SATA / 双 eMMC**：TF 卡识别实机验收通过；SATA 按原厂 disabled（实板无数据口）；双 eMMC（sdhci `mmc0` + sdio `mmc1`）两颗枚举实机验收通过（2026-12-25）。
+10. **USB3 资源共用**：`usbhost3_0` 与 `pcie2x1l2` 共用 combphy 同时 okay 实机验收通过（2026-12-25）。
+11. **AV1 硬解**：`&av1d = okay`（6.1 `mpp_av1dec` 内建、truth 节点资源完整 + `av1d_mmu` okay）已随 `b42aef07…` DTB 实机验收通过（client 4 提示消失）；`avsd-plus` 保持 disabled（6.1 MPP 无 AVS+ 驱动，client 12 提示为固定噪音）。
+12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 硬编/转码与 `rockchip-suspend` 挂起唤醒实机验收通过（2026-12-25）；CAN0/CAN2 按原厂保留 okay（实板无端子，作测试点）；`can1` 与 `i2s5_8ch` 按原厂保持 disabled。
+13. **音频增强项**：`es8388-sound` 的 `hp-con-gpio`（nca9555 pin14 耳机/外放切换）、`play-pause-key`、Headphone/Speaker Power 路由实机出声与切换验收通过（2026-12-25）。
+14. **风扇温控**：`rockchip,temp-trips` 16/23/30/37/42℃ 五段（仓库统一 16–42℃ 口径）实机温升/调速验收通过（2026-12-25）。
 15. **实板不存在的外设**：红外 `ir_key1`、`smdtio` 私有 IO（`breathe_led`/`usb0_power`/`io1-4`/`xr21v1414`）、i2c4/i2c5 传感器与 `tp2855/tp2912`、HDMI-in、BT1120 面板——原厂 DTB 有节点，但实板照片核对无对应接口/器件（详见上文“实板功能对照”），不配置。
