@@ -925,15 +925,15 @@
 	vref-supply = <&vcc_1v8_s0>;
 };
 
-/* ── CAN：原厂 can0(fea50000) + can2(fea70000) 启用；can1 保持关闭 ── */
+/* ── CAN：实板无 CAN 端子/收发器，OS 侧 can0(=fea50000) 与 can1(=fea70000) 均为无用接口，DTS 三路全关 ── */
 &can0 {
-	status = "okay";
+	status = "disabled";
 };
 &can1 {
 	status = "disabled";
 };
 &can2 {
-	status = "okay";
+	status = "disabled";
 };
 
 /* ── 调试串口 uart2（ttyS2）+ 蓝牙串口 uart9 ───────────────────────── */

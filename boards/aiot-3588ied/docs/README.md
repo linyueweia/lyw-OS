@@ -62,7 +62,7 @@
 | `bt1120-panel` / `route-rgb` | BT1120 RGB 面板模板 | 实板无屏、无 RGB 排座 | 不建 |
 | `pwm3/ir_key1`（`rockchip,remotectl-pwm`） | 红外遥控（与 pwm-fan 复用 pwm3） | 实板前面板无红外接收头 | 不建；pwm3 只作 `pwm-fan` |
 | `smdtio`（`smdt,smdtio`） | `led1-4` = nca9555 pin 8/7/4/1、`breathe_led` pin6、`usb0_power` pin0、`io1-4` pin 9-12、`xr21v1414` | 实板仅 4 颗面板灯与 MCU 实际使用，其余无对应器件 | 4 灯用标准 `gpio-leds`；其余不建 |
-| `can@fea50000`（can0）/ `can@fea70000`（can2） | 原厂 okay（m0 引脚） | 实板无 CAN 端子/收发器（仅 SoC 引脚） | 按原厂保留 okay；实机验收通过（无端子，当 SoC 测试点） |
+| `can@fea50000`（DTS &can0 = OS can0）/ `can@fea70000`（DTS &can2 = OS can1） | 原厂 okay（m0 引脚） | 实板无 CAN 端子/收发器（仅 SoC 引脚），OS 看到的 can0/can1 两个接口均无用 | **板级三路全 disabled**（&can0/&can1/&can2 全关，OS can0/can1 不再出现；原厂 truth 取证不动，见 truth/README） |
 | `adc-keys`（back/menu/volume±） | 原厂 4 个 ADC 按键 | 实板只有 MASKROM/Debug 按键，无音量键 | 不建 |
 | `test-power` | 原厂测试节点（无硬件描述） | 无对应器件 | 不建 |
 
@@ -87,7 +87,7 @@
 | 看门狗 | SoC `watchdog@feaf0000` 显式 disabled（原厂即关闭） |
 | 加速器 | GPU `arm,mali-bifrost`（kbase，`mali-supply`/`mem-supply` 同轨 vdd_gpu_s0）；NPU `rockchip,rk3588-rknpu` + IOMMU（`rknpu-supply`/`mem-supply` 同轨 vdd_npu_s0）；rkvenc0/1 `venc-supply` + `mem-supply` 同取 DCDC_REG4 `vdd_vdenc_s0`（truth 仅单轨 vdd_vdenc_s0，6.1 双元组 OPP 契约）；VOP `vop-supply = <&vdd_log_s0>`（truth DCDC_REG3，6.1 vop OPP 契约）；**AV1D 板级启用 okay**（truth 节点资源完整 + 6.1 内建 `CONFIG_ROCKCHIP_MPP_AV1DEC=y`、用户要求 AV1 硬解；详见下文 AV1 启用节）；JPEGE（`jpege-ccu` + 4 core）、RGA3（2 core）、RGA2、VEPU 按原厂 okay；AVSD 保持原厂 disabled（6.1 无 AVS+ 驱动） |
 | CPU 供电 | truth 仅每簇首核带 supply：`cpu@0`（`cpu-supply`/`mem-supply` = vdd_cpu_lit_s0 0x12）、`cpu@400`（均 vdd_cpu_big0_s0 0x18）、`cpu@600`（均 vdd_cpu_big1_s0 0x1c）；从核不写 supply（与真相/6.1 EVB 一致；6.1 cluster OPP 为双元组，缺 mem-supply 会 -EINVAL） |
-| 媒体 / CAN / 休眠 | 原厂 5.10 启用 `jpege-ccu`/`jpege-core@fdba0000..fdbac000`、`rga@fdb60000/7000/8000`、`vepu@fdb50000`、`can@fea50000`（can0）与 `can@fea70000`（can2，实板无 CAN 端子/收发器，仅 SoC 引脚），`can@fea60000` disabled、`i2s@fddf0000`（i2s5_8ch）disabled；`rockchip-suspend` okay（sleep-mode-config=0x5 = ARMPD\|ARMOFF_DDRPD，wakeup-config=0x100 仅 GPIO）。vendor 6.1 公共层这些媒体/CAN/休眠节点默认 disabled，板级已按原厂逐个打开/关闭 |
+| 媒体 / CAN / 休眠 | 原厂 5.10 启用 `jpege-ccu`/`jpege-core@fdba0000..fdbac000`、`rga@fdb60000/7000/8000`、`vepu@fdb50000`，`i2s@fddf0000`（i2s5_8ch）disabled；`rockchip-suspend` okay（sleep-mode-config=0x5 = ARMPD\|ARMOFF_DDRPD，wakeup-config=0x100 仅 GPIO）。vendor 6.1 公共层这些节点默认 disabled，板级按原厂打开/关闭。**CAN**：实板无 CAN 端子/收发器，OS 侧 `can0`（`fea50000`，DTS `&can0`）与 `can1`（`fea70000`，DTS `&can2`）均为无用接口，**板级 `&can0/&can1/&can2` 三路全 disabled**（原厂 truth 的 can0/can2 okay 属取证记录，板级覆盖登记偏离） |
 | USB | `usbdrd3_0`（dwc3_0，dr_mode=otg）、`usbdrd3_1`（dwc3_1，host）、`usbhost3_0` 均 okay；`usbdp_phy0/1` 与 u3 口 okay |
 
 ### Type-C PD / DP Alt-Mode（按 6.1 参考板完整声明）
@@ -176,7 +176,7 @@
 | `rockchip-thermal fec00000.tsadc: Missing rockchip,grf property` | `rockchip_thermal.c` 对可选 `rockchip,grf` 的 `dev_warn`；truth tsadc 与 6.1 基类均无该属性 |
 | `phy ... Looking up vbus-supply/phy-supply failed`、`pca953x 6-0020: supply vcc not found, using dummy regulator`、`dwhdmi ... avdd-0v9/avdd-1v8-supply failed`、`dwmmc fe2d0000 ... vmmc/vqmmc-supply failed`、`rockchip-pm-domain ... Looking up <pdu>-supply failed`（10+ 路） | 内核 `devm_regulator_get(_optional)` 对节点未声明 supply 的提示，驱动回退 dummy/可选（不阻断）；truth 这些节点本就未声明对应 supply 属性（5.10 未接），按"不造硬件事实"不补假供电映射；需实机功能验证时再按原理图补证 |
 | `arm-scmi firmware:scmi: Failed. SCMI protocol 17 not active.` | 固件 SCMI 协议表不含 protocol 17（Sensor），平台固件固定提示 |
-| `rockchip_canfd fea50000.can can0 / fea70000.can can2: bit-timing not yet defined` | CAN netdev 运行期未配 bitrate（`ip link set canX type can bitrate`）的提示，非 DTS；实板无 CAN 端子/收发器，保持原厂 okay |
+| `rockchip_canfd fea50000.can can0 / fea70000.can can2: bit-timing not yet defined` | CAN netdev 运行期未配 bitrate（`ip link set canX type can bitrate`）的提示，非 DTS；实板无 CAN 端子/收发器，**DTS 三路全 disabled（OS can0=fea50000、OS can1=fea70000 两块均关闭）**，重建 DTB 后这两行均应消失（待重刷确认） |
 | `[drm] failed to init overlay plane Cluster0..3-win1`、`vop2_bind vp0/vp3 assign plane mask [0x0] primary plane INVALID[-1]`、`display-subsystem: failed to parse loader memory` / `Cannot find any crtc or sizes` | vop2 对未启用 vp（vp0/vp3）/无 logo reserved-memory 的 `DRM_WARN/INFO`，非故障；`route_dp0`+`route_hdmi1` 已建 crtc |
 | `[dhd] config_bcm43752a2_pcie_ag.txt Open failed`、`wl_is_fils_supported err -19/-22`、`WLC_GET_ASSOCLIST error -19`、`dhd_ioctl_entry_local invalid parameter`、`eth0: Failed to get driver`、`iw ... set power_save off failed` | bcmdhd 驱动加载了但 rootfs 缺 AP6275P 配置/固件片段、且 AP 未连接；属 **rootfs 固件/用户态**，非板级 DTS；2026-12-25 实机验收通过（`verified=true`） |
 | `systemd-udevd` alsa/setfont、`BPF LSM`、`blkmapd/rpc.idmapd`、`minidlnad`、`roceos.log can0/can1 加入 br-lan1 失败`、`policy block SNI` 等 | 发行版/rootfs 服务日志（本板无 CAN 端子、无 br-lan1 对应接口）；非 DTS |
@@ -224,7 +224,7 @@
 | `mali fb000000.gpu/cpu cpu0/cpu cpu4/cpu cpu6/RKNPU ... rockchip_pvtpll_set_volt_sel: error cfg clk_id=5/0/2/3/6 voltsel (-1)` | `rockchip_opp_select.c:2062-2084` 向 ATF 发 SIP SMC `PVTPLL_VOLT_SEL`（`pvtpll_clk_id` 取节点首 clock id：0/2/3=CPU 簇、5=GPU、6=NPU），`res.a0=-1` 为 ATF 固件侧返回错误；无 DTS 开关可关，base OPP 表的 `rockchip,pvtm-pvtpll` 也不应删改；属 ATF 固件层 |
 | `RKNPU fdab0000.npu: can't request region for resource [mem 0xfdab0000/0xfdac0000/0xfdad0000-...]` ×3 | 硬件地址窗重叠：`rknpu_mmu` 的 IOMMU 寄存器 `iommu@fdab9000/fdaca000/fdada000` 落在 NPU core0/1/2 各自 64KB 窗口 `fdab0000/fdac0000/fdad0000` 内且先被 `rockchip-iommu` 用 `devm_request_mem_region` 占用；`rknpu_drv.c:1359-1375` 对 `-EBUSY` 明确回退 `devm_ioremap` 继续 probe，属设计内兼容 |
 | `mpp[pid]: mpp_platform: client 4 / client 12 driver is not ready!`（多次） | 用户态 libmpp `osal/mpp_platform.c:130-160` 比对自身 RK3588 `vcodec_type` 与内核上报位：client 4=`VPU_CLIENT_AV1DEC`、client 12=`VPU_CLIENT_AVSPLUS_DEC`（`osal/inc/mpp_dev_defs.h:14-32`）；truth 本板 `av1d@fdc70000` 与 `avsd-plus@fdb51000` 均 `disabled`，内核不上报这两位；按 truth 保持 disabled，属用户态期望与板级硬件事实差异，非 DTS 缺陷 |
-| `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` | CAN netdev 被 rootfs（roceos 尝试并入网桥）`ip link set up` 但未配 bitrate 的运行期提示；DTS 无法配 bit-timing；实板无 CAN 端子/收发器，保持原厂 okay |
+| `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` | CAN netdev 被 rootfs（roceos 尝试并入网桥）`ip link set up` 但未配 bitrate 的运行期提示；实板无 CAN 端子/收发器，现 DTS 三路全 disabled（OS can0=fea50000、can1=fea70000 均关闭），重建 DTB 后这两行均应消失（待重刷确认） |
 | `systemd-udevd 90-alsa-restore.rules GOTO ... has no matching label`、`systemd-tmpfiles /var/log/journal`、`blkmapd rpc_pipefs`、`[dhd] STATIC-MSG... / _dhd_module_init` | 发行版 udev 规则/系统服务与 bcmdhd 模块启动 printk，非 DTS |
 
 > **诚实结论（第二轮）**：首轮 6 类修复已在实机日志确认消失；本轮把最后一类 DTS 可修项（`dw-pcie` 双驱动试探 6 行）
@@ -261,7 +261,7 @@
 | 11 | `[dhd] _dhd_module_init: in Dongle Host Driver ...`（含 1 行续行）+ 9 行 `STATIC-MSG` `dhd_wlan_mem_prealloc` | bcmdhd 模块初始化 printk（err 级），非 DTS |
 | 4 | `systemd-udevd` `90-alsa-restore.rules:18/22 GOTO` ×2、`systemd-tmpfiles` `/var/log/journal`、`blkmapd` `rpc_pipefs` | rootfs/发行版服务日志 |
 | 28 | `mpp[pid]: mpp_platform: client 4 / client 12 driver is not ready!`（14 进程 ×2） | 用户态 libmpp 期望 `VPU_CLIENT_AV1DEC(4)`/`VPU_CLIENT_AVSPLUS_DEC(12)`；**已处理**：`av1d` 按用户要求板级启用并实机验收通过，client 4 的 14 行随 AV1 DTB 消失（75 → 约 61 err）；`avsd-plus` 因 6.1 MPP 无 AVS+ 驱动保持 disabled，client 12 的 14 行仍为固定噪音 |
-| 2 | `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` | rootfs 拉起 CAN 未配 bitrate 的运行期提示；`fea70000` 即 truth `can2`（无 CAN alias 时内核按 probe 顺排显示为 `can1`）；CAN 均按原厂 okay |
+| 2 | `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` | rootfs 拉起 CAN 未配 bitrate 的运行期提示；`fea70000` 即 truth `can2`（无 CAN alias 时内核按 probe 顺排显示为 `can1`）；**后续处理**：实板无 CAN 端子/收发器，OS 侧 can0（fea50000）与 can1（fea70000）均已板级关闭（DTS &can0/&can1/&can2 三路全 disabled）；重建 DTB 后这两行均应消失（待重刷确认） |
 | **75** | **合计** | **未归类 0 条；DTS 可修项 0 条** |
 
 > **实机验收结论（第四轮，2026-12-25）**：第二轮 DTB（`5aa7a7c0…`）实机复核两轮修复项清零（75 行全为固定噪音）；
@@ -279,7 +279,7 @@
 | 给 rkvdec0/1 补 `niu_a`/`niu_h` reset（可消 8 行） | 把 CRU 里存在的 `SRST_A/H_RKVDECx_BIU` 加进 `reset-names` | 6.1 官方基类与 6.18 树、原厂 truth 都只列 `video_a/video_h/video_core/video_cabac/video_hevc_cabac`；补上会让驱动复位流程新增 BIU 复位动作，属未验证行为变更 |
 | 给 gmac1 补 `rx_delay`（最多消 2 行，3 个时钟仍无解） | 编一个延迟值 | vendor 6.1 全 RK3588 官方板 `rx_delay` 0 命中、truth 无该属性，本板 `rgmii-rxid` 实际忽略；补值即造假时序 |
 | 打开 `av1d@fdc70000` + `avsd-plus@fdb51000`（最多消 28 行） | 让用户态 libmpp 看到 client 4/12 | `av1d` 已按用户明确要求启用（见下节 AV1 启用节：SoC 块完整 + 6.1 `mpp_av1dec` 内建）；`avsd-plus` 仍不启用：vendor 6.1 MPP 无 AVS+ 驱动物（`mpp_service` 未注册 `MPP_DEVICE_AVSPLUS_DEC`），开了也无驱动绑定 |
-| 其余 9 类（debugfs 同名、ATF `pvtpll` -1、RKNPU EBUSY 回退、vop2 `dev_err`、SCMI 17、dhd printk、systemd/udev/tmpfiles、CAN bit-timing、gmac 3 时钟） | 无板级开关 | 由驱动调试注册/ATF 固件/rootfs 用户态触发，DTS 无法表达 |
+| 其余 8 类（debugfs 同名、ATF `pvtpll` -1、RKNPU EBUSY 回退、vop2 `dev_err`、SCMI 17、dhd printk、systemd/udev/tmpfiles、gmac 3 时钟） | 无板级开关 | 由驱动调试注册/ATF 固件/rootfs 用户态触发，DTS 无法表达；原 CAN bit-timing 2 行（OS can0=fea50000、can1=fea70000）已通过板级三路全禁用消除 |
 
 > 除上述 AV1 启用外，其余项均不改；本轮 DTS 仅改 `boards/aiot-3588ied/dts/` 的 `&av1d`，其余 7 块板零影响。
 
@@ -299,6 +299,19 @@
 - **实机结果（2026-12-25 第四轮）**：本 DTB（sha256 `b42aef07…`）重刷上板后，14 个用户态进程的
   `mpp_platform: client 4 driver is not ready!` 消失（75 → 约 61 err），`client 12`（`VPU_CLIENT_AVSPLUS_DEC`）
   因 6.1 MPP 无 AVS+ 驱动保留为固定噪音；用户确认“完美了，实机验收完毕”，AV1 启用与整机验收通过。
+
+### 2026-12-25 CAN0/CAN1（OS 接口）关闭
+
+- **动因**：用户确认实机网页/`ip -br link` 里就是 `can0`（`fea50000.can`）与 `can1`（`fea70000.can`）两个接口，均无用处，要求关闭；
+  实板照片核对无 CAN 端子/收发器，只有 SoC 引脚。
+- **命名对应（避免混淆）**：DTS 源码标签 `&can0`=`fea50000`（OS 注册为 `can0`）、`&can1`=`fea60000`（原厂已 disabled，不注册）、
+  `&can2`=`fea70000`（OS 在前者关闭后顺排注册为 `can1`）；dts 里没有 can aliases。
+- **改动**：`&can0`、`&can2` 由 `okay` 改 `disabled`（`&can1` 原已 disabled），DTS 三路全关 → OS 侧 `can0`/`can1` 均不再出现；
+  判据“媒体CAN休眠”组 3 条断言 `/can@fea50000`、`/can@fea60000`、`/can@fea70000` 全 disabled（总数仍 210 条）。
+- **与 truth 的关系**：原厂 5.10 取证原件里 `can@fea50000`/`can@fea70000` 是 `okay`（原厂固件启用记录）；
+  truth 目录的 DTB/DTS/SHA256SUMS 是取证原件，**不修改**（改了就不再是“逐字节原厂原件”）；板级覆盖为 disabled 属正常
+  “真值取证 vs 板级配置”差异，已登记在 `truth/README.md`“板级覆盖”与本节。
+- **预期日志**：重建 DTB 后 `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` 2 行应消失（待重刷确认）。
 
 ## 上板验收清单（2026-12-25 已验收通过，保留作回归复核）
 
@@ -336,7 +349,7 @@ dmesg | grep -iE 'mali|rknpu|iommu'; cat /sys/kernel/debug/rknpu/load 2>/dev/nul
 9. **TF / SATA / 双 eMMC**：TF 卡识别实机验收通过；SATA 按原厂 disabled（实板无数据口）；双 eMMC（sdhci `mmc0` + sdio `mmc1`）两颗枚举实机验收通过（2026-12-25）。
 10. **USB3 资源共用**：`usbhost3_0` 与 `pcie2x1l2` 共用 combphy 同时 okay 实机验收通过（2026-12-25）。
 11. **AV1 硬解**：`&av1d = okay`（6.1 `mpp_av1dec` 内建、truth 节点资源完整 + `av1d_mmu` okay）已随 `b42aef07…` DTB 实机验收通过（client 4 提示消失）；`avsd-plus` 保持 disabled（6.1 MPP 无 AVS+ 驱动，client 12 提示为固定噪音）。
-12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 硬编/转码与 `rockchip-suspend` 挂起唤醒实机验收通过（2026-12-25）；CAN0/CAN2 按原厂保留 okay（实板无端子，作测试点）；`can1` 与 `i2s5_8ch` 按原厂保持 disabled。
+12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 硬编/转码与 `rockchip-suspend` 挂起唤醒实机验收通过（2026-12-25）；**OS 侧 CAN0/CAN1 两个接口均无用，板级 DTS `&can0/&can1/&can2` 三路全 disabled**（OS can0=`fea50000`、OS can1=`fea70000`；DTS `&can1`=`fea60000` 原厂已关）；`i2s5_8ch` 保持 disabled。
 13. **音频增强项**：`es8388-sound` 的 `hp-con-gpio`（nca9555 pin14 耳机/外放切换）、`play-pause-key`、Headphone/Speaker Power 路由实机出声与切换验收通过（2026-12-25）。
 14. **风扇温控**：`rockchip,temp-trips` 16/23/30/37/42℃ 五段（仓库统一 16–42℃ 口径）实机温升/调速验收通过（2026-12-25）。
 15. **实板不存在的外设**：红外 `ir_key1`、`smdtio` 私有 IO（`breathe_led`/`usb0_power`/`io1-4`/`xr21v1414`）、i2c4/i2c5 传感器与 `tp2855/tp2912`、HDMI-in、BT1120 面板——原厂 DTB 有节点，但实板照片核对无对应接口/器件（详见上文“实板功能对照”），不配置。

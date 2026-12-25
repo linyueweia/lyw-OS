@@ -18,9 +18,10 @@
   · 板载 MCU（i2c6@0x62，smdtmcu,STM8S00K3）承担看门狗，SoC wdt 关闭；
   · 音频是 ES8388（i2c7@0x11）+ HDMI1 声卡；Type-C PD 是 fusb302（i2c6@0x22）；
   · SATA 三路出厂全 disabled；NPU 开、AV1D 保持原厂 disabled；
-  · 原厂 DTB 还启用：JPEGE/RGA3/RGA2/VEPU、can0/can2（can1 disabled）、
-    rockchip-suspend（sleep-mode-config=5，wakeup-config=0x100）；
-    i2s5_8ch 原厂 disabled。
+  · 原厂 DTB 还启用：JPEGE/RGA3/RGA2/VEPU、rockchip-suspend（sleep-mode-config=5，
+    wakeup-config=0x100）；i2s5_8ch 原厂 disabled；
+  · CAN 三路全 disabled：OS 看到的 can0=fea50000（DTS &can0）、can1=fea70000（DTS &can2）均为无用接口关闭，
+    DTS &can1=fea60000 原厂已 disabled。
 """
 import os
 import sys
@@ -437,9 +438,12 @@ GROUPS.append(("媒体CAN休眠", [
     ("vepu okay（原厂启用）", pk.r_status("/vepu@fdb50000", "okay")),
     ("avsd_plus 保持原厂 disabled",
      pk.r_status("/avsd-plus@fdb51000", "disabled")),
-    ("can0 okay（原厂启用）", pk.r_status("/can@fea50000", "okay")),
-    ("can1 必须 disabled（原厂）", pk.r_status("/can@fea60000", "disabled")),
-    ("can2 okay（原厂启用）", pk.r_status("/can@fea70000", "okay")),
+    ("can0 disabled（OS can0=fea50000 无用接口，板级关闭）",
+     pk.r_status("/can@fea50000", "disabled")),
+    ("can1 disabled（DTS &can1=fea60000 原厂关闭）",
+     pk.r_status("/can@fea60000", "disabled")),
+    ("can2 disabled（OS can1=fea70000 无用接口，板级关闭）",
+     pk.r_status("/can@fea70000", "disabled")),
     ("i2s5_8ch 保持原厂 disabled",
      pk.r_status("/i2s@fddf0000", "disabled")),
     ("rockchip-suspend okay（原厂）", pk.r_status("/rockchip-suspend", "okay")),
@@ -703,9 +707,9 @@ def synth_tree():
         "/rga@fdb80000": {"status": _s("okay")},
         "/vepu@fdb50000": {"status": _s("okay")},
         "/avsd-plus@fdb51000": {"status": _s("disabled")},
-        "/can@fea50000": {"status": _s("okay")},
+        "/can@fea50000": {"status": _s("disabled")},
         "/can@fea60000": {"status": _s("disabled")},
-        "/can@fea70000": {"status": _s("okay")},
+        "/can@fea70000": {"status": _s("disabled")},
         "/i2s@fddf0000": {"status": _s("disabled")},
         "/rockchip-suspend": {
             "status": _s("okay"), "rockchip,sleep-debug-en": _p32(1),

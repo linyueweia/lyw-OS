@@ -73,4 +73,15 @@ sha256sum rk3588-aiot-3588ied-run.dtb > SHA256SUMS.run
 - AV1 硬解：原厂 5.10 把 `av1d@fdc70000` 设 disabled（节点资源完整且 `av1d_mmu` okay），
   2026-12-25 按用户要求板级启用 okay（6.1 `CONFIG_ROCKCHIP_MPP_AV1DEC=y`），
   重刷 `b42aef07…` DTB 后实机验收通过（libmpp `client 4` 提示消失）；AVSD 无 6.1 驱动保持 disabled；
-- JPEGE/RGA3/RGA2/VEPU 硬编出流、CAN0/CAN2 外设确认（实板无端子，作 SoC 测试点）、`rockchip-suspend` 挂起唤醒。
+- JPEGE/RGA3/RGA2/VEPU 硬编出流、`rockchip-suspend` 挂起唤醒；
+- CAN：实板无 CAN 端子/收发器，OS 侧 `can0`（`fea50000`，DTS `&can0`）与 `can1`（`fea70000`，DTS `&can2`）均无用，**板级三路全 disabled**（见下节板级覆盖）；
+  factory 原件中 `can@fea50000`/`can@fea70000` 的 `okay` 只作原厂固件历史取证，不代表本仓最终配置。
+
+## 板级覆盖（不改取证原件）
+
+取证原件（`rk3588-aiot-3588ied-factory.dtb/.dts` 及 `SHA256SUMS`）是原厂固件的**逐字节原件**，
+不因板级决策回写；板级配置与原件不同的项在此登记：
+
+| 节点 | 原厂取证原件 | 本仓板级配置 | 原因 |
+|---|---|---|---|
+| `can@fea50000` / `can@fea70000` | `okay` | `disabled` | 实板无 CAN 端子/收发器，OS 侧 `can0`（`fea50000`）与 `can1`（`fea70000`）均无用接口，板级三路全关（`can@fea60000` 原厂已 disabled） |

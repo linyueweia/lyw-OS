@@ -185,6 +185,7 @@ MPP 无 DMA 分配器 → `h264_rkmpp`/`hevc_rkmpp` 初始化 SIGSEGV。硬编�
 | `gpio-keys`/`adc-keys` | 按键走哪条按真值；两类可并存（T68M 复位键 GPIO + recovery 键 ADC）；不要互相替换（坑库 02 前车） |
 | `gpio-leds` | 电源灯/work 灯按真值 GPIO + trigger（G68 PC4 常亮 + PC0 heartbeat）；aliases 的 led-boot/running 等指向对应灯 |
 | `&wdt` | 按板；与首启 watchdog 守护是两回事（前者硬件看门狗，后者用户态补地址） |
+| `&can*` | 按实板接口与板级确认：实板无 CAN 端子/收发器时，OS 侧可见的无用接口（注意内核按启用顺序排号：`&can0`/`&can2` 可能对应 OS `can0`/`can1`，无 aliases 时别只看 DTS 标签）板级 `disabled`；若确认全关则 `&can0/&can1/&can2` 三路全 disabled。不因原厂 truth 为 okay 就保留无用接口。truth 取证原件不回写，差异登记在 `truth/README.md`“板级覆盖”与板级文档 |
 | `&reserved_memory`/`&dmc`/`&fiq-debugger` | **不写**（厂商全量树遗留，见 §1） |
 
 ---
