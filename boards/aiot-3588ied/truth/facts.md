@@ -86,14 +86,14 @@
 
 ## 7. 存储
 
-| 节点 | 状态 | bus-width | 不可拔 | vmmc | vqmmc | CD | pwrseq |
-|---|---|---|---|---|---|---|---|
-| mmc@fe2c0000 | okay | 4 | - | vcc-3v3-sd-s0-regulator (/vcc-3v3-sd-s0-regulator) | PLDO_REG5 (/spi@feb20000/rk806single@0/regulators/PLDO_REG5) | - | - |
-| mmc@fe2d0000 | okay | 4 | yes | - | - | - | sdio-pwrseq (/sdio-pwrseq) |
-| mmc@fe2e0000 | okay | 8 | yes | - | - | - | - |
-| SATA /sata@fe210000 | disabled | - | - | - | - | - | - |
-| SATA /sata@fe220000 | disabled | - | - | - | - | - | - |
-| SATA /sata@fe230000 | disabled | - | - | - | - | - | - |
+| 节点 | 状态 | bus-width | 不可拔 | supports-emmc | vmmc | vqmmc | CD | pwrseq |
+|---|---|---|---|---|---|---|---|---|
+| mmc@fe2c0000 | okay | 4 | - | - | vcc-3v3-sd-s0-regulator (/vcc-3v3-sd-s0-regulator) | PLDO_REG5 (/spi@feb20000/rk806single@0/regulators/PLDO_REG5) | - | - |
+| mmc@fe2d0000 | okay | 4 | yes | yes | - | - | - | sdio-pwrseq (/sdio-pwrseq) |
+| mmc@fe2e0000 | okay | 8 | yes | - | - | - | - | - |
+| SATA /sata@fe210000 | disabled | - | - | - | - | - | - | - |
+| SATA /sata@fe220000 | disabled | - | - | - | - | - | - | - |
+| SATA /sata@fe230000 | disabled | - | - | - | - | - | - | - |
 
 ## 8. 音频 / USB
 

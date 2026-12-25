@@ -87,14 +87,14 @@
 
 ## 7. 存储
 
-| 节点 | 状态 | bus-width | 不可拔 | vmmc | vqmmc | CD | pwrseq |
-|---|---|---|---|---|---|---|---|
-| sdmmc | okay | 4 | - | - | - | - | - |
-| sdio | okay | 4 | yes | - | - | - | sdio_pwrseq (/sdio-pwrseq) |
-| sdhci | okay | 8 | yes | - | - | - | - |
-| SATA /sata@fe210000 | okay | - | - | - | - | - | - |
-| SATA /sata@fe220000 | disabled | - | - | - | - | - | - |
-| SATA /sata@fe230000 | disabled | - | - | - | - | - | - |
+| 节点 | 状态 | bus-width | 不可拔 | supports-emmc | vmmc | vqmmc | CD | pwrseq |
+|---|---|---|---|---|---|---|---|---|
+| sdmmc | okay | 4 | - | - | - | - | - | - |
+| sdio | okay | 4 | yes | - | - | - | - | sdio_pwrseq (/sdio-pwrseq) |
+| sdhci | okay | 8 | yes | - | - | - | - | - |
+| SATA /sata@fe210000 | okay | - | - | - | - | - | - | - |
+| SATA /sata@fe220000 | disabled | - | - | - | - | - | - | - |
+| SATA /sata@fe230000 | disabled | - | - | - | - | - | - | - |
 
 ## 8. 音频 / USB
 

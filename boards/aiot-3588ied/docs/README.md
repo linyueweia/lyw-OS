@@ -34,8 +34,7 @@
 | 板载 M.2 #1（丝印 `M.2 SSD`） | M.2 NVMe | `pcie3x4`（复位 nca9555 pin15） | ✓ |
 | 板载 M.2 #2（AP6275P 旁） | 扩展槽（原厂未启用） | `pcie2x1l1` disabled | ✓ 不配置 |
 | AP6275P 模块 + 2× IPEX | WiFi/BT | `pcie2x1l0` + `wireless-wlan`/`wireless-bluetooth` + `uart9` | ✓ 待上板 |
-| 板载 eMMC（底面 SoC 下方） | 1 颗 | `sdhci`（fe2e0000，8-bit HS400 ES） | ✓ |
-| 第二颗 eMMC（SDIO） | 实板共 2 颗 eMMC：底面 SoC 下方 1 颗（sdhci）+ 顶面 1 颗（sdio，原厂 `supports-emmc`） | `sdio`（fe2d0000，4-bit non-removable，`mmc-pwrseq = sdio_pwrseq`，HS400 ES） | ✓ 已配 |
+| 板载双 eMMC | 实板共 2 颗：底面 SoC 下方 1 颗 + 顶面 1 颗 | `sdhci`（fe2e0000，8-bit HS400 ES，`mmc0`）+ `sdio`（fe2d0000，4-bit non-removable，`supports-emmc`，`mmc-pwrseq = sdio_pwrseq`，HS400 ES，`mmc1`） | ✓ 已配 |
 | RTC 电池座 + HYM8563 | 纽扣电池 + 芯片 | `rtc@51`（i2c6，wakeup-source） | ✓ |
 | SMDT MCU | STM8S00K3（i2c6@0x62） | `smdtmcu` + `smdt_wdt` 用户态喂狗 | ✓ 待上板 |
 | 风扇座（丝印 FAN） | 4pin | `pwm3`（20kHz）+ `pwm-fan`（16–42℃ 温控） | ✓ |

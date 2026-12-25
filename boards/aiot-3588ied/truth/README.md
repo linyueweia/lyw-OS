@@ -38,7 +38,7 @@ sha256 `c7a69d714f416bbc7e86dca48da304470965a3576793de146e4e448047c8d5de`，
 不是漏配。要防的回归由两层守：
 
 1. `truth/facts.md`（从原厂真值自动提取的硬件事实）；
-2. 板级判据 `tools/boards/aiot-3588ied-parity-check.py`（184 条断言，覆盖身份/启动链/
+2. 板级判据 `tools/boards/aiot-3588ied-parity-check.py`（185 条断言，覆盖身份/启动链/
    网口/PCIe/存储/LED/显示/无线/Type-C PD/音频/加速器/媒体/CAN/休眠/USB 与关键 disabled 项）。
 
 ## 怎么补实机真值（把基线升到 `run-capture`）
@@ -63,5 +63,6 @@ sha256sum rk3588-aiot-3588ied-run.dtb > SHA256SUMS.run
 - SMDT MCU（i2c6@0x62）喂狗与两个有线口的稳定 MAC 服务；
 - 4 颗 nca9555 LED 的丝印对应关系；
 - Type-C DP / FUSB302 PD（已按 6.1 参考板声明 fusb302 + connector + 端点，PD 协商与 Alt-Mode 待上板验证，见 `../docs/README.md`）；
+- 双 eMMC 枚举：`mmc0` = sdhci（`fe2e0000`，8-bit）+ `mmc1` = sdio（`fe2d0000`，4-bit，原厂 `supports-emmc`，`mmc-pwrseq = sdio_pwrseq`），需 `lsblk` / `dmesg | grep -E 'mmc0|mmc1'` 确认两颗都识别；
 - TF / SATA 与原厂 `av1d` 保持 disabled 是否满足实际需求；
 - JPEGE/RGA3/RGA2/VEPU 硬编出流、CAN0/CAN2 外接收发、`rockchip-suspend` 挂起唤醒（均按原厂 DTB 打开，静态已断言）。

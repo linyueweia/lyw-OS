@@ -41,7 +41,7 @@ iNextOS 线 = armbian-easepi 整机构建（与飞牛线"官方基镜像 + 三�
 用法：
   python3 tools/framework-lint.py              # 判全仓
   python3 tools/framework-lint.py --selftest   # 判据自测（正例 1 / 负例 9）
-  python3 tools/framework-lint.py --matrix     # 打印六板达标矩阵（贴进文档用）
+  python3 tools/framework-lint.py --matrix     # 打印全板达标矩阵（贴进文档用）
 """
 from __future__ import annotations
 
@@ -276,6 +276,7 @@ def matrix(root=ROOT):
             all(has_key(c, k) for k in STANCE_KEYS),
             (kind in ("run-capture", "firmware-extract", "bsp-source+official-fw")
              and all(dig(c, "truth." + k) for k in ("dtb", "sha256sums")))
+            or (kind == "factory-dtb" and bool(dig(c, "truth.sha256sums")))
             or (kind == "bsp-source" and bool(dig(c, "truth.sha256sums")))
             or (kind == "none" and not dig(c, "truth.dtb")),
             bool(parity) and os.path.isfile(os.path.join(root, parity))
@@ -452,7 +453,8 @@ def main(argv):
         print("\n%d 处偏离标准骨架 —— 新板照抄时会不知道该抄哪个板" % len(errs),
               file=sys.stderr)
         return 1
-    print("✅ 六板骨架一致（目录 / 说明件 / 文档四事实 / 表态 / 取证 / 判据自证 / 留档）")
+    print("✅ 全部 %d 块板骨架一致（目录 / 说明件 / 文档四事实 / 表态 / 取证 / 判据自证 / 留档）"
+          % len(boards_of(ROOT)))
     return 0
 
 

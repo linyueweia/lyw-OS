@@ -257,6 +257,7 @@ class Facts:
                     "path": pth, "label": self.name(pth), "status": status_of(pr),
                     "bus_width": self.prop_cells(pr, "bus-width"),
                     "non_removable": "yes" if "non-removable" in pr else "-",
+                    "supports_emmc": "yes" if "supports-emmc" in pr else "-",
                     "no_sd": "yes" if "no-sd" in pr else "-",
                     "no_sdio": "yes" if "no-sdio" in pr else "-",
                     "no_mmc": "yes" if "no-mmc" in pr else "-",
@@ -401,10 +402,11 @@ def render_md(f: dict) -> str:
           ["名称", "状态", "GPIO", "always-on", "高有效"],
           [[x["label"], x["status"], x["gpio"], x["always_on"], x["enable_active_high"]] for x in f["regulators"]])
     table("7. 存储",
-          ["节点", "状态", "bus-width", "不可拔", "vmmc", "vqmmc", "CD", "pwrseq"],
-          [[x["label"], x["status"], x["bus_width"], x["non_removable"], x["vmmc"], x["vqmmc"],
-            x["cd_gpios"], x["pwrseq"]] for x in f["storage"]] +
-          [["SATA " + x["path"], x["status"], "-", "-", "-", "-", "-", "-"] for x in f["misc"].get("sata", [])])
+          ["节点", "状态", "bus-width", "不可拔", "supports-emmc", "vmmc", "vqmmc", "CD", "pwrseq"],
+          [[x["label"], x["status"], x["bus_width"], x["non_removable"], x["supports_emmc"],
+            x["vmmc"], x["vqmmc"], x["cd_gpios"], x["pwrseq"]] for x in f["storage"]] +
+          [["SATA " + x["path"], x["status"], "-", "-", "-", "-", "-", "-", "-"]
+           for x in f["misc"].get("sata", [])])
     table("8. 音频 / USB",
           ["类别", "节点", "状态", "属性"],
           [["音频", x["label"], x["status"], x["compatible"]] for x in f["audio"]] +
@@ -472,7 +474,7 @@ def selftest() -> int:
                      "gpio": p32(2, 5, 0), "enable-active-high": b"", "regulator-always-on": b"",
                      "phandle": p32(20)},
         "/mmc@fe310000": {"status": s("okay"), "bus-width": p32(8), "non-removable": b"",
-                          "vmmc-supply": p32(20), "phandle": p32(21)},
+                          "supports-emmc": b"", "vmmc-supply": p32(20), "phandle": p32(21)},
         "/pcie@fe260000": {"compatible": s("rockchip,rk3568-pcie"), "status": s("okay"),
                            "reg-names": s("pcie-dbi") + s("pcie-apb"), "bus-range": p32(0, 0xf),
                            "reset-gpios": p32(2, 3, 0), "phandle": p32(22)},
@@ -504,6 +506,8 @@ def selftest() -> int:
             ("按键事实", "code=116" in md),
             ("电源轨事实", "vcc-3v3" in md),
             ("存储事实", "mmc@fe310000" in md and "vcc_3v3" in md),
+            ("supports-emmc 事实", js["storage"][0]["supports_emmc"] == "yes"
+             and "supports-emmc" in md),
             ("PCIe 缺 config 提示", any("config" in w for w in js["warnings"])),
             ("bootargs 提示", any("bootargs" in w for w in js["warnings"])),
             ("fiq 提示", any("fiq-debugger" in w for w in js["warnings"])),
