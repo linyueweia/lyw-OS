@@ -35,7 +35,7 @@
 | 板载 M.2 #2（AP6275P 旁） | 扩展槽（原厂未启用） | `pcie2x1l1` disabled | ✓ 不配置 |
 | AP6275P 模块 + 2× IPEX | WiFi/BT | `pcie2x1l0` + `wireless-wlan`/`wireless-bluetooth` + `uart9` | ✓ 待上板 |
 | 板载 eMMC（底面 SoC 下方） | 1 颗 | `sdhci`（fe2e0000，8-bit HS400 ES） | ✓ |
-| 原厂 SDIO 第二 eMMC | 底面仅见 1 颗 eMMC；第二颗是否贴片待确认 | `sdio`（fe2d0000，4-bit non-removable） | ⚠ 按原厂保留，待 `lsblk` 确认 |
+| 第二颗 eMMC（SDIO） | 实板共 2 颗 eMMC：底面 SoC 下方 1 颗（sdhci）+ 顶面 1 颗（sdio，原厂 `supports-emmc`） | `sdio`（fe2d0000，4-bit non-removable，`mmc-pwrseq = sdio_pwrseq`，HS400 ES） | ✓ 已配 |
 | RTC 电池座 + HYM8563 | 纽扣电池 + 芯片 | `rtc@51`（i2c6，wakeup-source） | ✓ |
 | SMDT MCU | STM8S00K3（i2c6@0x62） | `smdtmcu` + `smdt_wdt` 用户态喂狗 | ✓ 待上板 |
 | 风扇座（丝印 FAN） | 4pin | `pwm3`（20kHz）+ `pwm-fan`（16–42℃ 温控） | ✓ |
@@ -75,7 +75,7 @@
 | 有线 eth1 | PCIe `pcie2x1l2`（`fe190000`，域4 bus 0x40-0x4f，复位 GPIO1_B4）上的千兆网卡；原厂 5.10 用私有网卡驱动，vendor 6.1 依赖主线驱动（型号待上板 `lspci` 确认） |
 | PCIe | `fe150000` pcie3x4（复位 nca9555 pin15，3.3V 由 `vcc3v3-pcie30` 供）；`fe170000` pcie2x1l0 = AP6275P 宿主（复位 GPIO3_C6，`rockchip,perst-inactive-ms = 1000`；3.3V 由 `wireless-wlan` 的 `WIFI,poweren_gpio`（GPIO1_PA5，rfkill-wlan 驱动）上电，与原厂一致，不自造 regulator/vpcie3v3-supply）；`fe180000` disabled；`fe190000` pcie2x1l2 ok |
 | SATA | 三路 `sata@fe210000/fe220000/fe230000` 原厂全 disabled，保持关闭 |
-| 存储 | eMMC `mmc@fe2e0000`（bus-width 8，HS400 ES，实板底面 1 颗）；SDIO `mmc@fe2d0000`（原厂第二 eMMC，bus-width 4，non-removable，`mmc-pwrseq = sdio_pwrseq`；实板是否贴第二颗待 `lsblk` 确认）；TF `mmc@fe2c0000`（bus-width 4，no-sdio/no-mmc） |
+| 存储 | 双 eMMC：`mmc@fe2e0000`（sdhci，bus-width 8，HS400 ES，底面 1 颗）+ `mmc@fe2d0000`（sdio，bus-width 4，non-removable，`supports-emmc`，`mmc-pwrseq = sdio_pwrseq`，HS400 ES，顶面 1 颗）；TF `mmc@fe2c0000`（bus-width 4，no-sdio/no-mmc） |
 | 显示 | HDMI1 `hdmi@fdea0000` ok（enable GPIO1_C6，pinctrl hdmim1_tx1_cec / hdmim0_tx1_hpd / hdmim2_tx1_scl / hdmim2_tx1_sda，接 hdptxphy_hdmi1）；DP0 `dp@fde50000` ok（经 `usbdp_phy0`，`dp-lane-mux = <0 1 2 3>`，sbu1 GPIO4_B1，sbu2 GPIO0_D1）；HDMI0 / eDP0 / hdptxphy0 / hdptxphy1 / hdmiphy@fed60000 全 disabled |
 | 面板 LED | 4 颗都在 nca9555（i2c6@0x20）扩展 IO（原厂 `smdtio` 明确 `led1-4` = pin 8/7/4/1）：`sys`(pin 8, heartbeat)、`pwr`(pin 7, default-on/on)、`data`(pin 4, off)、`g4`(pin 1, off) |
 | 风扇 | `pwm@fd8b0030`（pwm3，20kHz）+ `pwm-fan`（cooling-levels 0..255，`rockchip,temp-trips` 16℃起转/42℃全速，仓库统一口径） |
@@ -130,7 +130,7 @@
 | `truth/facts.md` | 原厂 DTB 自动提取的硬件事实表 |
 | `docs/README.md` | 本文件 |
 | `LEGACY-README.md` | 旧 `linyueweia/lyw-fn` 仓 AIOT-3588IED 的 README 原文（历史留档，路径是旧布局） |
-| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（184 条，`--selftest` 正例全绿 + 每条负例有效） |
+| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（185 条，`--selftest` 正例全绿 + 每条负例有效） |
 
 ## 判据与门禁
 
@@ -170,7 +170,7 @@ dmesg | grep -iE 'mali|rknpu|iommu'; cat /sys/kernel/debug/rknpu/load 2>/dev/nul
 6. **LED 映射**：`sys/pwr/data/g4` 取原厂 `smdtio` 的 `led1-4`（nca9555 pin 8/7/4/1），丝印对应需 `/sys/class/leds/` 核对。
 7. **GMAC1 PHY**：复位 GPIO3_B7、PHY@1、`tx_delay=0x43` 来自原厂事实，仍需看 probe 与打流。
 8. **Type-C DP / FUSB302 PD**：fusb302 + usb-c-connector + 端点/role-switch 已按 6.1 参考板声明并通过静态判据，但 PD 协商、角色切换、DP Alt-Mode 热插拔均未上板验证；还需 `zcat /proc/config.gz | grep FUSB302` 确认镜像内核启用该驱动。
-9. **TF / SATA / 第二 eMMC**：TF 卡识别需实机确认；原厂 SATA 全 disabled 且实板无 SATA 数据口（2× 红色 4pin 仅供电）；`sdio` 第二 eMMC 实板是否贴片待 `lsblk`/`dmesg | grep mmc1` 确认。
+9. **TF / SATA / 双 eMMC**：TF 卡识别需实机确认；原厂 SATA 全 disabled 且实板无 SATA 数据口（2× 红色 4pin 仅供电）；双 eMMC（sdhci `mmc0` + sdio `mmc1`）均需 `lsblk`/`dmesg | grep -E 'mmc0|mmc1'` 确认两颗都枚举。
 10. **USB3 资源共用**：`usbhost3_0` 与 `pcie2x1l2` 共用 combphy 资源，需实机确认同时 okay 不冲突。
 11. **`av1d` 是否需打开**：当前保持原厂 disabled；若实机需要 AV1 硬解再显式打开并补判据。
 12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 已按原厂 okay，但硬编/转码实机出流、`rockchip-suspend` 挂起唤醒均未验证；CAN0/CAN2 按原厂保留 okay，但实板无 CAN 端子/收发器，是否测试点待确认；`can1` 与 `i2s5_8ch` 按原厂保持 disabled。

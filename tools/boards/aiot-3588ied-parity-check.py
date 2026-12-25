@@ -116,10 +116,11 @@ GROUPS.append(("存储", [
     ("eMMC non-removable", pk.r_has_bool("/mmc@fe2e0000", "non-removable")),
     ("eMMC HS400 1.8V", pk.r_has_bool("/mmc@fe2e0000", "mmc-hs400-1_8v")),
     ("eMMC HS400 enhanced-strobe", pk.r_has_bool("/mmc@fe2e0000", "mmc-hs400-enhanced-strobe")),
-    ("SDIO(sdio) okay（AP6275P 走 PCIe，SDIO 仅保留 SD 槽语义）",
+    ("第二 eMMC(sdio) okay（实板双 eMMC：sdhci + sdio）",
      pk.r_status("/mmc@fe2d0000", "okay")),
     ("sdio bus-width=4", pk.r_cells("/mmc@fe2d0000", "bus-width", 4)),
-    ("sdio non-removable", pk.r_has_bool("/mmc@fe2d0000", "non-removable")),
+    ("sdio non-removable（板载第二 eMMC）", pk.r_has_bool("/mmc@fe2d0000", "non-removable")),
+    ("sdio supports-emmc", pk.r_has_bool("/mmc@fe2d0000", "supports-emmc")),
     ("sdio mmc-pwrseq → sdio_pwrseq", pk.r_ph("/mmc@fe2d0000", "mmc-pwrseq", "/sdio-pwrseq")),
     ("SD 槽(sdmmc) okay", pk.r_status("/mmc@fe2c0000", "okay")),
     ("SD 槽 bus-width=4", pk.r_cells("/mmc@fe2c0000", "bus-width", 4)),
@@ -430,7 +431,7 @@ def synth_tree():
         },
         "/mmc@fe2d0000": {
             "status": _s("okay"), "bus-width": _p32(4), "non-removable": b"",
-            "mmc-pwrseq": _p32(PWRSEQ),
+            "supports-emmc": b"", "mmc-pwrseq": _p32(PWRSEQ),
         },
         "/mmc@fe2c0000": {
             "status": _s("okay"), "bus-width": _p32(4),

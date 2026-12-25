@@ -835,8 +835,9 @@
 };
 
 &sdio {
-	/* 第二 eMMC（原厂 sdio 槽位，HS400） */
+	/* 第二 eMMC（原厂 sdio 槽位，HS400；supports-emmc 必填，否则 dw_mmc 按 SDIO 处理不认 eMMC） */
 	bus-width = <4>;
+	supports-emmc;
 	max-frequency = <150000000>;
 	mmc-pwrseq = <&sdio_pwrseq>;
 	non-removable;
