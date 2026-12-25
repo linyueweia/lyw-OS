@@ -260,6 +260,32 @@ print("yes" if w.get("enabled") else "no", w.get("bus","none"), w.get("chip","no
 				n=$(find "$M2/lib/firmware/mediatek" -type f \( -name 'mt7916*' -o -name 'mt7915*' \) 2>/dev/null | wc -l)
 				(( n > 0 )) && ok "MT7916 固件 ${n} 个" || bad "缺 /lib/firmware/mediatek/mt7916*（mt7915e 加载必失败）"
 				;;
+			pcie:bcmdhd)
+				# AP6275P（BCM43752）：vendor 6.1 走 bcmdhd，固件路径编译期写死
+				# /lib/firmware/ap6275p/{fw_bcmdhd.bin,nvram.txt,config.txt}。
+				# 与 common/roceos-standard.inc 的 roceos__assert 同口径：
+				# 三件套齐 + stat -L 解引用验目标体积（fw>100KB、nvram>1KB），
+				# 防止软链指向 20 字节的 nvram_ap6275p.txt 转发占位还判绿。
+				# 之前缺本分支 → 落到 *) 只查 /lib/firmware 非空 → 镜像门禁对
+				# AP6275P 固件零断言，与装机期断言不一致（通用统一标准漏洞）。
+				bfail=0
+				for f in lib/firmware/ap6275p/fw_bcmdhd.bin \
+					lib/firmware/ap6275p/nvram.txt \
+					lib/firmware/ap6275p/config.txt; do
+					[[ -e "$M2/$f" ]] || { bad "WiFi(bcmdhd) 缺 ${f}"; bfail=1; }
+				done
+				if [[ -e "$M2/lib/firmware/ap6275p/fw_bcmdhd.bin" ]]; then
+					sz=$(stat -Lc %s "$M2/lib/firmware/ap6275p/fw_bcmdhd.bin" 2>/dev/null || echo 0)
+					(( sz > 102400 )) && ok "bcmdhd 固件 fw_bcmdhd.bin（${sz} B）" \
+						|| { bad "fw_bcmdhd.bin 仅 ${sz}B（软链目标不是固件本体）"; bfail=1; }
+				fi
+				if [[ -e "$M2/lib/firmware/ap6275p/nvram.txt" ]]; then
+					sz=$(stat -Lc %s "$M2/lib/firmware/ap6275p/nvram.txt" 2>/dev/null || echo 0)
+					(( sz > 1024 )) && ok "bcmdhd nvram.txt（${sz} B）" \
+						|| { bad "nvram.txt 仅 ${sz}B（指向了转发占位文件）"; bfail=1; }
+				fi
+				(( bfail == 0 )) && ok "AP6275P(bcmdhd) 固件三件套齐且本体有效"
+				;;
 			*)
 				info "未知无线组合 bus=$WL_BUS driver=$WL_DRV，只做目录非空检查"
 				[[ -n "$(ls -A "$M2/lib/firmware" 2>/dev/null)" ]] && ok "/lib/firmware 非空" \
