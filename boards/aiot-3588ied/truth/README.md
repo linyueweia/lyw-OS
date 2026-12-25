@@ -38,10 +38,11 @@ sha256 `c7a69d714f416bbc7e86dca48da304470965a3576793de146e4e448047c8d5de`，
 不是漏配。要防的回归由两层守：
 
 1. `truth/facts.md`（从原厂真值自动提取的硬件事实）；
-2. 板级判据 `tools/boards/aiot-3588ied-parity-check.py`（204 条断言，覆盖身份/启动链/
+2. 板级判据 `tools/boards/aiot-3588ied-parity-check.py`（210 条断言，覆盖身份/启动链/
    网口/PCIe/存储/LED/显示/无线/Type-C PD/音频/加速器/媒体/CAN/休眠/USB、关键 disabled 项，
    以及 2026-12-25 按 iNextOS 6.1 实机日志补齐的 CPU/VOP/rkvenc OPP supply、pwm3 active、
-   uart9/蓝牙引脚归属与 sdio 属性）。
+   uart9/蓝牙引脚归属、sdio 属性，以及三路 PCIe compatible 只留 rockchip,rk3588-pcie /
+   不含 snps,dw-pcie 的双向断言）。
 
 ## 怎么补实机真值（把基线升到 `run-capture`）
 

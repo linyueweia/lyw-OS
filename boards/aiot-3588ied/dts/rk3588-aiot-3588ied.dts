@@ -790,8 +790,16 @@
 	};
 };
 
-/* ── PCIe：NVMe / AP6275P WiFi / YT6801；SATA 全关 ─────────────────── */
+/* ── PCIe：NVMe / AP6275P WiFi / YT6801；SATA 全关 ───────────────────
+ * 6.1 vendor 内核里通用平台驱动 dw-pcie（pcie-designware-plat.c）只认 "snps,dw-pcie"，
+ * 且按 reg-names "dbi"/"config" 取资源；RK3588 基类 reg-names 是 "pcie-dbi"/"pcie-apb"/"config"，
+ * 会先 bind 失败（devm_pci_remap_cfg_resource "invalid resource" → -EINVAL，
+ * "Failed to initialize host"），随后 rk-pcie（rockchip,rk3588-pcie）才接手。
+ * 基类 compat 是 "rockchip,rk3588-pcie", "snps,dw-pcie"，两个驱动都能 match；
+ * 板级只保留 "rockchip,rk3588-pcie" 让 rk-pcie 唯一绑定，消除该双驱动试探报错
+ * （compatible 属内核契约，不属原厂硬件事实；rk-pcie 驱动表/资源名均不依赖 fallback）。 */
 &pcie3x4 {
+	compatible = "rockchip,rk3588-pcie";
 	reset-gpios = <&nca9555 15 GPIO_ACTIVE_HIGH>;
 	vpcie3v3-supply = <&vcc3v3_pcie30>;
 	status = "okay";
@@ -806,6 +814,7 @@
 	 * WIFI,poweren_gpio（GPIO1_PA5，rfkill-wlan 驱动）上电，与原厂一致，
 	 * 不自造 regulator / vpcie3v3-supply（dc-a588 蓝本同）。
 	 * truth pcie@fe170000 的 pinctrl-0 = wifi-poweren-gpio（GPIO1_A5 func0 pull-up）。 */
+	compatible = "rockchip,rk3588-pcie";
 	reset-gpios = <&gpio3 RK_PC6 GPIO_ACTIVE_HIGH>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&wifi_poweren_gpio>;
@@ -819,7 +828,8 @@
 };
 
 &pcie2x1l2 {
-	/* YT6801 千兆网卡，perst GPIO1_B4 */
+	/* YT6801 千兆网卡，perst GPIO1_B4；compatible 同上只留 rk-pcie */
+	compatible = "rockchip,rk3588-pcie";
 	reset-gpios = <&gpio1 RK_PB4 GPIO_ACTIVE_HIGH>;
 	status = "okay";
 };

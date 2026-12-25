@@ -100,6 +100,11 @@ GROUPS.append(("千兆口gmac1", [
 # ── ③ PCIe 拓扑 ───────────────────────────────────────────────
 GROUPS.append(("PCIe", [
     ("pcie3x4 okay（PCIe 网卡槽）", pk.r_status("/pcie@fe150000", "okay")),
+    ("pcie3x4 compatible 含 rockchip,rk3588-pcie（rk-pcie 唯一绑定）",
+     pk.r_str_any("/pcie@fe150000", "compatible", "rockchip,rk3588-pcie")),
+    ("pcie3x4 compatible 不得含 snps,dw-pcie（防通用 dw-pcie 误绑 invalid resource）",
+     pk.r_str_none("/pcie@fe150000", "compatible", ("snps,dw-pcie",),
+                   "6.1 通用 dw-pcie 只认 reg-names dbi，RK3588 是 pcie-dbi → -EINVAL")),
     ("pcie3x4 num-lanes=4", pk.r_cells("/pcie@fe150000", "num-lanes", 4)),
     ("pcie3x4 max-link-speed=3", pk.r_cells("/pcie@fe150000", "max-link-speed", 3)),
     ("pcie3x4 reset = nca9555 pin15 高有效",
@@ -107,6 +112,11 @@ GROUPS.append(("PCIe", [
     ("pcie3x4 vpcie3v3-supply → vcc3v3_pcie30",
      pk.r_ph("/pcie@fe150000", "vpcie3v3-supply", "/vcc3v3-pcie30")),
     ("pcie2x1l0 okay（AP6275P 宿主）", pk.r_status("/pcie@fe170000", "okay")),
+    ("pcie2x1l0 compatible 含 rockchip,rk3588-pcie",
+     pk.r_str_any("/pcie@fe170000", "compatible", "rockchip,rk3588-pcie")),
+    ("pcie2x1l0 compatible 不得含 snps,dw-pcie（防 dw-pcie 误绑）",
+     pk.r_str_none("/pcie@fe170000", "compatible", ("snps,dw-pcie",),
+                   "iNextOS 6.1 日志 invalid resource ×2")),
     ("pcie2x1l0 max-link-speed=2", pk.r_cells("/pcie@fe170000", "max-link-speed", 2)),
     ("pcie2x1l0 reset = GPIO3_PC6 高有效",
      pk.r_gpio("/pcie@fe170000", "reset-gpios", "gpio3", PC6, AH)),
@@ -121,6 +131,11 @@ GROUPS.append(("PCIe", [
     ("pcie2x1l1 必须 disabled（原厂 disabled）",
      pk.r_status("/pcie@fe180000", "disabled")),
     ("pcie2x1l2 okay（第三槽）", pk.r_status("/pcie@fe190000", "okay")),
+    ("pcie2x1l2 compatible 含 rockchip,rk3588-pcie",
+     pk.r_str_any("/pcie@fe190000", "compatible", "rockchip,rk3588-pcie")),
+    ("pcie2x1l2 compatible 不得含 snps,dw-pcie（防 dw-pcie 误绑）",
+     pk.r_str_none("/pcie@fe190000", "compatible", ("snps,dw-pcie",),
+                   "iNextOS 6.1 日志 invalid resource ×2")),
     ("pcie2x1l2 reset = GPIO1_PB4 高有效",
      pk.r_gpio("/pcie@fe190000", "reset-gpios", "gpio1", PB4, AH)),
 ]))
@@ -478,20 +493,23 @@ def synth_tree():
             "eee-broken-1000t": b"", "phandle": _p32(PHY1),
         },
         "/pcie@fe150000": {
-            "status": _s("okay"), "num-lanes": _p32(4),
+            "status": _s("okay"), "compatible": _s("rockchip,rk3588-pcie"),
+            "num-lanes": _p32(4),
             "max-link-speed": _p32(3),
             "reset-gpios": _p32(X9555, 15, AH),
             "vpcie3v3-supply": _p32(V33P),
         },
         "/pcie@fe170000": {
-            "status": _s("okay"), "max-link-speed": _p32(2),
+            "status": _s("okay"), "compatible": _s("rockchip,rk3588-pcie"),
+            "max-link-speed": _p32(2),
             "reset-gpios": _p32(G3, PC6, AH),
             "rockchip,perst-inactive-ms": _p32(1000),
             "pinctrl-names": _s("default"), "pinctrl-0": _p32(WIFIPWR),
         },
         "/pcie@fe180000": {"status": _s("disabled")},
         "/pcie@fe190000": {
-            "status": _s("okay"), "reset-gpios": _p32(G1, PB4, AH),
+            "status": _s("okay"), "compatible": _s("rockchip,rk3588-pcie"),
+            "reset-gpios": _p32(G1, PB4, AH),
         },
         "/sata@fe210000": {"status": _s("disabled")},
         "/sata@fe220000": {"status": _s("disabled")},
@@ -742,7 +760,15 @@ def extra_variants():
         t.setdefault(path, {})[prop] = val
         return t
 
+    def add_fallback_compat():
+        t = {k: dict(v) for k, v in base.items()}
+        for p in ("/pcie@fe150000", "/pcie@fe170000", "/pcie@fe190000"):
+            t[p]["compatible"] = b"rockchip,rk3588-pcie\x00snps,dw-pcie\x00"
+        return t
+
     return [
+        ("三路 PCIe compatible 带回 snps,dw-pcie 回退（通用 dw-pcie 误绑）",
+         add_fallback_compat()),
         ("加 /npu@fdac0000（5.10 分核形态）",
          add("/npu@fdac0000", {"status": _s("okay")})),
         ("加 /npu@fdad0000（5.10 分核形态）",

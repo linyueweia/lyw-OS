@@ -130,7 +130,7 @@
 | `truth/facts.md` | 原厂 DTB 自动提取的硬件事实表 |
 | `docs/README.md` | 本文件 |
 | `LEGACY-README.md` | 旧 `linyueweia/lyw-fn` 仓 AIOT-3588IED 的 README 原文（历史留档，路径是旧布局） |
-| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（204 条，`--selftest` 正例全绿 + 每条负例有效） |
+| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（210 条，`--selftest` 正例全绿 + 每条负例有效） |
 
 ## 判据与门禁
 
@@ -157,20 +157,20 @@
 | `pin gpio4-20 already requested by febc0000.serial; cannot claim for wireless-bluetooth` / `could not request pin 148 ... group uart9m0-rtsn` / `rfkill_bt ... Error applying setting -22` | `&uart9` pinctrl-0 错含 `uart9m0_rtsn`，与 `wireless-bluetooth` 抢 GPIO4_C4；truth serial@febc0000 仅 xfer+ctsn | `&uart9 pinctrl-0 = <&uart9m0_xfer &uart9m0_ctsn>`；`wireless-bluetooth` 保留 rtsn（truth 0x1d5）；同时按 truth 把 `wifi_poweren_gpio` 从 `wireless-wlan` 移到 `pcie2x1l0 pinctrl-0`（truth fe170000 pinctrl-0=0x1ac），wlan pinctrl-0 仅 `wifi_host_wake_irq`（truth 0x1da） |
 | 属性漂移（非本次报错但同源核对）：`&sdio` 缺 `keep-power-in-suspend`、多 `mmc-hs400-enhanced-strobe` | truth `mmc@fe2d0000` 有 keep-power-in-suspend、无 enhanced-strobe（该属性属 `mmc@fe2e0000`） | `&sdio` 按 truth 补齐/删除，判据加负例锁死 |
 
-判据由 185 条增至 **204 条**（新增 CPU/OPP 供电组 10 条、pcie2x1l0 pinctrl、wlan pinctrl 唯一、蓝牙 rtsn、uart9 pinctrl 精确列表、sdio keep-power + 禁 enhanced-strobe、pwm3 active+组、vop/venc supply；`--selftest` 204/204 负例有效）。
+判据由 185 条增至 **204 条**（新增 CPU/OPP 供电组 10 条、pcie2x1l0 pinctrl、wlan pinctrl 唯一、蓝牙 rtsn、uart9 pinctrl 精确列表、sdio keep-power + 禁 enhanced-strobe、pwm3 active+组、vop/venc supply；`--selftest` 204/204 负例有效）。第二轮再增至 **210 条**（三路 PCIe compatible 正向+禁 `snps,dw-pcie` 6 条，见下节）。
 
 ### 已核对为内核/固件/发行层固定噪音（非 DTS 缺陷，按真值不造属性）
 
 | 日志（去重） | 归类与源码依据 |
 |---|---|
-| `dw-pcie fe150000/fe170000/fe190000: invalid resource / Failed to initialize host` + `probe failed -22` ×多次 | 通用 `snps,dw-pcie` 驱动先匹配试探失败，随后 `rk-pcie` 接手（确认 PCIe 枚举出 0004:40/41、0002:21 等设备）；节点 `compatible` 必须保留 `snps,dw-pcie`，属 6.1 双驱动固定噪音 |
+| `dw-pcie fe150000/fe170000/fe190000: invalid resource / Failed to initialize host` + `probe failed -22` ×多次 | 首轮判为通用 `snps,dw-pcie` 驱动先匹配试探失败、随后 `rk-pcie` 接手；**第二轮已定位可消除**：直接在三路启用节点覆写 `compatible = "rockchip,rk3588-pcie"` 只留 rk-pcie（见下节），不再作为不可修噪音保留 |
 | `rk-pcie ... invalid prsnt-gpios property` / `Looking up vpcie3v3-supply ... failed` / `fe150000: can't get current limit.` | `pcie-dw-rockchip.c` 中对可选属性 `dev_info` / `regulator_get_optional` 无则提示；`can't get current limit` 是 `vcc3v3_pcie30` 固定 regulator 无电流上限的 `dev_warn`；truth 三个节点本就无 prsnt-gpios / 仅 fe150000 有 vpcie3v3-supply，不补假属性 |
 | `rk806 spi2.0: no sleep-setting state / no reset-setting pinctrl state / no dvs-setting pinctrl state`、`shutdown-sequence missing! / vb-shutdown-sequence missing! / dvs-suspend-control-by missing!` | 6.1 `rk806-core.c` 对可选 pinctrl 态/可选序列属性的 `dev_err/dev_info`；truth rk806 仅 `default`+`pmic-power-off` 两态（0x142-0x146），6.1 官方 `rk3588-rk806-single.dtsi` 亦无这些态/属性，不造假态 |
 | `mpp_rkvdec2 fdc38100/fdc48100: shared_niu_a/h is not found!` + `rkvdec2_init:1198/1201: No niu aclk/hclk reset resource define` | 6.1 `mpp_rkvdec2.c` 的 `mpp_err` 提示（非 return）；基类 rkvdec reset-names 为 video_a/h/core，无 shared_niu，官方 EVB 同 |
 | `rk_gmac-dwmac fe1c0000: Can not read property: rx_delay.` / `set rx_delay to 0xffffffff` / `cannot get clock mac_clk_rx/mac_clk_tx/clk_mac_speed` / `IRQ eth_lpi not found` / `supply phy not found, using dummy regulator` | 6.1 `dwmac-rk.c` 对 `rx_delay`、RK3588 未提供的 3 个时钟、可选 `eth_lpi` IRQ 与 `phy` supply 的固定 `dev_err`；truth/基类 gmac1 仅 `tx_delay=0x43` 与 5 个 clocks（无 rx_delay/mac_clk_rx/tx/clk_mac_speed），不造属性/时钟 |
 | `mali fb000000.gpu: rockchip_pvtpll_set_volt_sel: error cfg clk_id=5 voltsel (-1)`；`RKNPU ... clk_id=6 voltsel (-1)` | `rockchip_opp_select.c` 调 SIP SMC `pvtpll_config`，返回 `res.a0=-1` 来自 ATF/固件侧不支持该 clk_id 的电压选择，非 DTS |
 | `RKNPU fdab0000.npu: can't request region for resource [mem 0xfdab0000-...]` ×3 | `rknpu_drv.c:1359-1367`：`devm_ioremap_resource` 返回 `-EBUSY` 后回退 `devm_ioremap`，驱动非致命；来源为平台资源占用，非 DTS |
-| `debugfs: Directory 'fb000000.gpu-mali' with parent 'vdd_gpu_s0' already present!`、`fdab0000.npu-rknpu` 同理、`vdd_gpu_s0/vdd_npu_s0: Failed to create debugfs directory` | 同一物理电源轨同时作主 supply 与 `mem-supply`（truth 即同轨）导致 regulator debugfs 同名目录提示，非功能错误 |
+| `debugfs: Directory 'fb000000.gpu-mali' with parent 'vdd_gpu_s0' already present!`、`fdab0000.npu-rknpu` 同理、`vdd_gpu_s0/vdd_npu_s0: Failed to create debugfs directory` | **第二轮更正根因**：`regulator/core.c:1926` 按 `"<dev>-<supply>"` 建 debugfs 目录；vendor 的 GPU/NPU 驱动自身与 OPP core 各自 `regulator_get` 一次同名 supply（kbase+`dev_pm_opp_set_regulators`；`rknpu_drv.c:1323`+`rknpu_devfreq.c:642`），第二次同名目录触发告警；非 DTS、非故障 |
 | `rockchip-thermal fec00000.tsadc: Missing rockchip,grf property` | `rockchip_thermal.c` 对可选 `rockchip,grf` 的 `dev_warn`；truth tsadc 与 6.1 基类均无该属性 |
 | `phy ... Looking up vbus-supply/phy-supply failed`、`pca953x 6-0020: supply vcc not found, using dummy regulator`、`dwhdmi ... avdd-0v9/avdd-1v8-supply failed`、`dwmmc fe2d0000 ... vmmc/vqmmc-supply failed`、`rockchip-pm-domain ... Looking up <pdu>-supply failed`（10+ 路） | 内核 `devm_regulator_get(_optional)` 对节点未声明 supply 的提示，驱动回退 dummy/可选（不阻断）；truth 这些节点本就未声明对应 supply 属性（5.10 未接），按"不造硬件事实"不补假供电映射；需实机功能验证时再按原理图补证 |
 | `arm-scmi firmware:scmi: Failed. SCMI protocol 17 not active.` | 固件 SCMI 协议表不含 protocol 17（Sensor），平台固件固定提示 |
@@ -183,6 +183,52 @@
 > **诚实结论**：DTS 层可修的 6 类错误已全部按 truth + 6.1 源码修复并加判据（185→204 条）；
 > 其余条目按驱动源码逐条核对为内核/固件/rootfs 固定噪音，不造 truth 外属性。修复后镜像需重新
 > 构建并**重刷实机**抓 journal 确认上述 6 类不再出现；未重刷验证前不得宣称"启动日志全零/百分百启动"。
+> **续**：2026-12-25 第二轮已重刷首轮 DTB（`03651b43…`）实证上述 6 类全部消失，并再修 `dw-pcie` 一类，见下节。
+
+## 2026-12-25 第二轮 iNextOS（vendor 6.1）实机日志复核
+
+用户重刷首轮构建 DTB（sha256 `03651b43…`，与 `25dbf8d` 真编译产物逐字节一致）后给出最新
+`journalctl -b -p err` 日志（92 行文本 / **81 err / 430 warning**，iNextOS-8USN，6.1.115-vendor-rk35xx，
+本次启动 12:33:31；本轮文件只含 err 级，不含全量 dmesg warning）。
+
+### 首轮 6 类修复实机实证
+
+首轮 6 类 DTS 修复的日志全部从新 err 中消失：
+`pwm3 ... No active pinctrl state`、`vop ... no regulator (vop)` / `failed to set opp config`、
+`rkvenc ... no regulator (venc)` / `failed to add venc devfreq`、`cpu cpu0 ... opp-microvolt (6) ... -22` /
+`OPP table can't be empty`、`pin gpio4-20 already requested by febc0000.serial` / `rfkill_bt ... -22`、
+以及 sdio 属性相关项；首轮修复方向已被实机日志确认。
+
+### 本轮 DTS 修复：PCIe compatible 只留 `rockchip,rk3588-pcie`（消除 dw-pcie 双驱动试探）
+
+| 日志错误（新 err） | 根因（6.1 vendor 源码） | 修复 |
+|---|---|---|
+| `dw-pcie fe150000/fe170000/fe190000.pcie: invalid resource`、`Failed to initialize host`（6 行；首轮 dmesg 还有 `probe ... failed with error -22`） | 基类 compat 是 `"rockchip,rk3588-pcie", "snps,dw-pcie"`；vendor 6.1 内建通用平台驱动 `pcie-designware-plat.c`（`builtin_platform_driver`，驱动名 `dw-pcie`）只 match `"snps,dw-pcie"`，其 `dw_pcie_host_init()` 按 reg-names `"dbi"`/`"config"` 取资源；RK3588 基类 3 段 reg-names 是 `"pcie-apb","pcie-dbi","config"` → 取 `"dbi"` 得 NULL → `devm_pci_remap_cfg_resource` 打 `invalid resource` 返回 `-EINVAL` → `Failed to initialize host`；随后 `pcie-dw-rockchip.c`（`rk-pcie`，match `rockchip,rk3588-pcie`，取 `pcie-dbi/pcie-apb`）才正常绑定 | `&pcie3x4`/`&pcie2x1l0`/`&pcie2x1l2` 覆写 `compatible = "rockchip,rk3588-pcie";`（去掉 fallback `snps,dw-pcie`），让 rk-pcie 唯一匹配；rk-pcie 驱动表/资源名/功能均不依赖该 fallback。`compatible` 属内核驱动契约、不属原厂硬件事实（`docs/框架标准.md §0.1`）；truth 双串仅作取证对照 |
+
+判据新增 6 条（三路各 `r_str_any rockchip,rk3588-pcie` + `r_str_none snps,dw-pcie`），总数 204 → **210 条**，
+`--selftest` **210/210** 负例有效（含“三路 compatible 带回 `snps,dw-pcie`”专项变体）；
+`docs/DTS节点适配通用标准.md` §2 的 PCIe 行同步该规则。
+
+### 本轮剩余日志逐条归类（内核/ATF/rootfs/固件固定噪音；不改 DTS、不造 truth 外属性）
+
+| 新日志条目（去重） | 归类与源码依据 |
+|---|---|
+| `rk806 spi2.0: no sleep-setting state / no reset-setting pinctrl state / no dvs-setting pinctrl state` | `rk806-core.c:637-655` 对可选 pinctrl 态 `"pmic-sleep"/"pmic-reset"/"pmic-dvs"` 的 `dev_err`（`sleep`/`dvs` 驱动只 lookup 未使用；`reset` 仅关机路径按需 select）；truth rk806 仅 `default`+`pmic-power-off`（0x142-0x146），6.1 官方 `rk3588-rk806-single.dtsi` 亦不定义这三态；不造 PMIC 状态 |
+| `rk_gmac-dwmac fe1c0000: Can not read property: rx_delay.` / `set rx_delay to 0xffffffff` / `cannot get clock mac_clk_rx/mac_clk_tx/clk_mac_speed` | `dwmac-rk.c:2788-2797` 无条件解析 `rx_delay`，缺则置 -1；本板 `phy-mode="rgmii-rxid"` 走 `set_to_rgmii(tx_delay, -1)` 忽略 rx_delay（2917/2928），功能无影响；truth 无 `rx_delay`、官方 EVB 同注释；这 3 个时钟在 RK3588 CRU 不存在（仅 CLK_GMAC_125M/50M 等），`rk_gmac_clk_init` 缺失只 `dev_err` 继续 |
+| `arm-scmi firmware:scmi: Failed. SCMI protocol 17 not active.` | 固件 SCMI 协议表不含 protocol 17（Sensor）；ATF/SCMI 固件固定提示 |
+| `mpp_rkvdec2 fdc38100/fdc48100.rkvdec-core: shared_niu_a/h is not found!` + `rkvdec2_init:1198/1201: No niu aclk/hclk reset resource define` | `mpp_common.c:642-672` 找不到 `niu_a/niu_h` 再找 `shared_niu_*`，都无则 `dev_err` 返回 NULL；`mpp_rkvdec2.c:1196-1201` 仅 `mpp_err` 不退出；truth 与 6.1 基类 rkvdec reset-names 均只有 `video_a/video_h/video_core/...`，无 niu 资源 |
+| `rockchip-vop2 fdd90000.vop: Supported VOP aclk dvfs, normal mode:500000000, reset mode:0, advanced mode:750000000` | **首轮修复后的正常信息**：`rockchip_drm_vop2.c:15095` 用 `dev_err` 打印（vendor 级别用错），仅当 `vop-supply`/OPP 成功建立才出现，不是故障 |
+| `debugfs: Directory 'fb000000.gpu-mali' with parent 'vdd_gpu_s0' already present!`、`'fdab0000.npu-rknpu' with parent 'vdd_npu_s0' already present!` | `drivers/regulator/core.c:1926` `create_regulator()` 按 `"<dev>-<supply>"` 建 debugfs 目录；GPU/NPU 驱动自身与 OPP core 各取一次同名 supply 句柄（kbase+`dev_pm_opp_set_regulators`；`rknpu_drv.c:1323`+`rknpu_devfreq.c:642`），第二次同名目录触发 debugfs 告警；非致命、与 DTS 无关 |
+| `mali fb000000.gpu/cpu cpu0/cpu cpu4/cpu cpu6/RKNPU ... rockchip_pvtpll_set_volt_sel: error cfg clk_id=5/0/2/3/6 voltsel (-1)` | `rockchip_opp_select.c:2062-2084` 向 ATF 发 SIP SMC `PVTPLL_VOLT_SEL`（`pvtpll_clk_id` 取节点首 clock id：0/2/3=CPU 簇、5=GPU、6=NPU），`res.a0=-1` 为 ATF 固件侧返回错误；无 DTS 开关可关，base OPP 表的 `rockchip,pvtm-pvtpll` 也不应删改；属 ATF 固件层 |
+| `RKNPU fdab0000.npu: can't request region for resource [mem 0xfdab0000/0xfdac0000/0xfdad0000-...]` ×3 | 硬件地址窗重叠：`rknpu_mmu` 的 IOMMU 寄存器 `iommu@fdab9000/fdaca000/fdada000` 落在 NPU core0/1/2 各自 64KB 窗口 `fdab0000/fdac0000/fdad0000` 内且先被 `rockchip-iommu` 用 `devm_request_mem_region` 占用；`rknpu_drv.c:1359-1375` 对 `-EBUSY` 明确回退 `devm_ioremap` 继续 probe，属设计内兼容 |
+| `mpp[pid]: mpp_platform: client 4 / client 12 driver is not ready!`（多次） | 用户态 libmpp `osal/mpp_platform.c:130-160` 比对自身 RK3588 `vcodec_type` 与内核上报位：client 4=`VPU_CLIENT_AV1DEC`、client 12=`VPU_CLIENT_AVSPLUS_DEC`（`osal/inc/mpp_dev_defs.h:14-32`）；truth 本板 `av1d@fdc70000` 与 `avsd-plus@fdb51000` 均 `disabled`，内核不上报这两位；按 truth 保持 disabled，属用户态期望与板级硬件事实差异，非 DTS 缺陷 |
+| `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` | CAN netdev 被 rootfs（roceos 尝试并入网桥）`ip link set up` 但未配 bitrate 的运行期提示；DTS 无法配 bit-timing；实板无 CAN 端子/收发器，保持原厂 okay |
+| `systemd-udevd 90-alsa-restore.rules GOTO ... has no matching label`、`systemd-tmpfiles /var/log/journal`、`blkmapd rpc_pipefs`、`[dhd] STATIC-MSG... / _dhd_module_init` | 发行版 udev 规则/系统服务与 bcmdhd 模块启动 printk，非 DTS |
+
+> **诚实结论（第二轮）**：首轮 6 类修复已在实机日志确认消失；本轮把最后一类 DTS 可修项（`dw-pcie` 双驱动试探 6 行）
+> 按 6.1 驱动契约修掉并加判据（210 条）。其余条目已按源码逐条归入内核/ATF/rootfs/固件固定噪音，未造 truth 外属性。
+> 新 DTB（本地真编译 sha256 `5aa7a7c0…`）仍需**重刷实机**抓 `journalctl -b -p err` 确认 `dw-pcie` 6 行消失，并核查 PCIe 设备（0004:41/0002:21）枚举正常；
+> 重刷验证前不得宣称"启动日志零错误/百分百启动"。
 
 ## 上板验收清单（未做之前不得宣称完成）
 
@@ -205,7 +251,7 @@ dmesg | grep -iE 'mali|rknpu|iommu'; cat /sys/kernel/debug/rknpu/load 2>/dev/nul
 
 ## 未实机验证项（诚实清单）
 
-1. **启动**：整机镜像尚未在 AIOT-3588IED 上启动验收，不能宣称可启动；2026-12-25 已按实机日志修正 6 类 DTS 缺陷（pwm3 active / vop-supply / rkvenc supply / CPU mem-supply / uart9+rfkill 引脚冲突 / sdio 属性），**需重刷新镜像抓 journal 复验**，其余条目为已归类的内核/固件/rootfs 固定噪音。
+1. **启动**：整机镜像尚未做完整功能验收，不能宣称可启动。2026-12-25 首轮修正 6 类 DTS 缺陷（pwm3 active / vop-supply / rkvenc supply / CPU mem-supply / uart9+rfkill 引脚冲突 / sdio 属性）已由实机重刷日志确认消失；第二轮再修 `dw-pcie` 双驱动（三路 PCIe compatible 只留 `rockchip,rk3588-pcie`）并新增 6 条判据（210 条），**需再重刷新 DTB 抓 journal 确认这 6 行消失并核对 PCIe 枚举**；其余条目为已归类的内核/ATF/固件/rootfs 固定噪音。
 2. **eth0/eth1 口序与管理口**：`order` 与 `admin_interface = eth0` 按硬件拓扑推定，需 `ip -br link` 实测核对。
 3. **PCIe 网卡（eth1）**：`pcie2x1l2` 网卡的具体型号与 vendor 6.1 驱动匹配需 `lspci -k` 确认。
 4. **AP6275P WiFi/蓝牙**：`bcmdhd` + 软链固件 + `wireless-wlan`/`wireless-bluetooth` 绑定均未上板验证；`verified=false`。
