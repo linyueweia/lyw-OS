@@ -82,49 +82,53 @@
 		};
 	};
 
-	/* ── 风扇：pwm3 (fd8b0030, pwm3m3 = GPIO1_A7) 20kHz ──────────────── */
+	/* ── 风扇：pwm3 (fd8b0030, pwm3m3 = GPIO1_A7) 20kHz ────────────────
+	 * 温控按仓库统一口径：16℃ 起转、42℃ 全速（与 dc-a588 / AI-733 一致）。
+	 * vendor 6.1 pwm-fan 由 rockchip,temp-trips 走 system monitor 通知调速；
+	 * 无该属性时 probe 会停在 max state（常全速），故必须写。 */
 	fan: pwm-fan {
 		compatible = "pwm-fan";
 		#cooling-cells = <2>;
 		pwms = <&pwm3 0 50000 0>;
 		cooling-levels = <0 50 100 150 200 255>;
+		rockchip,temp-trips = <16000 1 23000 2 30000 3 37000 4 42000 5>;
 		status = "okay";
 	};
 
-	/* ── 模拟声卡：ES8388 (i2c7 0x11) + i2s0_8ch ─────────────────────── */
+	/* ── 模拟声卡：ES8388 (i2c7 0x11) + i2s0_8ch（原厂 multicodecs-card 语义）──
+	 * 原厂 5.10 DTB：rockchip,multicodecs-card，卡名 rockchip-es8388；
+	 * hp-det-gpio = GPIO4_C2，hp-con-gpio = nca9555 pin14（耳机/外放切换）；
+	 * routing 含 Headphone Power / Speaker Power；同芯片蓝本 dc-a588 同写法。 */
 	analog_sound: es8388-sound {
-		compatible = "simple-audio-card";
-		pinctrl-names = "default";
-		pinctrl-0 = <&hp_det>;
-		simple-audio-card,name = "rockchip,es8388";
-		simple-audio-card,format = "i2s";
-		simple-audio-card,bitclock-master = <&masterdai>;
-		simple-audio-card,frame-master = <&masterdai>;
-		simple-audio-card,hp-det-gpios = <&gpio4 RK_PC2 GPIO_ACTIVE_HIGH>;
-		simple-audio-card,mclk-fs = <256>;
 		status = "okay";
-		simple-audio-card,routing =
+		compatible = "rockchip,multicodecs-card";
+		rockchip,card-name = "rockchip-es8388";
+		hp-det-gpio = <&gpio4 RK_PC2 GPIO_ACTIVE_HIGH>;
+		hp-con-gpio = <&nca9555 14 GPIO_ACTIVE_HIGH>;
+		rockchip,format = "i2s";
+		rockchip,mclk-fs = <256>;
+		rockchip,cpu = <&i2s0_8ch>;
+		rockchip,codec = <&es8388>;
+		rockchip,audio-routing =
 			"Headphone", "LOUT1",
 			"Headphone", "ROUT1",
 			"Speaker", "LOUT2",
 			"Speaker", "ROUT2",
+			"Headphone", "Headphone Power",
+			"Headphone", "Headphone Power",
+			"Speaker", "Speaker Power",
+			"Speaker", "Speaker Power",
 			"LINPUT1", "Main Mic",
 			"LINPUT2", "Main Mic",
 			"RINPUT1", "Headset Mic",
 			"RINPUT2", "Headset Mic";
-		simple-audio-card,widgets =
-			"Microphone", "Main Mic",
-			"Microphone", "Headset Mic",
-			"Headphone", "Headphone",
-			"Speaker", "Speaker";
+		pinctrl-names = "default";
+		pinctrl-0 = <&hp_det>;
 
-		simple-audio-card,cpu {
-			sound-dai = <&i2s0_8ch>;
-		};
-
-		masterdai: simple-audio-card,codec {
-			sound-dai = <&es8388>;
-			system-clock-frequency = <12288000>;
+		play-pause-key {
+			label = "playpause";
+			linux,code = <KEY_PLAYPAUSE>;
+			press-threshold-microvolt = <2000>;
 		};
 	};
 

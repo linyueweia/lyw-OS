@@ -16,8 +16,19 @@
 | 无线 | AP6275P（BCM43752，PCIe `pcie2x1l0`，`bcmdhd`，wlan0）；`verified=false` |
 
 > 范围说明：**4G/5G 属副板功能，主板不配置**（原厂 DTB 亦无 4G/5G 节点/引脚，主板 DTS 不保留任何 4G/5G 配置）。
-> 原厂 camera 子系统（rkcif/rkisp/csi2-dphy）是 EVB 默认模板且无任何 sensor 节点，板级保持 disabled。
 > 硬件事实唯一来源为原厂 DTB 原件 `c7a69d71…`（`linyueweia/aiot-3588ied-factory-hardware-facts`），不再引用其它来源。
+
+### 原厂启用、但 vendor 6.1 无驱动/未支持的外设（按原厂事实记录，板级不臆造）
+
+| 原厂节点/引脚 | 原厂事实 | vendor 6.1 现状 |
+|---|---|---|
+| `pwm3/ir_key1`（`rockchip,remotectl-pwm`） | 红外遥控接收，与 `pwm-fan` 复用 pwm3（usercode 0xff00 + 键表） | 6.1 无 remotectl-pwm 私有驱动；pwm3 只作 `pwm-fan` 输出，红外未支持 |
+| `smdtio`（`smdt,smdtio`） | 视美泰私有 IO：`led1-4` = nca9555 pin 8/7/4/1、`breathe_led` pin6、`usb0_power` pin0、`io1-4` pin 9-12、`xr21v1414` GPIO 扩展（xr_io*） | 6.1 无 `smdt,smdtio` 驱动；4 颗面板灯已用标准 `gpio-leds` 映射，`breathe_led`/`usb0_power`/`io1-4`/`xr_io*` 未支持 |
+| `i2c@feac0000`（i2c4，原厂 disabled） | `mpu6500_acc`/`mpu6500_gyro`（0x68）、`stk3332` 光感/接近（0x47） | 6.1 无对应 Android 传感器驱动，i2c4 保持 disabled |
+| `i2c@feca0000`（i2c5，原厂 okay） | `tp2855@44`、`tp2855_2@47`、`tp2912@45`（techpoint 视频解码） | 6.1 无 techpoint 驱动；camera 子系统（rkcif/rkisp/csi2-dphy0/3）按 disabled，未支持 |
+| `hdmiin-sound` / `hdmiin-dc` | 原厂 okay，但 `hdmirx-controller@fdee0000` 本身 disabled | 无 HDMI-in 硬件通路，板级不建 |
+| `bt1120-panel` / `route-rgb` | 原厂 `route-rgb` okay（BT1120 面板模板，无板载屏） | 无面板节点，RGB 路由保持 disabled |
+| `test-power` | 原厂测试节点（无硬件描述） | 不建 |
 
 ## 板级事实（全部可追到 `truth/facts.md` 或原厂 DTB）
 
@@ -31,9 +42,9 @@
 | SATA | 三路 `sata@fe210000/fe220000/fe230000` 原厂全 disabled，保持关闭 |
 | 存储 | eMMC `mmc@fe2e0000`（bus-width 8，HS400 ES）；SDIO 主控 `mmc@fe2d0000`（bus-width 4，non-removable，`mmc-pwrseq = sdio_pwrseq`）；TF `mmc@fe2c0000`（bus-width 4，no-sdio/no-mmc） |
 | 显示 | HDMI1 `hdmi@fdea0000` ok（enable GPIO1_C6，pinctrl hdmim1_tx1_cec / hdmim0_tx1_hpd / hdmim2_tx1_scl / hdmim2_tx1_sda，接 hdptxphy_hdmi1）；DP0 `dp@fde50000` ok（经 `usbdp_phy0`，`dp-lane-mux = <0 1 2 3>`，sbu1 GPIO4_B1，sbu2 GPIO0_D1）；HDMI0 / eDP0 / hdptxphy0 / hdptxphy1 / hdmiphy@fed60000 全 disabled |
-| 面板 LED | 4 颗都在 nca9555（i2c6@0x20）扩展 IO：`sys`(pin 8, heartbeat)、`pwr`(pin 7, default-on/on)、`data`(pin 4, off)、`g4`(pin 1, off) |
-| 风扇 | `pwm@fd8b0030`（pwm3，20kHz）+ `pwm-fan`（cooling-levels 0..255） |
-| 音频 | ES8388（i2c7@0x11）+ `es8388-sound`（simple-audio-card，hp-det GPIO4_C2，mclk-fs 256）；`hdmi1-sound`（rockchip,hdmi，mclk-fs 128） |
+| 面板 LED | 4 颗都在 nca9555（i2c6@0x20）扩展 IO（原厂 `smdtio` 明确 `led1-4` = pin 8/7/4/1）：`sys`(pin 8, heartbeat)、`pwr`(pin 7, default-on/on)、`data`(pin 4, off)、`g4`(pin 1, off) |
+| 风扇 | `pwm@fd8b0030`（pwm3，20kHz）+ `pwm-fan`（cooling-levels 0..255，`rockchip,temp-trips` 16℃起转/42℃全速，仓库统一口径） |
+| 音频 | ES8388（i2c7@0x11）+ `es8388-sound`（`rockchip,multicodecs-card`，卡名 `rockchip-es8388`，hp-det GPIO4_C2，hp-con = nca9555 pin14，play-pause-key，mclk-fs 256，路由含 Headphone/Speaker Power）；`hdmi1-sound`（rockchip,hdmi，mclk-fs 128） |
 | 供电 | `vcc5v0-host`（无 GPIO，always-on/boot-on）；`vcc3v3-pcie30`、`vbus5v0-typec` 等按原厂启用事实保留；原厂无 `wifi-wl-reg-on`，AP6275P 3.3V 由 `wireless-wlan` 的 `WIFI,poweren_gpio` 上电 |
 | RTC / MCU | HYM8563（i2c6@0x51，wakeup-source）；SMDT MCU STM8S00K3（i2c6@0x62，`smdtmcu,STM8S00K3`）—— 看门狗由 MCU 承担，需用户态喂狗 |
 | 蓝牙 | `wireless-bluetooth`（bluetooth-platdata）：复位 GPIO2_PC1、唤醒 GPIO1_PC4、host_wake GPIO0_PA0、UART RTS GPIO4_PC4 低有效、32k 时钟取 HYM8563 |
@@ -84,7 +95,7 @@
 | `truth/facts.md` | 原厂 DTB 自动提取的硬件事实表 |
 | `docs/README.md` | 本文件 |
 | `LEGACY-README.md` | 旧 `linyueweia/lyw-fn` 仓 AIOT-3588IED 的 README 原文（历史留档，路径是旧布局） |
-| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（177 条，`--selftest` 正例全绿 + 每条负例有效） |
+| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（184 条，`--selftest` 正例全绿 + 每条负例有效） |
 
 ## 判据与门禁
 
@@ -121,10 +132,13 @@ dmesg | grep -iE 'mali|rknpu|iommu'; cat /sys/kernel/debug/rknpu/load 2>/dev/nul
 3. **PCIe 网卡（eth1）**：`pcie2x1l2` 网卡的具体型号与 vendor 6.1 驱动匹配需 `lspci -k` 确认。
 4. **AP6275P WiFi/蓝牙**：`bcmdhd` + 软链固件 + `wireless-wlan`/`wireless-bluetooth` 绑定均未上板验证；`verified=false`。
 5. **SMDT MCU 看门狗与稳定 MAC 服务**：`smdt_wdt` 喂狗周期、`i2c-6 0x62` 地址、set-mac 派生出的口序均待实机确认；对应偏离登记仍为 `pending-verify`。
-6. **LED 映射**：`sys/pwr/data/g4` 与丝印对应按原厂 nca9555 引脚推定，需 `/sys/class/leds/` 核对。
+6. **LED 映射**：`sys/pwr/data/g4` 取原厂 `smdtio` 的 `led1-4`（nca9555 pin 8/7/4/1），丝印对应需 `/sys/class/leds/` 核对。
 7. **GMAC1 PHY**：复位 GPIO3_B7、PHY@1、`tx_delay=0x43` 来自原厂事实，仍需看 probe 与打流。
 8. **Type-C DP / FUSB302 PD**：fusb302 + usb-c-connector + 端点/role-switch 已按 6.1 参考板声明并通过静态判据，但 PD 协商、角色切换、DP Alt-Mode 热插拔均未上板验证；还需 `zcat /proc/config.gz | grep FUSB302` 确认镜像内核启用该驱动。
 9. **TF / SATA**：TF 卡识别与 SATA 是否可用需实机确认（原厂 SATA 全 disabled）。
 10. **USB3 资源共用**：`usbhost3_0` 与 `pcie2x1l2` 共用 combphy 资源，需实机确认同时 okay 不冲突。
 11. **`av1d` 是否需打开**：当前保持原厂 disabled；若实机需要 AV1 硬解再显式打开并补判据。
 12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 已按原厂 okay，但硬编/转码实机出流、CAN0/CAN2 引脚外接与收发、`rockchip-suspend` 挂起唤醒均未验证；`can1` 与 `i2s5_8ch` 按原厂保持 disabled。
+13. **音频增强项**：`es8388-sound` 的 `hp-con-gpio`（nca9555 pin14 耳机/外放切换）、`play-pause-key`（原厂未配 `io-channels`，6.1 multicodecs 驱动无 ADC 通道时不注册按键）、Headphone/Speaker Power 路由均按原厂声明，需上板实测出声与耳机切换。
+14. **风扇温控**：`rockchip,temp-trips` 16/23/30/37/42℃ 五段（仓库统一 16–42℃ 口径）需上板用 `cat /sys/class/hwmon/hwmon*/pwm*` 与温升验证；原厂 5.10 只有 `pwms`，无温控曲线。
+15. **未支持外设**：红外 `ir_key1`、`smdtio` 私有 IO（`breathe_led`/`usb0_power`/`io1-4`/`xr21v1414`）、i2c4 传感器、i2c5 `tp2855/tp2912` 视频解码、HDMI-in、BT1120 面板在 vendor 6.1 无驱动/无硬件通路，未支持（详见上文范围说明）。
