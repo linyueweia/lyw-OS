@@ -1,9 +1,10 @@
 # 视美泰 AIoT-3588IED（RK3588J）（`aiot-3588ied`）· iNextOS 板级入口
 
-> 状态：**实机验收完成**（2026-12-25 第四轮重刷 AV1 启用 DTB `b42aef07…`，用户实机确认“完美了，实机验收完毕”）：
-> 四轮 DTS 修复（6 类契约 / 三路 PCIe compatible / AV1 解码启用）均已上板生效，`journalctl -b -p err` 两轮修复项清零，
-> 剩余均为已登记固定噪音（AV1 启用后 `client 4` 14 行消失，约 61 行）；启动与整机功能验收通过（`[wireless].verified = true`）。
-> 验收命令清单见文末（保留作回归复核）。
+> 状态：**实机验收完成**（2026-12-26 主板范围对齐 `lyw-fn`：只适配主板功能、副板功能关闭；新 DTB sha256 `b2242b75…` 实机验证通过）：
+> 2026-12-25 四轮 DTS 修复（6 类契约 / 三路 PCIe compatible / AV1 解码启用）+ 2026-12-26 副板功能关闭
+> （蓝牙 / ES8388 模拟音频 / Type-C DP Alt-Mode / `adc-keys` / 未用总线）均已上板生效；
+> `journalctl -b -p err` 59 行全为已登记固定噪音（较关闭前 63 行再少 4 行 ALSA udev GOTO），
+> 失败服务 0；启动与主板功能验收通过（`[wireless].verified = true`）。验收命令清单见文末（保留作回归复核）。
 
 | 项 | 值 |
 |---|---|
@@ -17,7 +18,12 @@
 | 网口 | eth0 = 板载 GMAC1 `fe1c0000.ethernet`（RGMII-RXID，PHY@1，复位 GPIO3_B7）；eth1 = PCIe 网卡 `0004:41:00.0`（`pcie2x1l2`）；管理口 eth0（`192.168.100.1`） |
 | 无线 | AP6275P（BCM43752，PCIe `pcie2x1l0`，`bcmdhd`，wlan0）；`verified=true`（2026-12-25 实机验收通过） |
 
-> 范围说明：**4G/5G 属副板功能，主板不配置**（原厂 DTB 亦无 4G/5G 节点/引脚，主板 DTS 不保留任何 4G/5G 配置）。
+> 范围说明：**只适配主板功能，副板/非主板功能不配置并关闭**（对齐 `lyw-fn` 主板口径）：
+> 蓝牙（AP6275P BT，`wireless-bluetooth` / `uart9`）、ES8388 模拟音频（`i2c7` / `i2s0` / `i2s7` / `es8388-sound` /
+> `hp-det`）、Type-C DP Alt-Mode（`dp0` / `usbdp_phy0` DP 部分）、`adc-keys`（`saradc`）以及未用总线
+> （`i2c3` / `i2c8` / `uart0/1/4/7`）全部关闭或不存在；4G/5G 同样不配置。
+> 保留的主板功能：GMAC1 + PCIe 三路、双 eMMC + TF、HDMI1 + HDMI1 声卡、LED×4、pwm-fan、RTC、nca9555、
+> SMDT MCU、recovery `gpio-keys`、Type-C USB 角色/方向切换（`fusb302`）、AP6275P WiFi、调试 `uart2`。
 > 硬件事实唯一来源为原厂 DTB 原件 `c7a69d71…`（`linyueweia/aiot-3588ied-factory-hardware-facts`），不再引用其它来源。
 
 ### 实板功能对照（AIoT-3588IED REV:1.1 / 2024-03-01，按实板照片逐项核对）
@@ -29,27 +35,28 @@
 |---|---|---|---|
 | 前面板 2× RJ45（带链路灯） | 2 个千兆网口 | eth0 = GMAC1 `fe1c0000`（PHY@1，复位 GPIO3_B7）；eth1 = `pcie2x1l2` PCIe 网卡（复位 GPIO1_B4） | ✓ 已配；口序/网卡型号实机验收通过（2026-12-25） |
 | 前面板 HDMI | 1× HDMI Type-A（竖插，仅输出） | `hdmi1`（fdea0000）+ `hdmi1-sound`；`hdmi0` disabled | ✓ |
-| 前面板 USB-C | 1× Type-C | `usbdrd3_0`（dwc3_0 otg）+ `fusb302@22` PD + `dp0`（经 `usbdp_phy0`，DP Alt-Mode） | ✓ |
+| 前面板 USB-C | 1× Type-C | `usbdrd3_0`（dwc3_0 otg）+ `fusb302@22` + `usb-c-connector` 仅 USB 角色/方向切换（orientation）+ `u2phy0_otg typec-vbus-det`；`dp0` / DP Alt-Mode 关闭 | ✓ USB 角色切换（2026-12-26 复核）；DP 不配置 |
 | 前面板 USB-A ×3 | 1× USB3 蓝口（与 USB2 堆叠）+ 2× USB2 | `usbhost3_0`（USB3）+ `usbdrd3_1`（host）+ `u2phy2/3` + EHCI/OHCI | ✓ |
 | 前面板 4 颗状态灯 | 2 绿 + 2 红/绿 | `gpio-leds`：`sys`/`pwr`/`data`/`g4`（nca9555 pin 8/7/4/1） | ✓ |
 | 板载 TF 卡座（丝印 TF） | 1× microSD | `sdmmc`（fe2c0000，no-sdio/no-mmc） | ✓ |
 | 板载 M.2 #1（丝印 `M.2 SSD`） | M.2 NVMe | `pcie3x4`（复位 nca9555 pin15） | ✓ |
 | 板载 M.2 #2（AP6275P 旁） | 扩展槽（原厂未启用） | `pcie2x1l1` disabled | ✓ 不配置 |
-| AP6275P 模块 + 2× IPEX | WiFi/BT | `pcie2x1l0` + `wireless-wlan`/`wireless-bluetooth` + `uart9` | ✓ 实机验收通过（2026-12-25） |
+| AP6275P 模块 + 2× IPEX | WiFi（蓝牙属副板功能） | `pcie2x1l0` + `wireless-wlan`；蓝牙不配置（`wireless-bluetooth` 不存在、`pinctrl/wireless-bluetooth` 不存在、`uart9` disabled） | ✓ WiFi 实机验收通过；蓝牙关闭（2026-12-26） |
 | 板载双 eMMC | 实板共 2 颗：底面 SoC 下方 1 颗 + 顶面 1 颗 | `sdhci`（fe2e0000，8-bit HS400 ES，`mmc0`）+ `sdio`（fe2d0000，4-bit non-removable，`supports-emmc`，`mmc-pwrseq = sdio_pwrseq`，HS400 ES，`mmc1`） | ✓ 已配 |
 | RTC 电池座 + HYM8563 | 纽扣电池 + 芯片 | `rtc@51`（i2c6，wakeup-source） | ✓ |
 | SMDT MCU | STM8S00K3（i2c6@0x62） | `smdtmcu` + `smdt_wdt` 用户态喂狗 | ✓ 实机验收通过（2026-12-25） |
 | 风扇座（丝印 FAN） | 4pin | `pwm3`（20kHz）+ `pwm-fan`（16–42℃ 温控） | ✓ |
-| 喇叭座 2×4（丝印 4R(1-2)/4R(4-5)） | 两路 4Ω 喇叭 | `es8388-sound`（Headphone/Speaker 路由） | ✓ |
-| MIC 座 2pin（丝印 MIC） | 1 路麦克风 | `es8388-sound`（Main Mic LINPUT1/2） | ✓ |
+| 喇叭座 2×4（丝印 4R(1-2)/4R(4-5)） | 两路 4Ω 喇叭 | 非主板功能：ES8388 模拟音频不配置（`es8388-sound`/`audio-codec@11` 不存在，`i2c7`/`i2s0`/`i2s7` disabled） | — 不配置（副板功能关闭） |
+| MIC 座 2pin（丝印 MIC） | 1 路麦克风 | 同上，ES8388 模拟音频关闭（无 `hp-det`/`play-pause-key`） | — 不配置（副板功能关闭） |
 | 2× 红色 4pin（右缘） | 12V/5V 电源输出座（丝印不可辨，疑 SATA 供电） | `sata0/1/2` 全 disabled（实板无 SATA 数据口） | ✓ 不配置 |
 | 排针 PWR-ON / 12V（底面） | 电源输入/开关 | regulator（12V 输入） | ✓ |
-| MASKROM 按键 / Debugport（底面） | 按键 + 2pin 串口 | `uart2`（ttyS2 1500000n8） | ✓ |
+| MASKROM 按键 / Debugport（底面） | 按键 + 2pin 串口 | `gpio-keys`（recovery 键）+ `uart2`（ttyS2 1500000n8） | ✓ |
 | FPC 排线座（左缘） | 副板/扩展排线座 | 无节点（副板功能不配置） | — |
 | 4G/5G | 副板功能 | 无节点 | ✓ 不配置 |
+| 副板/非主板扩展（蓝牙、ES8388 模拟音频、Type-C DP Alt-Mode、`adc-keys`、未用总线） | 副板功能 | 全部关闭/不配置：`wireless-bluetooth`/`es8388-sound`/`adc-keys` 及 pinctrl 组不存在；`uart9`/`i2c3`/`i2c7`/`i2c8`/`uart0/1/4/7`/`i2s0/5/7`/`saradc`/`dp0`/`usbdp_phy0_dp`/`route_dp0` disabled；`usb-c-connector` 无 `mode-switch`/`altmodes`/`port@1`，`usbdp_phy0` 无 DP 属性与 `endpoint@1` | ✓ 关闭（2026-12-26） |
 
-> 音频说明：实板没有 3.5mm 耳机座，模拟音频只从 2×4 4R 喇叭座与 2pin MIC 座引出；
-> `hp-det`（GPIO4_C2）/`hp-con`（nca9555 pin14）按原厂保留，用于两路 4Ω 输出切换。
+> 音频说明：实板没有 3.5mm 耳机座；模拟音频（2×4 4R 喇叭座与 2pin MIC 座，原厂 ES8388）属副板/非主板功能，
+> 按对齐 `lyw-fn` 主板口径关闭（2026-12-26）；仅保留主板 HDMI1 声卡（`hdmi1-sound` + `i2s6_8ch`）。
 
 ### 原厂 DTB 有节点、但实板无接口/未贴片的外设（不配置）
 
@@ -63,7 +70,10 @@
 | `pwm3/ir_key1`（`rockchip,remotectl-pwm`） | 红外遥控（与 pwm-fan 复用 pwm3） | 实板前面板无红外接收头 | 不建；pwm3 只作 `pwm-fan` |
 | `smdtio`（`smdt,smdtio`） | `led1-4` = nca9555 pin 8/7/4/1、`breathe_led` pin6、`usb0_power` pin0、`io1-4` pin 9-12、`xr21v1414` | 实板仅 4 颗面板灯与 MCU 实际使用，其余无对应器件 | 4 灯用标准 `gpio-leds`；其余不建 |
 | `can@fea50000`（DTS &can0 = OS can0）/ `can@fea70000`（DTS &can2 = OS can1） | 原厂 okay（m0 引脚） | 实板无 CAN 端子/收发器（仅 SoC 引脚），OS 看到的 can0/can1 两个接口均无用 | **板级三路全 disabled**（&can0/&can1/&can2 全关，OS can0/can1 不再出现；原厂 truth 取证不动，见 truth/README） |
-| `adc-keys`（back/menu/volume±） | 原厂 4 个 ADC 按键 | 实板只有 MASKROM/Debug 按键，无音量键 | 不建 |
+| `adc-keys`（back/menu/volume±） | 原厂 4 个 ADC 按键 | 实板只有 MASKROM/Debug 按键，无音量键 | 不建；`adc-keys` 不存在，`saradc` disabled（2026-12-26 副板功能关闭） |
+| `wireless-bluetooth` + `uart9` | 原厂 AP6275P 蓝牙（bluetooth-platdata） | 蓝牙属副板功能，主板不配置 | 不建；`wireless-bluetooth`/pinctrl 组不存在，`uart9` disabled |
+| `i2c7` ES8388 + `es8388-sound` + `i2s0`/`i2s7` | 原厂模拟声卡（multicodecs-card） | 模拟音频属副板功能，主板不配置 | 不建；i2c7/i2s0/i2s7 disabled，`es8388-sound`/`audio-codec@11`/`pinctrl/headphone` 不存在 |
+| `dp0` / Type-C DP Alt-Mode（`mode-switch`/`altmodes`/`port@1`） | 原厂 DP0 okay | 副板 DP 功能；Type-C 仅保留 USB 角色切换 | `dp0`/`dp0_in_vp2`/`route_dp0`/`usbdp_phy0_dp` disabled；DP 属性与端点全部移除 |
 | `test-power` | 原厂测试节点（无硬件描述） | 无对应器件 | 不建 |
 
 ## 板级事实（全部可追到 `truth/facts.md` 或原厂 DTB）
@@ -77,36 +87,40 @@
 | PCIe | `fe150000` pcie3x4（复位 nca9555 pin15，3.3V 由 `vcc3v3-pcie30` 供）；`fe170000` pcie2x1l0 = AP6275P 宿主（复位 GPIO3_C6，`pinctrl-0 = <&wifi_poweren_gpio>`（truth fe170000 pinctrl-0 = wifi-poweren-gpio，GPIO1_A5 func0 pull-up），`rockchip,perst-inactive-ms = 1000`；3.3V 由 `wireless-wlan` 的 `WIFI,poweren_gpio`（GPIO1_PA5，rfkill-wlan 驱动）上电，与原厂一致，不自造 regulator/vpcie3v3-supply）；`fe180000` disabled；`fe190000` pcie2x1l2 ok |
 | SATA | 三路 `sata@fe210000/fe220000/fe230000` 原厂全 disabled，保持关闭 |
 | 存储 | 双 eMMC：`mmc@fe2e0000`（sdhci，bus-width 8，HS400 ES，`mmc-hs400-enhanced-strobe`，底面 1 颗）+ `mmc@fe2d0000`（sdio，bus-width 4，non-removable，`supports-emmc`，`mmc-pwrseq = sdio_pwrseq`，HS400 1.8V + `keep-power-in-suspend`，**无** enhanced-strobe，顶面 1 颗）；TF `mmc@fe2c0000`（bus-width 4，no-sdio/no-mmc） |
-| 显示 | HDMI1 `hdmi@fdea0000` ok（enable GPIO1_C6，pinctrl hdmim1_tx1_cec / hdmim0_tx1_hpd / hdmim2_tx1_scl / hdmim2_tx1_sda，接 hdptxphy_hdmi1）；DP0 `dp@fde50000` ok（经 `usbdp_phy0`，`dp-lane-mux = <0 1 2 3>`，sbu1 GPIO4_B1，sbu2 GPIO0_D1）；HDMI0 / eDP0 / hdptxphy0 / hdptxphy1 / hdmiphy@fed60000 全 disabled |
+| 显示 | 仅主板 HDMI1：`hdmi@fdea0000` ok（enable GPIO1_PC6，pinctrl hdmim1_tx1_cec / hdmim0_tx1_hpd / hdmim2_tx1_scl / hdmim2_tx1_sda，接 hdptxphy_hdmi1）；DP0 `dp@fde50000` **disabled**（Type-C DP Alt-Mode 属副板功能关闭）：`dp0_in_vp2`（`/dp@fde50000/ports/port@0/endpoint@2`）/`usbdp_phy0_dp`（`/phy@fed80000/dp-port`）/`route_dp0` 均 disabled；`usbdp_phy0` 仅 `orientation-switch` + `endpoint@0` ↔ `usbc0_orien_sw`，无 `rockchip,dp-lane-mux`/`sbu1-dc-gpios`/`sbu2-dc-gpios`/`svid`/`endpoint@1`；HDMI0 / eDP0 / hdptxphy0 / hdptxphy1 / hdmiphy@fed60000 全 disabled |
 | 面板 LED | 4 颗都在 nca9555（i2c6@0x20）扩展 IO（原厂 `smdtio` 明确 `led1-4` = pin 8/7/4/1）：`sys`(pin 8, heartbeat)、`pwr`(pin 7, default-on/on)、`data`(pin 4, off)、`g4`(pin 1, off) |
 | 风扇 | `pwm@fd8b0030`（pwm3，20kHz，`pinctrl-names = "active"` + `pwm3m3_pins` 对应 truth 0x68 GPIO1_A7 func11）+ `pwm-fan`（cooling-levels 0..255，`rockchip,temp-trips` 16℃起转/42℃全速，仓库统一口径） |
-| 音频 | ES8388（i2c7@0x11）+ `es8388-sound`（`rockchip,multicodecs-card`，卡名 `rockchip-es8388`，hp-det GPIO4_C2，hp-con = nca9555 pin14，play-pause-key，mclk-fs 256，路由含 Headphone/Speaker Power）；`hdmi1-sound`（rockchip,hdmi，mclk-fs 128）。实板为 2×4 4R 喇叭座（4R(1-2)/4R(4-5)）+ 2pin MIC 座，**无 3.5mm 耳机座** |
+| 音频 | 仅主板 HDMI1 声卡：`hdmi1-sound`（`rockchip,hdmi`，`rockchip,card-name = rockchip-hdmi1`，mclk-fs 128，`rockchip,cpu = <&i2s6_8ch>`）+ `i2s@fddf4000`（i2s6_8ch）okay（`aplay -l` 仅 `card0 rockchiphdmi1`）。ES8388 模拟音频（`i2c7@0x11`/`es8388-sound`/`i2s0`/`i2s7`/`hp-det`）属副板/非主板功能，不配置：`i2c7`/`i2s0`/`i2s7` disabled，`es8388-sound`/`audio-codec@11`/`pinctrl/headphone` 不存在（2026-12-26 关闭） |
 | 供电 | `vcc5v0-host`（无 GPIO，always-on/boot-on）；`vcc3v3-pcie30`、`vbus5v0-typec` 等按原厂启用事实保留；原厂无 `wifi-wl-reg-on`，AP6275P 3.3V 由 `wireless-wlan` 的 `WIFI,poweren_gpio` 上电 |
 | RTC / MCU | HYM8563（i2c6@0x51，wakeup-source）；SMDT MCU STM8S00K3（i2c6@0x62，`smdtmcu,STM8S00K3`）—— 看门狗由 MCU 承担，需用户态喂狗 |
-| 蓝牙 | `wireless-bluetooth`（bluetooth-platdata）：pinctrl-0 = uart9m0_rtsn + bt_reset/bt_wake/bt_irq（truth 0x1d5-0x1d8），pinctrl-1 = uart9m0_rtsn_gpio；复位 GPIO2_PC1、唤醒 GPIO1_PC4、host_wake GPIO0_PA0、UART RTS GPIO4_PC4 低有效、32k 时钟取 HYM8563；`uart9` pinctrl-0 仅 uart9m0_xfer + uart9m0_ctsn（truth febc0000 0x154/0x155，不含 rtsn，避免抢 GPIO4_C4） |
+| 蓝牙 / 无线 | WiFi 保留 `wireless-wlan`（`wlan-platdata`，`wifi_chip_type = ap6275p`，`WIFI,host_wake_irq`/`poweren_gpio`，pinctrl-0 仅 `wifi-host-wake-irq`）；**蓝牙属副板功能不配置**：`wireless-bluetooth` 节点与 `pinctrl/wireless-bluetooth` 组不存在、`uart9` disabled（2026-12-26 关闭） |
 | 看门狗 | SoC `watchdog@feaf0000` 显式 disabled（原厂即关闭） |
 | 加速器 | GPU `arm,mali-bifrost`（kbase，`mali-supply`/`mem-supply` 同轨 vdd_gpu_s0）；NPU `rockchip,rk3588-rknpu` + IOMMU（`rknpu-supply`/`mem-supply` 同轨 vdd_npu_s0）；rkvenc0/1 `venc-supply` + `mem-supply` 同取 DCDC_REG4 `vdd_vdenc_s0`（truth 仅单轨 vdd_vdenc_s0，6.1 双元组 OPP 契约）；VOP `vop-supply = <&vdd_log_s0>`（truth DCDC_REG3，6.1 vop OPP 契约）；**AV1D 板级启用 okay**（truth 节点资源完整 + 6.1 内建 `CONFIG_ROCKCHIP_MPP_AV1DEC=y`、用户要求 AV1 硬解；详见下文 AV1 启用节）；JPEGE（`jpege-ccu` + 4 core）、RGA3（2 core）、RGA2、VEPU 按原厂 okay；AVSD 保持原厂 disabled（6.1 无 AVS+ 驱动） |
 | CPU 供电 | truth 仅每簇首核带 supply：`cpu@0`（`cpu-supply`/`mem-supply` = vdd_cpu_lit_s0 0x12）、`cpu@400`（均 vdd_cpu_big0_s0 0x18）、`cpu@600`（均 vdd_cpu_big1_s0 0x1c）；从核不写 supply（与真相/6.1 EVB 一致；6.1 cluster OPP 为双元组，缺 mem-supply 会 -EINVAL） |
-| 媒体 / CAN / 休眠 | 原厂 5.10 启用 `jpege-ccu`/`jpege-core@fdba0000..fdbac000`、`rga@fdb60000/7000/8000`、`vepu@fdb50000`，`i2s@fddf0000`（i2s5_8ch）disabled；`rockchip-suspend` okay（sleep-mode-config=0x5 = ARMPD\|ARMOFF_DDRPD，wakeup-config=0x100 仅 GPIO）。vendor 6.1 公共层这些节点默认 disabled，板级按原厂打开/关闭。**CAN**：实板无 CAN 端子/收发器，OS 侧 `can0`（`fea50000`，DTS `&can0`）与 `can1`（`fea70000`，DTS `&can2`）均为无用接口，**板级 `&can0/&can1/&can2` 三路全 disabled**（原厂 truth 的 can0/can2 okay 属取证记录，板级覆盖登记偏离） |
-| USB | `usbdrd3_0`（dwc3_0，dr_mode=otg）、`usbdrd3_1`（dwc3_1，host）、`usbhost3_0` 均 okay；`usbdp_phy0/1` 与 u3 口 okay |
+| 媒体 / CAN / 休眠 | 原厂 5.10 启用 `jpege-ccu`/`jpege-core@fdba0000..fdbac000`、`rga@fdb60000/7000/8000`、`vepu@fdb50000`，`i2s@fddf0000`（i2s5_8ch）/`i2s@fe470000`（i2s0）/`i2s@fddf8000`（i2s7）disabled；`rockchip-suspend` okay（sleep-mode-config=0x5 = ARMPD\|ARMOFF_DDRPD，wakeup-config=0x100 仅 GPIO）。vendor 6.1 公共层这些节点默认 disabled，板级按原厂打开/关闭。**CAN**：实板无 CAN 端子/收发器，OS 侧 `can0`（`fea50000`，DTS `&can0`）与 `can1`（`fea70000`，DTS `&can2`）均为无用接口，**板级 `&can0/&can1/&can2` 三路全 disabled**（原厂 truth 的 can0/can2 okay 属取证记录，板级覆盖登记偏离） |
+| 未用总线 / ADC / 按键 | `i2c@feab0000`（i2c3）、`i2c@fec90000`（i2c7）、`i2c@feca0000`（i2c8）、`serial@fd890000`（uart0）/`@feb40000`（uart1）/`@feb70000`（uart4）/`@feba0000`（uart7）/`@febc0000`（uart9）、`saradc@fec10000` 全部 **disabled**；`adc-keys` 不存在（仅保留 recovery `gpio-keys`） |
+| USB | `usbdrd3_0`（dwc3_0，dr_mode=otg）、`usbdrd3_1`（dwc3_1，host）、`usbhost3_0` 均 okay；`usbdp_phy0/1` 与 u3 口 okay，`usbdp_phy0` 仅 `orientation-switch` + `endpoint@0`（DP 部分关闭）；`u2phy0_otg` 保留 `rockchip,typec-vbus-det` |
 
-### Type-C PD / DP Alt-Mode（按 6.1 参考板完整声明）
+### Type-C USB 角色切换（PD 保留；DP Alt-Mode 关闭）
 
-原厂 i2c6@0x22 有 FUSB302 Type-C PD 控制器，Type-C 走 DP Alt-Mode 接 DP0。按 vendor 6.1
-参考板 `rk3588-evb1-lp4.dtsi` 的写法，板级 DTS 已完整声明：
+原厂 i2c6@0x22 有 FUSB302 Type-C PD 控制器，原厂 Type-C 走 DP Alt-Mode 接 DP0。
+按「只适配主板功能、副板功能关闭」对齐 `lyw-fn`（2026-12-26），Type-C 仅保留 USB
+角色/方向切换与 PD 声明，DP Alt-Mode 整体关闭：
 
-- `fusb302@22`：`compatible = "fcs,fusb302"`、reg 0x22、中断 GPIO0_PD3 低有效、
-  `vbus-supply = <&vbus5v0_typec>`、`usbc0_int` pinctrl；
-- `usb-c-connector`：data/power-role dual、try-power-role sink、sink/source PDO 取原厂值
-  （5V/1A、5V/3A，USB_COMM）、DP altmode `svid=0xff01`、`mode-switch = <&dp0>`；
-- 端点：fusb302 `port@0` ↔ `usbdrd_dwc3_0` role-switch；connector `port@0` ↔
-  `usbdp_phy0` endpoint@0（orientation）；connector `port@1` ↔ `usbdp_phy0` endpoint@1
-  （DP alt-mode mux）；`usbdrd_dwc3_0` 加 `usb-role-switch`；
-- `u2phy0_otg` 加 `rockchip,typec-vbus-det`（Type-C 无 ID 脚，靠 VBUS 检测）。
+- 保留：`fusb302@22`（`compatible = "fcs,fusb302"`、reg 0x22、中断 GPIO0_PD3 低有效、
+  `vbus-supply = <&vbus5v0_typec>`、`usbc0_int` pinctrl）；`usb-c-connector`（data/power-role dual、
+  try-power-role sink、sink/source PDO 原厂值 5V/1A、5V/3A USB_COMM）；端点：fusb302 `port@0` ↔
+  `usbdrd_dwc3_0` role-switch（`usbdrd_dwc3_0` `dr_mode="otg"` + `usb-role-switch`）、
+  connector `port@0` ↔ `usbdp_phy0` `endpoint@0`（orientation）；`usbdp_phy0` 仅 `orientation-switch` +
+  `endpoint@0`；`u2phy0_otg` 保留 `rockchip,typec-vbus-det`（Type-C 无 ID 脚，靠 VBUS 检测）。
+- 关闭（节点不存在/disabled）：`usb-c-connector` 的 `mode-switch`、`altmodes/altmode@0`
+  （`svid`/`vdo`）、`ports/port@1`；`usbdp_phy0` 的 `rockchip,dp-lane-mux`、`sbu1-dc-gpios`、
+  `sbu2-dc-gpios`、`svid`、`port/endpoint@1`；`usbdp_phy0_dp`（`/phy@fed80000/dp-port`）disabled；
+  `dp0`（`/dp@fde50000`）disabled、`dp0_in_vp2`（`/dp@fde50000/ports/port@0/endpoint@2`）disabled、
+  `route_dp0` disabled。
 
-说明：KC08 规则现已精确化为只拦**属性名赋值** `fcs,* = ...`（原意拦 6.18 遗留的
-`fcs,suspend-voltage-selector`），不再误伤 6.1 树内 FUSB302 驱动的标准兼容串
-`fcs,fusb302`；判据含 26 条 Type-C 断言。
+说明：KC08 规则只拦**属性名赋值** `fcs,* = ...`，不误伤 `fcs,fusb302`；Type-C PD 组 21 条断言 +
+「主板范围（副板功能关闭）」组 29 条断言（总数 211 条）。
 
 ## 本板特有件
 
@@ -132,7 +146,7 @@
 | `truth/facts.md` | 原厂 DTB 自动提取的硬件事实表 |
 | `docs/README.md` | 本文件 |
 | `LEGACY-README.md` | 旧 `linyueweia/lyw-fn` 仓 AIOT-3588IED 的 README 原文（历史留档，路径是旧布局） |
-| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（210 条，`--selftest` 正例全绿 + 每条负例有效） |
+| `tools/boards/aiot-3588ied-parity-check.py` | 本板 DTB 判据（211 条，`--selftest` 正例全绿 + 每条负例有效） |
 
 ## 判据与门禁
 
@@ -313,43 +327,107 @@
   “真值取证 vs 板级配置”差异，已登记在 `truth/README.md`“板级覆盖”与本节。
 - **预期日志**：重建 DTB 后 `rockchip_canfd fea50000.can can0 / fea70000.can can1: bit-timing not yet defined` 2 行应消失（待重刷确认）。
 
-## 上板验收清单（2026-12-25 已验收通过，保留作回归复核）
+## 2026-12-26 主板范围对齐 lyw-fn：关闭副板功能（仅主板适配）
+
+用户指令：“跟飞牛系统一样，只要适配主板的功能就可以了，副板的功能不需要适配了，关闭副板的功能。”
+本板原 lyw-os DTS 的蓝牙、ES8388 模拟音频、Type-C DP Alt-Mode、adc-keys 与未用总线全部按 `lyw-fn`
+最终主板范围裁剪关闭；仅保留主板功能，其余板（以及公共层）零改动。
+
+### DTS 裁剪（仅 `boards/aiot-3588ied/dts/rk3588-aiot-3588ied.dts`）
+
+| 类别 | 关闭内容（DTS 结果） |
+|---|---|
+| 蓝牙（副板功能） | 删除根节点 `wireless-bluetooth`、`pinctrl/wireless-bluetooth` 4 个引脚组；`&uart9` 由 okay → **disabled**（不再有蓝牙串口/引脚占用；WIFI 的 `wireless-wlan` 完整保留） |
+| ES8388 模拟音频（副板功能） | 删除根节点 `es8388-sound`（含 `play-pause-key`）与 `pinctrl/headphone/hp-det`；`&i2c7`（fec90000）删除 `audio-codec@11` 并改 **disabled**；`&i2s0_8ch`、`&i2s7_8ch` 改 **disabled**；保留 `hdmi1-sound` + `i2s6_8ch` |
+| Type-C DP Alt-Mode（副板功能） | `&dp0` 删除 `svid` 并改 **disabled**；`&dp0_in_vp2`、`&route_dp0`（删 `connect`）、`&usbdp_phy0_dp` 改 **disabled**；`&usbdp_phy0` 删除 `rockchip,dp-lane-mux`/`sbu1-dc-gpios`/`sbu2-dc-gpios`/`svid` 与 `endpoint@1`，仅留 `orientation-switch` + `endpoint@0`；`usb-c-connector` 删除 `mode-switch`、`altmodes`、`ports/port@1`；**保留** fusb302、role-switch、orientation 与 `u2phy0_otg rockchip,typec-vbus-det` |
+| adc-keys（副板功能） | 删除根节点 `adc-keys`（4 键）；`&saradc` 删除 `vref-supply` 并改 **disabled**；仅保留 recovery `gpio-keys` |
+| 未用总线（非主板功能） | `&i2c3`、`&i2c8`、`&uart0`、`&uart1`、`&uart4`、`&uart7` 由 okay → **disabled**（删 pinctrl）；`i2s5_8ch` 原已 disabled；`&uart2` 调试串口保留 |
+
+未改动的主板项：GMAC1（eth0）、`pcie3x4`/`pcie2x1l0`（WiFi 宿主）/`pcie2x1l2`（YT6801）、双 eMMC + TF、
+HDMI1（`hdmi1` + `hdmi1_sound` + `i2s6`）、LED×4、`pwm3` + `pwm-fan`、HYM8563 RTC、nca9555、SMDT MCU、
+recovery `gpio-keys`、Type-C USB role-switch/orientation、CAN 三路/SATA 三路关闭、`rockchip-suspend`、
+`&wdt` disabled、`&av1d`/`&av1d_mmu` okay；未动 `common/`、其它 7 块板及脚本。
+
+### 判据（210 → 211 条）
+
+- 新增「主板范围（副板功能关闭）」组 29 条：`wireless-bluetooth`/`pinctrl/wireless-bluetooth`/`es8388-sound`/
+  `audio-codec@11`/`pinctrl/headphone`/`adc-keys` 不存在；`uart9`/`i2c7`/`i2s0`/`i2s7`/`saradc`/`dp0`/
+  `dp0_in_vp2`/`usbdp_phy0_dp`/`route_dp0`/`i2c3`/`i2c8`/`uart0`/`uart1`/`uart4`/`uart7` disabled；
+  `usbdp_phy0` 无 `rockchip,dp-lane-mux`/`sbu1-dc-gpios`/`sbu2-dc-gpios`/`svid`、无 `endpoint@1`；
+  `usb-c-connector` 无 `mode-switch`/`altmodes`/`port@1`；保留项断言 `i2s6_8ch` okay 与
+  `hdmi1-sound rockchip,cpu → i2s6_8ch`。
+- 移除已关闭功能的正向断言（蓝牙 7、ES8388 11、Type-C DP 5、显示 DP 7 等）；`--selftest` **211/211** 负例有效
+  （新增 14 个专项负例变体：加回被关闭节点/属性逐一验证报红）。
+
+### 真编译与实机验证（2026-12-26）
+
+- 真编译 DTB sha256 **`b2242b75675d67ab2719a3d631a83be691f311d8211bd123bc4419834d8198cd`**（`b2242b75…`）；
+  节点 1520 → 1499（移除 21 个节点，15 处 status okay→disabled），均为上表关闭项。
+- 实机（192.168.1.1，iNextOS 26.2.1 trixie，`6.1.115-vendor-rk35xx`）：备份旧 DTB 到
+  `/root/rk3588-aiot-3588ied.dtb.orig-20261226`（`a0fec787…`），部署新 DTB 后重启，`/boot/dtb/...dtb`
+  sha256 与新件一致；22s 内 SSH 可达，`systemctl is-system-running = running`，失败服务 **0**，
+  `/sys/kernel/debug/devices_deferred` 仅 `mtd_vendor_storage`（既有非故障项）。
+- `journalctl -b -p err` **63 → 59 行**：少掉的 4 行是 ALSA udev `90-alsa-restore.rules GOTO`（声卡数量减少后
+  触发次数从 6 行降为 2 行）；其余 59 行全部是此前已登记固定噪音（mpp client 12 ×14、rk806 ×3、gmac ×5、
+  rkvdec2 ×8、vop2 ×1、debugfs 同名 ×4、pvtpll ×5、RKNPU EBUSY ×3、SCMI ×1、dhd ×10、udev ×2、tmpfiles ×1、blkmapd ×1），
+  **无新增错误类别**；`dmesg -l err,crit` 仍 42 行（同上既有固定噪音）。
+- 关闭项实机核对：`/proc/device-tree` 无 `wireless-bluetooth`/`es8388-sound`/`adc-keys`/`pinctrl/wireless-bluetooth`/
+  `pinctrl/headphone`/`audio-codec@11`；`uart9`/`i2c3`/`i2c7`/`i2c8`/`uart0`/`uart1`/`uart4`/`uart7`/`i2s0`/`i2s5`/`i2s7`/
+  `saradc`/`dp0`/`dp0_in_vp2`/`usbdp_phy0_dp`/`route_dp0` 全为 `disabled`；`usbdp_phy0` 仅 `port/endpoint@0`，
+  `usb-c-connector` 无 `altmodes`/`port@1`、`ports` 仅 `port@0`，`/sys/class/bluetooth` 为空。
+- 保留项实机核对：`aplay -l` 仅 `card 0 rockchiphdmi1`；`/proc/bus/input/devices` 仅 `rockchip-hdmi1`、`gpio-keys`、
+  `rk805 pwrkey`（原 `adc-keys` 与 ES8388 Headset 消失）；`ip -br link` 有 eth0/eth1/wlan0（eth1 up 192.168.1.1/24，
+  wlan0 存在、bcmdhd 加载）；`lsblk` 双 eMMC（mmcblk0/mmcblk2）+ NVMe（nvme0n1）；LED `sys`(heartbeat)/`pwr`(default-on)/
+  `data`/`g4`；`hwmon9` = `pwmfan`（`pwm1=100`）；`smdt-wdt`/`aiot-3588ied-fix-macs` active；三路 PCIe 节点 okay；
+  `port0` typec `data_role=host`、`power_role=source`；DRM `card0-HDMI-A-1` connector 在位。
+- 诚实边界：`journalctl` 仍有 59 行非 DTS 固定噪音，不称“日志字面零 err”；实机验证仅覆盖本次裁剪范围与保留项回归，
+  未做 HDMI 实际出图/风扇全温区等长时压力测试（此前 2026-12-25 已验收）。
+
+## 上板验收清单（2026-12-26 已复核，保留作回归复核）
 
 ```bash
 # 1) 串口 1500000 8N1 看 U-Boot 与内核到 multi-user.target（uart2）
 # 2) 网口与口序
-lspci -nn; lspci -k -s 0004:41:00.0          # 确认 PCIe 网卡型号与驱动
-ip -br link; ethtool eth0 2>/dev/null | grep -E 'Speed|Link'
+ip -br link; cat /proc/net/dev | grep -E 'eth|wlan'
 dmesg | grep -iE 'fe1c0000|stmmac|dwmac'
 # 3) 存储与 SDIO
 lsblk; dmesg | grep -iE 'mmc0|mmc1|mmc2|fe2e0000|fe2c0000|fe2d0000'
-# 4) 无线 / 蓝牙 / RTC / MCU 喂狗
-lspci -k -s 0002:21:00.0; ls /sys/class/net/wl* 2>/dev/null; dmesg | grep -iE 'bcmdhd|ap6275p|hci|uart9'
+# 4) 无线（仅 WiFi，无蓝牙）/ RTC / MCU 喂狗
+ls /sys/class/net/wl* 2>/dev/null; dmesg | grep -iE 'bcmdhd|ap6275p'
+ls /sys/class/bluetooth 2>/dev/null          # 应为空（蓝牙关闭）
 i2cdetect -y 6; systemctl status smdt-wdt aiot-3588ied-fix-macs
-# 5) 显示 / 音频 / LED / 风扇
-ls /sys/class/leds/; dmesg | grep -iE 'hdmi|dp0|usbdp|es8388|rt5616'
-# 6) 加速器
+# 5) 显示 / 音频（仅 HDMI1）/ LED / 风扇
+ls /sys/class/leds/; aplay -l                # 仅 card0 rockchiphdmi1
+cat /sys/class/hwmon/hwmon9/pwm1
+# 6) 副板功能关闭核对（应 absent 或 disabled）
+for p in wireless-bluetooth es8388-sound adc-keys pinctrl/wireless-bluetooth pinctrl/headphone; do
+  [ -e /proc/device-tree/$p ] && echo "PRESENT $p" || echo "absent $p"; done
+for p in serial@febc0000 i2c@feab0000 i2c@fec90000 i2c@feca0000 dp@fde50000; do
+  echo -n "$p: "; tr -d '\0' < /proc/device-tree/$p/status; echo; done
+# 7) 加速器
 dmesg | grep -iE 'mali|rknpu|iommu'; cat /sys/kernel/debug/rknpu/load 2>/dev/null
 ```
 
-## 验收项与回归核对记录（2026-12-25 整机实机验收通过）
+## 验收项与回归核对记录（2026-12-25 整机实机验收通过；2026-12-26 主板范围关闭后复核）
 
 > 用户 2026-12-25 确认“完美了，实机验收完毕”：以下 1–15 项均随四个 DTB 版本逐轮上板，
-> 整机验收结论为**全部通过**；明细保留，供后续改动回归核对。
+> 整机验收结论为**全部通过**；2026-12-26 按 `lyw-fn` 主板范围关闭副板功能后，对主板保留项与关闭项
+> 逐项复核通过（新增第 16 项；第 4/8/13 项按最终范围更新）。明细保留，供后续改动回归核对。
 
-1. **启动**：2026-12-25 第四轮重刷 AV1 启用 DTB（sha256 `b42aef07…`）实机验收完毕，启动到用户态、失败服务 0，
-   `journalctl -b -p err` 修复项全部清零，剩余约 61 行为已登记固定噪音（AV1 后 client 4 14 行消失）。
+1. **启动**：2026-12-25 第四轮重刷 AV1 启用 DTB（sha256 `b42aef07…`）实机验收完毕；2026-12-26 再刷主板范围关闭 DTB
+   （sha256 `b2242b75…`），启动到用户态、失败服务 0，`journalctl -b -p err` 59 行均为已登记固定噪音（较关闭前 63 行少 4 行 ALSA udev GOTO）。
 2. **eth0/eth1 口序与管理口**：`order` 与 `admin_interface = eth0` 随整机实机验收通过（2026-12-25）。
 3. **PCIe 网卡（eth1）**：`pcie2x1l2` 网卡型号与 vendor 6.1 驱动匹配随整机实机验收通过（2026-12-25）。
-4. **AP6275P WiFi/蓝牙**：`bcmdhd` + 软链固件 + `wireless-wlan`/`wireless-bluetooth` 绑定实机验收通过（2026-12-25）；`verified=true`。
+4. **AP6275P WiFi**：`bcmdhd` + 软链固件 + `wireless-wlan` 绑定实机验收通过（2026-12-25）；`verified=true`。**蓝牙**原验收随 2026-12-26 主板范围关闭：`wireless-bluetooth` 节点/引脚组不存在、`uart9` disabled、`/sys/class/bluetooth` 为空。
 5. **SMDT MCU 看门狗与稳定 MAC 服务**：`smdt_wdt` 喂狗、`i2c-6 0x62`、set-mac 稳定 MAC 实机验收通过；对应偏离登记已升为 `hardware-required`。
 6. **LED 映射**：`sys/pwr/data/g4`（`smdtio` `led1-4`，nca9555 pin 8/7/4/1）实机验收通过（2026-12-25）。
 7. **GMAC1 PHY**：复位 GPIO3_B7、PHY@1、`tx_delay=0x43` 实机验收通过（2026-12-25）。
-8. **Type-C DP / FUSB302 PD**：fusb302 + usb-c-connector + 端点/role-switch 及 PD 协商、角色切换、DP Alt-Mode 实机验收通过（2026-12-25）。
+8. **Type-C USB 角色切换 / FUSB302**：fusb302 + usb-c-connector + role-switch + orientation 实机验收通过（2026-12-25），2026-12-26 复核 `typec/port0` `data_role=host`/`power_role=source` 正常；**DP Alt-Mode** 按主板范围关闭（`dp0`/`dp0_in_vp2`/`usbdp_phy0_dp`/`route_dp0` disabled，`mode-switch`/`altmodes`/`port@1`/DP 属性与 `endpoint@1` 不存在）。
 9. **TF / SATA / 双 eMMC**：TF 卡识别实机验收通过；SATA 按原厂 disabled（实板无数据口）；双 eMMC（sdhci `mmc0` + sdio `mmc1`）两颗枚举实机验收通过（2026-12-25）。
 10. **USB3 资源共用**：`usbhost3_0` 与 `pcie2x1l2` 共用 combphy 同时 okay 实机验收通过（2026-12-25）。
 11. **AV1 硬解**：`&av1d = okay`（6.1 `mpp_av1dec` 内建、truth 节点资源完整 + `av1d_mmu` okay）已随 `b42aef07…` DTB 实机验收通过（client 4 提示消失）；`avsd-plus` 保持 disabled（6.1 MPP 无 AVS+ 驱动，client 12 提示为固定噪音）。
 12. **媒体硬编 / CAN / 休眠**：JPEGE/RGA3/RGA2/VEPU 硬编/转码与 `rockchip-suspend` 挂起唤醒实机验收通过（2026-12-25）；**OS 侧 CAN0/CAN1 两个接口均无用，板级 DTS `&can0/&can1/&can2` 三路全 disabled**（OS can0=`fea50000`、OS can1=`fea70000`；DTS `&can1`=`fea60000` 原厂已关）；`i2s5_8ch` 保持 disabled。
-13. **音频增强项**：`es8388-sound` 的 `hp-con-gpio`（nca9555 pin14 耳机/外放切换）、`play-pause-key`、Headphone/Speaker Power 路由实机出声与切换验收通过（2026-12-25）。
+13. **音频（仅 HDMI1）**：2026-12-25 的 ES8388 模拟音频增强项随 2026-12-26 主板范围关闭（`es8388-sound`/`audio-codec@11` 不存在，`i2c7`/`i2s0`/`i2s7` disabled）；保留 `hdmi1-sound`（`rockchip,hdmi`）+ `i2s6_8ch` okay，2026-12-26 实机复核 `aplay -l` 仅 `card 0 rockchiphdmi1`。
 14. **风扇温控**：`rockchip,temp-trips` 16/23/30/37/42℃ 五段（仓库统一 16–42℃ 口径）实机温升/调速验收通过（2026-12-25）。
 15. **实板不存在的外设**：红外 `ir_key1`、`smdtio` 私有 IO（`breathe_led`/`usb0_power`/`io1-4`/`xr21v1414`）、i2c4/i2c5 传感器与 `tp2855/tp2912`、HDMI-in、BT1120 面板——原厂 DTB 有节点，但实板照片核对无对应接口/器件（详见上文“实板功能对照”），不配置。
+16. **主板范围关闭复核（2026-12-26）**：新 DTB `b2242b75…` 上板后，`/proc/device-tree` 中被关闭节点均不存在或 `disabled`；`aplay -l` 无 ES8388 声卡、`/proc/bus/input/devices` 无 `adc-keys`/ES8388 Headset；保留项（双 eMMC/NVMe、eth0/eth1/wlan0、HDMI1 connector、LED×4、pwmfan、smdt-wdt、fix-macs、三路 PCIe、typec port0）均正常，无新增错误类别。

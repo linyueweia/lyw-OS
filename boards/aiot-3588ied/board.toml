@@ -2,6 +2,8 @@
 #
 # 硬件事实来源：原厂 Android 5.10 固件 3.boot.img 的 rk-kernel.dtb（归档于 truth/）。
 # 本文件是这块板的**唯一事实源**：改这里 → 跑 tools/genboard.py → 提交生成物。
+# 适配范围（2026-12-26，对齐 lyw-fn 主板口径）：只适配主板功能，副板/非主板功能关闭
+# （蓝牙 / ES8388 模拟音频 / Type-C DP Alt-Mode / adc-keys / 未用总线）；细节见 docs/README.md。
 schema = 1
 
 [board]
@@ -58,7 +60,7 @@ bus = "pcie"
 driver = "bcmdhd"
 iface = "wlan0"
 verified = true
-note = "AP6275P(BCM43752) 走 pcie2x1l0（fe170000，域2 bus 0x21 → 0002:21:00.0）；vendor 6.1 用 bcmdhd（不是 brcmfmac）；DT 里 wireless-wlan/wlan-platdata 提供 AP6275P 供电与唤醒脚；2026-12-25 实机验收完毕（用户确认）"
+note = "AP6275P(BCM43752) 走 pcie2x1l0（fe170000，域2 bus 0x21 → 0002:21:00.0）；vendor 6.1 用 bcmdhd（不是 brcmfmac）；DT 里 wireless-wlan/wlan-platdata 提供 AP6275P 供电与唤醒脚；仅 WiFi，蓝牙属副板功能不配置（wireless-bluetooth/uart9 关闭，2026-12-26 对齐 lyw-fn）；2026-12-25 实机验收完毕（用户确认）"
 
 [roceos]
 extension = "aiot-3588ied-roceos"

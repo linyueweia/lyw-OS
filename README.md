@@ -23,7 +23,7 @@
 | `boards/lyt-t68m` | LYT T68M（方法论母本） | RK3568 | `fe2a0000` / `fe010000`（GMAC）<br>`0002:21:00.0` / `0001:11:00.0`（RTL8125） | 192.168.100.1 @eth0 | `linyueweia/lyw-OS` |
 | `boards/kickpi-k1` | KICKPI K1 | RK3568 | `fe010000` → eth0（WAN）<br>`fe2a0000` → eth1（LAN） | 192.168.100.1 @eth1 | `linyueweia/lyw-kk`（已删库） |
 | `boards/g68-plus` | NSY G68 Plus（AX3000，**新增适配板**） | RK3568 | `fe2a0000` → eth0（RTL8367S conduit，不上面板）；面板 5 口 = DSA 从口 `lan1..lan4/wan` | 192.168.100.1 @br-lan | `linyueweia/j86`（保留） |
-| `boards/aiot-3588ied` | 视美泰 AIoT-3588IED（**新增适配板，2026-12-25 实机验收完成**） | RK3588J | `fe1c0000.ethernet` → eth0（GMAC1）；`0004:41:00.0`（PCIe YT6801）→ eth1 | 192.168.100.1 @eth0 | `linyueweia/lyw-fn`（保留） |
+| `boards/aiot-3588ied` | 视美泰 AIoT-3588IED（**新增适配板，2026-12-25 实机验收完成；2026-12-26 对齐 lyw-fn 仅主板功能，副板功能关闭**） | RK3588J | `fe1c0000.ethernet` → eth0（GMAC1）；`0004:41:00.0`（PCIe YT6801）→ eth1 | 192.168.100.1 @eth0 | `linyueweia/lyw-fn`（保留） |
 | `boards/zysj-2288a` | 众云世纪 ZYSJ2288A（**新增适配板，未上板验收**） | RK3588 | `0002:21:00.0`（PCIe）→ eth0；`0003:31:00.0`（PCIe）→ eth1 | 192.168.100.1 @eth0 | `linyueweia/lyw-fn`（保留） |
 
 规范蓝本是 **DC A588 那一套**（六道门 + 取证三件套最完整），不是 AI733。
@@ -31,7 +31,9 @@
 记录见 `boards/g68-plus/docs/README.md`；AI733 的 MCU 关机修复、H88K 全部偏离项均已实机验证通过，2026-12-19 确认）。
 `aiot-3588ied` 与 `zysj-2288a` 是 2026-12-23 按同一标准新增的两块板：其中 `aiot-3588ied` 已于 2026-12-25
 完成四轮 DTS 修复（6 类契约 / 三路 PCIe compatible / AV1 启用）并**实机验收完成**（`[wireless].verified = true`，
-用户确认“完美了，实机验收完毕”，`journalctl -b -p err` 修复项清零、剩余均为已登记固定噪音）；`zysj-2288a`
+用户确认“完美了，实机验收完毕”，`journalctl -b -p err` 修复项清零、剩余均为已登记固定噪音）；2026-12-26 又按
+`lyw-fn` 主板口径关闭副板功能（蓝牙、ES8388 模拟音频、Type-C DP Alt-Mode、adc-keys、未用总线；仅保留主板功能），
+新 DTB `b2242b75…` 实机上板复核通过（`journalctl -b -p err` 59 行全为已登记固定噪音、失败服务 0）；`zysj-2288a`
 仍只过静态门禁、未上板验收。下文历史章节里的“六块板 / 六板”指合仓时的六块已验收板。
 
 > 「迁移前仓库」只作**产地留痕**：装配不读它们，`[payload]` 与 `official-roceos.txt` 都指本仓。

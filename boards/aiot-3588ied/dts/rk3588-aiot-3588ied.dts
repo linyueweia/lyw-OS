@@ -15,12 +15,14 @@
  *   · GPU 用基类 &gpu（arm,mali-bifrost，kbase），不写 mali-csf / valhall；
  *   · NPU 用 &rknpu + &rknpu_mmu，供电 rknpu-supply / mem-supply；
  *   · rk860x 电压选择器属性名是 rockchip,suspend-voltage-selector（不是 fcs,）；
- *   · USB3 节点名是 usbdrd_dwc3_0/1；Type-C 按 6.1 参考板（rk3588-evb1-lp4）
- *     写法完整声明：i2c6 fusb302（compatible="fcs,fusb302"）+ usb-c-connector
- *     + usbdp_phy0 的 orientation-switch / dp_altmode_mux 端点 +
- *     dwc3_0 的 usb-role-switch；DP0 经 usbdp_phy0 输出（sbu1/sbu2 与
- *     dp-lane-mux 按原厂引脚）；
+ *   · USB3 节点名是 usbdrd_dwc3_0/1；Type-C 按 6.1 参考板声明 fusb302
+ *     （compatible="fcs,fusb302"）+ usb-c-connector + usbdp_phy0 orientation /
+ *     dwc3_0 usb-role-switch（只做 Type-C USB 角色/方向切换，不配置 DP Alt-Mode）；
  *   · 无线：AP6275P 走 PCIe pcie2x1l0，vendor 6.1 走 bcmdhd + wlan-platdata；
+ *   · 范围对齐 lyw-fn 主板口径：只适配主板功能，副板/非主板接口不配置并关闭
+ *     —— 蓝牙（uart9 / AP6275P BT）、ES8388 模拟音频（i2c7 / i2s0 / hp-det）、
+ *     Type-C DP Alt-Mode（dp0 / usbdp_phy0 DP 端点）、adc-keys（saradc）以及
+ *     未用总线（i2c3 / i2c8 / uart0 / uart1 / uart4 / uart7 / i2s5-7）全部 disabled；
  *   · 不 include rk3588-linux.dtsi（避免 dmc/fiq/ramoops 等整机模板节点）。
  *
  * 本文件不写 /memory、不写 bootargs：由 U-Boot / boot.scr 现场生成。
@@ -95,43 +97,6 @@
 		status = "okay";
 	};
 
-	/* ── 模拟声卡：ES8388 (i2c7 0x11) + i2s0_8ch（原厂 multicodecs-card 语义）──
-	 * 原厂 5.10 DTB：rockchip,multicodecs-card，卡名 rockchip-es8388；
-	 * hp-det-gpio = GPIO4_C2，hp-con-gpio = nca9555 pin14（耳机/外放切换）；
-	 * routing 含 Headphone Power / Speaker Power；同芯片蓝本 dc-a588 同写法。 */
-	analog_sound: es8388-sound {
-		status = "okay";
-		compatible = "rockchip,multicodecs-card";
-		rockchip,card-name = "rockchip-es8388";
-		hp-det-gpio = <&gpio4 RK_PC2 GPIO_ACTIVE_HIGH>;
-		hp-con-gpio = <&nca9555 14 GPIO_ACTIVE_HIGH>;
-		rockchip,format = "i2s";
-		rockchip,mclk-fs = <256>;
-		rockchip,cpu = <&i2s0_8ch>;
-		rockchip,codec = <&es8388>;
-		rockchip,audio-routing =
-			"Headphone", "LOUT1",
-			"Headphone", "ROUT1",
-			"Speaker", "LOUT2",
-			"Speaker", "ROUT2",
-			"Headphone", "Headphone Power",
-			"Headphone", "Headphone Power",
-			"Speaker", "Speaker Power",
-			"Speaker", "Speaker Power",
-			"LINPUT1", "Main Mic",
-			"LINPUT2", "Main Mic",
-			"RINPUT1", "Headset Mic",
-			"RINPUT2", "Headset Mic";
-		pinctrl-names = "default";
-		pinctrl-0 = <&hp_det>;
-
-		play-pause-key {
-			label = "playpause";
-			linux,code = <KEY_PLAYPAUSE>;
-			press-threshold-microvolt = <2000>;
-		};
-	};
-
 	/* ── HDMI1 声卡（vendor 6.1 树内不提供 hdmi1_sound，按 EVB 范式板级声明）── */
 	hdmi1_sound: hdmi1-sound {
 		status = "disabled";
@@ -143,39 +108,7 @@
 		rockchip,jack-det;
 	};
 
-	/* ── 按键 ────────────────────────────────────────────────────────── */
-	adc_keys: adc-keys {
-		compatible = "adc-keys";
-		io-channels = <&saradc 1>;
-		io-channel-names = "buttons";
-		keyup-threshold-microvolt = <1800000>;
-		poll-interval = <100>;
-
-		vol-up-key {
-			label = "volume up";
-			linux,code = <KEY_VOLUMEUP>;
-			press-threshold-microvolt = <175800>;
-		};
-
-		vol-down-key {
-			label = "volume down";
-			linux,code = <KEY_VOLUMEDOWN>;
-			press-threshold-microvolt = <417000>;
-		};
-
-		menu-key {
-			label = "menu";
-			linux,code = <KEY_MENU>;
-			press-threshold-microvolt = <890000>;
-		};
-
-		back-key {
-			label = "back";
-			linux,code = <KEY_BACK>;
-			press-threshold-microvolt = <1235000>;
-		};
-	};
-
+	/* ── 按键：仅实板 recovery 键（底面 MASKROM/Debug 座）；原厂 adc-keys 不配置 ── */
 	gpio_keys: gpio-keys {
 		compatible = "gpio-keys";
 		autorepeat;
@@ -356,21 +289,7 @@
 		post-power-on-delay-ms = <200>;
 	};
 
-	/* 无线平台数据：vendor 6.1 的 bcmdhd / rfkill-wlan、rfkill-bt 走这两个节点 */
-	wireless_bluetooth: wireless-bluetooth {
-		compatible = "bluetooth-platdata";
-		clocks = <&hym8563>;
-		clock-names = "ext_clock";
-		uart_rts_gpios = <&gpio4 RK_PC4 GPIO_ACTIVE_LOW>;
-		pinctrl-names = "default", "rts_gpio";
-		pinctrl-0 = <&uart9m0_rtsn &bt_reg_on &bt_host_wake &bt_wake_host>;
-		pinctrl-1 = <&uart9m0_rtsn_gpio>;
-		BT,reset_gpio    = <&gpio2 RK_PC1 GPIO_ACTIVE_HIGH>;
-		BT,wake_gpio     = <&gpio1 RK_PC4 GPIO_ACTIVE_HIGH>;
-		BT,wake_host_irq = <&gpio0 RK_PA0 GPIO_ACTIVE_HIGH>;
-		status = "okay";
-	};
-
+	/* 无线平台数据：vendor 6.1 的 bcmdhd / rfkill-wlan 走 wireless-wlan；蓝牙不配置 */
 	wireless_wlan: wireless-wlan {
 		compatible = "wlan-platdata";
 		wifi_chip_type = "ap6275p";
@@ -622,18 +541,6 @@
 				<PDO_FIXED(5000, 1000, PDO_FIXED_USB_COMM)>;
 			source-pdos =
 				<PDO_FIXED(5000, 3000, PDO_FIXED_USB_COMM)>;
-			mode-switch = <&dp0>;
-
-			altmodes {
-				#address-cells = <1>;
-				#size-cells = <0>;
-
-				altmode@0 {
-					reg = <0>;
-					svid = <0xff01>;
-					vdo = <0xffffffff>;
-				};
-			};
 
 			ports {
 				#address-cells = <1>;
@@ -645,51 +552,21 @@
 						remote-endpoint = <&usbdp_phy0_orientation_switch>;
 					};
 				};
-
-				port@1 {
-					reg = <1>;
-					dp_altmode_mux: endpoint {
-						remote-endpoint = <&usbdp_phy0_dp_altmode_mux>;
-					};
-				};
 			};
 		};
 	};
 };
 
-/* ── I2C7 (fec90000)：ES8388 音频 codec ─────────────────────────────── */
+/* ── I2C7 (fec90000)：原厂 ES8388 模拟音频 codec 属非主板外设，不配置 ── */
 &i2c7 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&i2c7m0_xfer>;
-
-	es8388: audio-codec@11 {
-		compatible = "everest,es8388", "everest,es8323";
-		reg = <0x11>;
-		assigned-clocks = <&mclkout_i2s0>;
-		assigned-clock-rates = <12288000>;
-		clocks = <&mclkout_i2s0>;
-		clock-names = "mclk";
-		#sound-dai-cells = <0>;
-		pinctrl-names = "default";
-		pinctrl-0 = <&i2s0_mclk>;
-		AVDD-supply = <&vcc_3v3_s0>;
-		DVDD-supply = <&vcc_1v8_s0>;
-		HPVDD-supply = <&vcc_3v3_s0>;
-		PVDD-supply = <&vcc_3v3_s0>;
-	};
+	status = "disabled";
 };
 
+/* ── I2S：仅保留 HDMI1 音频所需 i2s6_8ch；其余（i2s0/i2s5/i2s7）不配置 ── */
 &i2s0_8ch {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&i2s0_lrck
-		     &i2s0_sclk
-		     &i2s0_sdi0
-		     &i2s0_sdo0>;
+	status = "disabled";
 };
 
-/* 原厂 AIOT-3588IED 5.10 DTB 中 i2s5_8ch 为 disabled，本板无消费者，保持原厂态 */
 &i2s5_8ch {
 	status = "disabled";
 };
@@ -699,10 +576,10 @@
 };
 
 &i2s7_8ch {
-	status = "okay";
+	status = "disabled";
 };
 
-/* ── 显示：HDMI1（fdea0000）+ Type-C DP0（经 usbdp_phy0）────────────── */
+/* ── 显示：仅主板 HDMI1（fdea0000）；Type-C DP0 / DP Alt-Mode 不配置 ── */
 &hdmi1 {
 	enable-gpios = <&gpio1 RK_PC6 GPIO_ACTIVE_HIGH>;
 	pinctrl-names = "default";
@@ -734,17 +611,15 @@
 };
 
 &dp0 {
-	status = "okay";
-	svid = <0xff01>;
+	status = "disabled";
 };
 
 &dp0_in_vp2 {
-	status = "okay";
+	status = "disabled";
 };
 
 &route_dp0 {
-	status = "okay";
-	connect = <&vp2_out_dp0>;
+	status = "disabled";
 };
 
 &vop {
@@ -921,8 +796,8 @@
 };
 
 &saradc {
-	status = "okay";
-	vref-supply = <&vcc_1v8_s0>;
+	/* adc-keys 不配置（非主板按键），saradc 无消费者关闭 */
+	status = "disabled";
 };
 
 /* ── CAN：实板无 CAN 端子/收发器，OS 侧 can0(=fea50000) 与 can1(=fea70000) 均为无用接口，DTS 三路全关 ── */
@@ -936,7 +811,7 @@
 	status = "disabled";
 };
 
-/* ── 调试串口 uart2（ttyS2）+ 蓝牙串口 uart9 ───────────────────────── */
+/* ── 调试串口 uart2（ttyS2）；蓝牙不配置 → uart9 关闭 ─────────────── */
 &uart2 {
 	status = "okay";
 	pinctrl-names = "default";
@@ -944,58 +819,37 @@
 };
 
 &uart9 {
-	status = "okay";
-	pinctrl-names = "default";
-	/* truth serial@febc0000 pinctrl-0 = uart9m0_xfer + uart9m0_ctsn；
-	 * uart9m0_rtsn（GPIO4_C4）由 wireless-bluetooth pinctrl-0 持有，
-	 * 此处不得再声明，否则抢占 pin gpio4-20 致 rfkill_bt 应用 pinctrl 失败 (-22) */
-	pinctrl-0 = <&uart9m0_xfer &uart9m0_ctsn>;
+	status = "disabled";
 };
 
-/* ── 原厂启用的其他通用控制器 ──────────────────────────────────────── */
+/* ── 未用通用控制器（原厂曾启用）：非主板功能，全部关闭 ────────────── */
 &i2c3 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&i2c3m0_xfer>;
+	status = "disabled";
 };
 
 &i2c8 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&i2c8m2_xfer>;
+	status = "disabled";
 };
 
 &uart0 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart0m0_xfer>;
+	status = "disabled";
 };
 
 &uart1 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart1m1_xfer>;
+	status = "disabled";
 };
 
 &uart4 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart4m0_xfer>;
+	status = "disabled";
 };
 
 &uart7 {
-	status = "okay";
-	pinctrl-names = "default";
-	pinctrl-0 = <&uart7m0_xfer>;
+	status = "disabled";
 };
 
-/* ── USB / Type-C（vendor 6.1）────────────────────────────────────── */
+/* ── USB / Type-C（vendor 6.1）：仅 USB 角色/方向切换，不配置 DP Alt-Mode ── */
 &usbdp_phy0 {
 	orientation-switch;
-	rockchip,dp-lane-mux = <0 1 2 3>;
-	sbu1-dc-gpios = <&gpio4 RK_PB1 GPIO_ACTIVE_HIGH>;
-	sbu2-dc-gpios = <&gpio0 RK_PD1 GPIO_ACTIVE_HIGH>;
-	svid = <0xff01>;
 	status = "okay";
 
 	port {
@@ -1006,16 +860,11 @@
 			reg = <0>;
 			remote-endpoint = <&usbc0_orien_sw>;
 		};
-
-		usbdp_phy0_dp_altmode_mux: endpoint@1 {
-			reg = <1>;
-			remote-endpoint = <&dp_altmode_mux>;
-		};
 	};
 };
 
 &usbdp_phy0_dp {
-	status = "okay";
+	status = "disabled";
 };
 
 &usbdp_phy0_u3 {
@@ -1122,33 +971,12 @@
 
 /* ── 板级 pinctrl 自定义组（含 vendor 6.1 树未收录的 m0 组）────────── */
 &pinctrl {
-	headphone {
-		hp_det: hp-det {
-			rockchip,pins = <4 RK_PC2 RK_FUNC_GPIO &pcfg_pull_none>;
-		};
-	};
-
 	wireless-wlan {
 		wifi_host_wake_irq: wifi-host-wake-irq {
 			rockchip,pins = <0 RK_PB2 RK_FUNC_GPIO &pcfg_pull_down>;
 		};
 		wifi_poweren_gpio: wifi-poweren-gpio {
 			rockchip,pins = <1 RK_PA5 RK_FUNC_GPIO &pcfg_pull_up>;
-		};
-	};
-
-	wireless-bluetooth {
-		uart9m0_rtsn_gpio: uart9m0-rtsn-gpio {
-			rockchip,pins = <4 RK_PC4 RK_FUNC_GPIO &pcfg_pull_none>;
-		};
-		bt_reg_on: bt-reg-on {
-			rockchip,pins = <2 RK_PC1 RK_FUNC_GPIO &pcfg_pull_none>;
-		};
-		bt_host_wake: bt-host-wake {
-			rockchip,pins = <1 RK_PC4 RK_FUNC_GPIO &pcfg_pull_none>;
-		};
-		bt_wake_host: bt-wake-host {
-			rockchip,pins = <0 RK_PA0 RK_FUNC_GPIO &pcfg_pull_down>;
 		};
 	};
 
@@ -1199,9 +1027,9 @@
 #include "rk3588-media-drm.dtsi"
 
 /*
- * media-drm 公共层默认同时打开 HDMI0(vp0) 与 HDMI1(vp1) 路由。本板没有 HDMI0
- * （原厂 disabled），HDMI0 的 PHY 也未启用，故把 HDMI0 及其路由显式关掉，
- * 只保留 HDMI1(vp1) 与 Type-C DP0(vp2)。
+ * media-drm 公共层默认打开 HDMI0(vp0) 与 HDMI1(vp1) 路由。本板没有 HDMI0
+ * （原厂 disabled），HDMI0 的 PHY 也未启用，故把 HDMI0 及其路由显式关掉；
+ * 只保留主板 HDMI1(vp1)（Type-C DP0(vp2) 属非主板功能，上方已关闭）。
  */
 &hdmi0 {
 	status = "disabled";

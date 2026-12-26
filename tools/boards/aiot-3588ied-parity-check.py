@@ -13,11 +13,17 @@
     原厂无 wifi_wl_reg_on / vpcie3v3-supply / keep_wifi_power_on（蓝本 dc-a588 同），
     不得自造；PCIe2x1l1 @fe180000 出厂 disabled；
   · 4 颗面板 LED 全部在 nca9555 扩展 IO（i2c6@0x20）上，**不是** SoC GPIO；
-  · 显示只走 HDMI1 @fdea0000（enable GPIO1_PC6）+ Type-C DP0（经 usbdp_phy0），
-    HDMI0 / eDP0 出厂 disabled；
+  · 显示只走主板 HDMI1 @fdea0000（enable GPIO1_PC6）；HDMI0 / eDP0 / Type-C DP0
+    均关闭（DP0 属副板 DP Alt-Mode 功能）；
   · 板载 MCU（i2c6@0x62，smdtmcu,STM8S00K3）承担看门狗，SoC wdt 关闭；
-  · 音频是 ES8388（i2c7@0x11）+ HDMI1 声卡；Type-C PD 是 fusb302（i2c6@0x22）；
-  · SATA 三路出厂全 disabled；NPU 开、AV1D 保持原厂 disabled；
+  · 音频仅主板 HDMI1 声卡（hdmi1-sound + i2s6_8ch）；Type-C PD 保留 fusb302
+    （i2c6@0x22）只做 USB 角色/方向切换；
+  · 主板范围对齐 lyw-fn：只适配主板功能，副板/非主板功能不配置并关闭 ——
+    蓝牙（wireless-bluetooth / uart9）、ES8388 模拟音频（i2c7@0x11 / i2s0 /
+    i2s7 / hp-det）、Type-C DP Alt-Mode（dp0 / usbdp_phy0 DP 端点）、
+    adc-keys（saradc）以及未用总线（i2c3 / i2c8 / uart0/1/4/7）全部
+    disabled 或不存在；
+  · SATA 三路出厂全 disabled；NPU 开、AV1D 启用、i2s5_8ch disabled；
   · 原厂 DTB 还启用：JPEGE/RGA3/RGA2/VEPU、rockchip-suspend（sleep-mode-config=5，
     wakeup-config=0x100）；i2s5_8ch 原厂 disabled；
   · CAN 三路全 disabled：OS 看到的 can0=fea50000（DTS &can0）、can1=fea70000（DTS &can2）均为无用接口关闭，
@@ -211,24 +217,19 @@ GROUPS.append(("显示", [
     ("hdmiphy@fed70000 okay", pk.r_status("/hdmiphy@fed70000", "okay")),
     ("hdmi0 必须 disabled（本板无 HDMI0）", pk.r_status("/hdmi@fde80000", "disabled")),
     ("edp0 必须 disabled（本板无 eDP 屏）", pk.r_status("/edp@fdec0000", "disabled")),
-    ("dp0 okay（Type-C DP）", pk.r_status("/dp@fde50000", "okay")),
-    ("dp0 svid=0xff01", pk.r_cells("/dp@fde50000", "svid", 0xff01)),
-    ("dp0 phys → usbdp_phy0/dp-port", pk.r_ph("/dp@fde50000", "phys", "/phy@fed80000/dp-port")),
-    ("usbdp_phy0 okay", pk.r_status("/phy@fed80000", "okay")),
+    ("dp0 必须 disabled（Type-C DP 属副板功能，已关闭）",
+     pk.r_status("/dp@fde50000", "disabled")),
+    ("usbdp_phy0 okay（Type-C orientation 角色切换保留）",
+     pk.r_status("/phy@fed80000", "okay")),
     ("usbdp_phy0 orientation-switch", pk.r_has_bool("/phy@fed80000", "orientation-switch")),
-    ("usbdp_phy0 dp-lane-mux = <0 1 2 3>（全 4 lane 走 DP）",
-     pk.r_cells_all("/phy@fed80000", "rockchip,dp-lane-mux", [0, 1, 2, 3])),
-    ("usbdp_phy0 sbu1 = GPIO4_PB1 高有效",
-     pk.r_gpio("/phy@fed80000", "sbu1-dc-gpios", "gpio4", PB1, AH)),
-    ("usbdp_phy0 sbu2 = GPIO0_PD1 高有效",
-     pk.r_gpio("/phy@fed80000", "sbu2-dc-gpios", "gpio0", PD1, AH)),
     ("usbdp_phy1 okay", pk.r_status("/phy@fed90000", "okay")),
     ("hdptxphy0 必须 disabled（HDMI0 PHY 不用）", pk.r_status("/phy@fed60000", "disabled")),
     ("hdptxphy1 必须 disabled", pk.r_status("/phy@fed70000", "disabled")),
     ("hdptxphy_hdmi0 必须 disabled（HDMI0 PHY 不用）",
      pk.r_status("/hdmiphy@fed60000", "disabled")),
     ("route_hdmi1 okay", pk.r_status("/display-subsystem/route/route-hdmi1", "okay")),
-    ("route_dp0 okay", pk.r_status("/display-subsystem/route/route-dp0", "okay")),
+    ("route_dp0 必须 disabled（仅保留 HDMI1 路由）",
+     pk.r_status("/display-subsystem/route/route-dp0", "disabled")),
     ("route_hdmi0 必须 disabled", pk.r_status("/display-subsystem/route/route-hdmi0", "disabled")),
     ("route_edp0 必须 disabled", pk.r_status("/display-subsystem/route/route-edp0", "disabled")),
 ]))
@@ -249,21 +250,6 @@ GROUPS.append(("无线与外设", [
     ("wireless-wlan pinctrl-0 仅 wifi-host-wake-irq（truth 0x1da；poweren 归 pcie2x1l0）",
      r_ph_list("/wireless-wlan", "pinctrl-0",
                ["/pinctrl/wireless-wlan/wifi-host-wake-irq"])),
-    ("wireless-bluetooth compatible = bluetooth-platdata",
-     pk.r_str("/wireless-bluetooth", "compatible", "bluetooth-platdata")),
-    ("wireless-bluetooth okay", pk.r_status("/wireless-bluetooth", "okay")),
-    ("BT,reset_gpio = GPIO2_PC1 高有效",
-     pk.r_gpio("/wireless-bluetooth", "BT,reset_gpio", "gpio2", PC1, AH)),
-    ("BT,wake_gpio = GPIO1_PC4 高有效",
-     pk.r_gpio("/wireless-bluetooth", "BT,wake_gpio", "gpio1", PC4, AH)),
-    ("Bluetooth UART RTS = GPIO4_PC4 低有效",
-     pk.r_gpio("/wireless-bluetooth", "uart_rts_gpios", "gpio4", PC4, AL)),
-    ("wireless-bluetooth pinctrl-0 首个 → uart9m0-rtsn（GPIO4_C4 归蓝牙组，truth 0x1d5）",
-     pk.r_ph("/wireless-bluetooth", "pinctrl-0", "/pinctrl/uart9/uart9m0-rtsn")),
-    ("uart9 pinctrl-0 仅 uart9m0_xfer + uart9m0_ctsn（truth febc0000 不含 rtsn）",
-     r_ph_list("/serial@febc0000", "pinctrl-0",
-               ["/pinctrl/uart9/uart9m0-xfer",
-                "/pinctrl/uart9/uart9m0-ctsn"])),
     ("SMDT MCU = smdtmcu,STM8S00K3（i2c6@0x62）",
      pk.r_str("/i2c@fec80000/mcu@62", "compatible", "smdtmcu,STM8S00K3")),
     ("SMDT MCU reg = 0x62", pk.r_cells("/i2c@fec80000/mcu@62", "reg", 0x62)),
@@ -299,12 +285,6 @@ GROUPS.append(("Type-C PD", [
      pk.r_cells(CONN, "sink-pdos", 0x4019064)),
     ("connector source-pdos = PDO_FIXED(5000,3000,USB_COMM)",
      pk.r_cells(CONN, "source-pdos", 0x401912c)),
-    ("connector mode-switch → dp0（6.1 dw-dp 靠它收 DP Alt-Mode HPD）",
-     pk.r_ph(CONN, "mode-switch", "/dp@fde50000")),
-    ("altmode@0 svid = 0xff01（DisplayPort）",
-     pk.r_cells(CONN + "/altmodes/altmode@0", "svid", 0xff01)),
-    ("altmode@0 vdo = 0xffffffff",
-     pk.r_cells(CONN + "/altmodes/altmode@0", "vdo", 0xffffffff)),
     ("role-switch：fusb302 port@0 → dwc3_0 role switch",
      pk.r_ph(FUSB + "/ports/port@0/endpoint@0", "remote-endpoint",
              "/usbdrd3_0/usb@fc000000/port/endpoint@0")),
@@ -319,42 +299,14 @@ GROUPS.append(("Type-C PD", [
     ("orientation：usbdp_phy0 回指 connector port@0",
      pk.r_ph("/phy@fed80000/port/endpoint@0", "remote-endpoint",
              CONN + "/ports/port@0/endpoint")),
-    ("DP altmode mux：connector port@1 → usbdp_phy0 endpoint@1",
-     pk.r_ph(CONN + "/ports/port@1/endpoint", "remote-endpoint",
-             "/phy@fed80000/port/endpoint@1")),
-    ("DP altmode mux：usbdp_phy0 回指 connector port@1",
-     pk.r_ph("/phy@fed80000/port/endpoint@1", "remote-endpoint",
-             CONN + "/ports/port@1/endpoint")),
     ("vbus5v0-typec regulator-fixed",
      pk.r_str("/vbus5v0-typec", "compatible", "regulator-fixed")),
     ("u2phy0_otg 带 typec-vbus-det（Type-C 无 ID 脚，靠 VBUS 检测）",
      pk.r_has_bool("/syscon@fd5d0000/usb2-phy@0/otg-port", "rockchip,typec-vbus-det")),
 ]))
 
-# ── ⑧ 音频（ES8388 + HDMI1）──────────────────────────────────
+# ── ⑧ 音频（仅主板 HDMI1 声卡；ES8388 模拟音频已关闭）────────
 GROUPS.append(("音频", [
-    ("es8388-sound compatible = rockchip,multicodecs-card（原厂 multicodecs 语义）",
-     pk.r_str("/es8388-sound", "compatible", "rockchip,multicodecs-card")),
-    ("es8388-sound 卡名 = rockchip-es8388（原厂 card-name）",
-     pk.r_str("/es8388-sound", "rockchip,card-name", "rockchip-es8388")),
-    ("es8388 hp-det = GPIO4_PC2 高有效",
-     pk.r_gpio("/es8388-sound", "hp-det-gpio", "gpio4", PC2, AH)),
-    ("es8388 hp-con = nca9555 pin14 高有效（原厂耳机/外放切换脚）",
-     pk.r_gpio("/es8388-sound", "hp-con-gpio", "nca9555", 14, AH)),
-    ("es8388 mclk-fs = 256",
-     pk.r_cells("/es8388-sound", "rockchip,mclk-fs", 256)),
-    ("es8388-sound pinctrl-0 → hp-det 引脚组",
-     pk.r_ph("/es8388-sound", "pinctrl-0", "/pinctrl/headphone/hp-det")),
-    ("es8388-sound 路由含 Headphone Power（原厂 multicodecs 路由）",
-     pk.r_str_any("/es8388-sound", "rockchip,audio-routing", "Headphone Power")),
-    ("es8388-sound 路由含 Speaker Power（原厂 multicodecs 路由）",
-     pk.r_str_any("/es8388-sound", "rockchip,audio-routing", "Speaker Power")),
-    ("es8388-sound play-pause-key 标签 = playpause（原厂耳机按键）",
-     pk.r_str("/es8388-sound/play-pause-key", "label", "playpause")),
-    ("es8388-sound play-pause-key 阈值 = 2000mV（原厂值）",
-     pk.r_cells("/es8388-sound/play-pause-key", "press-threshold-microvolt", 2000)),
-    ("ES8388 codec = everest,es8388（i2c7@0x11）",
-     pk.r_str_any("/i2c@fec90000/audio-codec@11", "compatible", "everest,es8388")),
     ("hdmi1-sound okay", pk.r_status("/hdmi1-sound", "okay")),
     ("hdmi1-sound compatible = rockchip,hdmi",
      pk.r_str("/hdmi1-sound", "compatible", "rockchip,hdmi")),
@@ -455,6 +407,69 @@ GROUPS.append(("媒体CAN休眠", [
 ]))
 
 
+# ── ⑩ 主板范围（对齐 lyw-fn：只适配主板，副板/非主板功能关闭）──
+GROUPS.append(("主板范围（副板功能关闭）", [
+    # 蓝牙（AP6275P BT 属副板功能）
+    ("wireless-bluetooth 不得存在（蓝牙不配置）",
+     pk.r_absent("/wireless-bluetooth", "副板/非主板功能关闭")),
+    ("pinctrl wireless-bluetooth 组不得存在",
+     pk.r_absent("/pinctrl/wireless-bluetooth", "蓝牙 pinctrl 不配置")),
+    ("uart9（蓝牙串口）必须 disabled",
+     pk.r_status("/serial@febc0000", "disabled")),
+    # 模拟音频 ES8388（副板 3.5mm/喇叭，属非主板功能）
+    ("es8388-sound 不得存在（模拟声卡不配置）",
+     pk.r_absent("/es8388-sound", "副板模拟音频关闭")),
+    ("ES8388 codec@11 不得存在（i2c7 不挂 codec）",
+     pk.r_absent("/i2c@fec90000/audio-codec@11", "ES8388 不配置")),
+    ("i2c7 必须 disabled（ES8388 总线关闭）",
+     pk.r_status("/i2c@fec90000", "disabled")),
+    ("i2s0 必须 disabled（ES8388 音频时钟关闭）",
+     pk.r_status("/i2s@fe470000", "disabled")),
+    ("i2s7 必须 disabled（非 HDMI1 音频关闭）",
+     pk.r_status("/i2s@fddf8000", "disabled")),
+    ("pinctrl headphone 组不得存在（hp-det 不配置）",
+     pk.r_absent("/pinctrl/headphone", "耳机检测 pinctrl 不配置")),
+    # 按键 adc-keys（原厂 4 键，非主板保留功能）
+    ("adc-keys 不得存在（原厂 4 键不配置）",
+     pk.r_absent("/adc-keys", "仅保留 recovery gpio-keys")),
+    ("saradc 必须 disabled（adc-keys 无消费者）",
+     pk.r_status("/saradc@fec10000", "disabled")),
+    # Type-C DP Alt-Mode（副板 DP 功能关闭；USB 角色/方向切换保留在 Type-C PD 组）
+    ("dp0 endpoint@2（dp0_in_vp2）必须 disabled",
+     pk.r_status("/dp@fde50000/ports/port@0/endpoint@2", "disabled")),
+    ("usbdp_phy0_dp（dp-port）必须 disabled",
+     pk.r_status("/phy@fed80000/dp-port", "disabled")),
+    ("usbdp_phy0 不得带 rockchip,dp-lane-mux",
+     pk.r_not_has("/phy@fed80000", "rockchip,dp-lane-mux", "DP Alt-Mode 关闭")),
+    ("usbdp_phy0 不得带 sbu1-dc-gpios",
+     pk.r_not_has("/phy@fed80000", "sbu1-dc-gpios", "DP Alt-Mode 关闭")),
+    ("usbdp_phy0 不得带 sbu2-dc-gpios",
+     pk.r_not_has("/phy@fed80000", "sbu2-dc-gpios", "DP Alt-Mode 关闭")),
+    ("usbdp_phy0 不得带 svid",
+     pk.r_not_has("/phy@fed80000", "svid", "DP Alt-Mode 关闭")),
+    ("usbdp_phy0 不得有 endpoint@1（DP altmode mux 关闭）",
+     pk.r_absent("/phy@fed80000/port/endpoint@1", "仅保留 orientation endpoint@0")),
+    ("usb-c-connector 不得带 mode-switch",
+     pk.r_not_has(CONN, "mode-switch", "DP Alt-Mode 关闭")),
+    ("usb-c-connector 不得有 altmodes 子节点",
+     pk.r_absent(CONN + "/altmodes", "DP Alt-Mode 关闭")),
+    ("usb-c-connector 不得有 port@1（dp_altmode_mux 关闭）",
+     pk.r_absent(CONN + "/ports/port@1", "仅保留 port@0 orientation")),
+    # 保留的主板 HDMI1 音频链路
+    ("i2s6_8ch okay（HDMI1 声卡时钟保留）",
+     pk.r_status("/i2s@fddf4000", "okay")),
+    ("hdmi1-sound rockchip,cpu → i2s6_8ch",
+     pk.r_ph("/hdmi1-sound", "rockchip,cpu", "/i2s@fddf4000")),
+    # 未用通用总线（原厂曾启用，非主板功能）
+    ("i2c3 必须 disabled", pk.r_status("/i2c@feab0000", "disabled")),
+    ("i2c8 必须 disabled", pk.r_status("/i2c@feca0000", "disabled")),
+    ("uart0 必须 disabled", pk.r_status("/serial@fd890000", "disabled")),
+    ("uart1 必须 disabled", pk.r_status("/serial@feb40000", "disabled")),
+    ("uart4 必须 disabled", pk.r_status("/serial@feb70000", "disabled")),
+    ("uart7 必须 disabled", pk.r_status("/serial@feba0000", "disabled")),
+]))
+
+
 def synth_tree():
     """合成"已知正确"的 AIOT-3588IED 树（路径照真机；phandle 内部自洽）。"""
     SY = {
@@ -469,14 +484,13 @@ def synth_tree():
     }
     G0, G1, G2, G3, G4 = 0x101, 0x102, 0x103, 0x104, 0x105
     X9555, PHY1, V33P, PWRSEQ = 0x106, 0x107, 0x108, 0x10b
-    PWM3, HMIPHY1, DPPORT, HPCEC, HPD = 0x10c, 0x10d, 0x10e, 0x110, 0x111
-    USBC_EP, DWC3_EP, ORIEN_EP, CONN0_EP, CONN1_EP, ALT_EP = (
-        0x120, 0x121, 0x122, 0x123, 0x124, 0x125)
-    USBC_INT, VBUST, DP0_PH = 0x126, 0x127, 0x128
+    PWM3, HMIPHY1, DPPORT, HPCEC, I2S6 = 0x10c, 0x10d, 0x10e, 0x110, 0x10f
+    USBC_EP, DWC3_EP, ORIEN_EP, CONN0_EP = 0x120, 0x121, 0x122, 0x123
+    USBC_INT, VBUST = 0x126, 0x127
     REG_LIT, REG_BIG0, REG_BIG1, REG_LOG, REG_VDENC = (
         0x160, 0x161, 0x162, 0x163, 0x164)
-    WIFIPWR, WIFIHOST, RTSN, XFER, CTSN, PWM3M3 = (
-        0x170, 0x171, 0x172, 0x173, 0x174, 0x175)
+    WIFIPWR, WIFIHOST, PWM3M3 = (
+        0x170, 0x171, 0x175)
 
     t = {
         "/": {"model": _s("Rockchip RK3588IE 5.10  Board"),
@@ -556,29 +570,22 @@ def synth_tree():
         "/hdmiphy@fed70000": {"status": _s("okay"), "phandle": _p32(HMIPHY1)},
         "/hdmi@fde80000": {"status": _s("disabled")},
         "/edp@fdec0000": {"status": _s("disabled")},
-        "/dp@fde50000": {"status": _s("okay"), "svid": _p32(0xff01),
-                         "phys": _p32(DPPORT), "phandle": _p32(DP0_PH)},
-        "/phy@fed80000/dp-port": {"phandle": _p32(DPPORT)},
+        "/dp@fde50000": {"status": _s("disabled")},
+        "/dp@fde50000/ports/port@0/endpoint@2": {"status": _s("disabled")},
+        "/phy@fed80000/dp-port": {"status": _s("disabled"), "phandle": _p32(DPPORT)},
         "/phy@fed80000": {
             "status": _s("okay"), "orientation-switch": b"",
-            "rockchip,dp-lane-mux": _p32(0, 1, 2, 3),
-            "sbu1-dc-gpios": _p32(G4, PB1, AH),
-            "sbu2-dc-gpios": _p32(G0, PD1, AH),
         },
         "/phy@fed80000/port/endpoint@0": {
             "reg": _p32(0), "remote-endpoint": _p32(CONN0_EP),
             "phandle": _p32(ORIEN_EP),
-        },
-        "/phy@fed80000/port/endpoint@1": {
-            "reg": _p32(1), "remote-endpoint": _p32(CONN1_EP),
-            "phandle": _p32(ALT_EP),
         },
         "/phy@fed90000": {"status": _s("okay")},
         "/phy@fed60000": {"status": _s("disabled")},
         "/phy@fed70000": {"status": _s("disabled")},
         "/hdmiphy@fed60000": {"status": _s("disabled")},
         "/display-subsystem/route/route-hdmi1": {"status": _s("okay")},
-        "/display-subsystem/route/route-dp0": {"status": _s("okay")},
+        "/display-subsystem/route/route-dp0": {"status": _s("disabled")},
         "/display-subsystem/route/route-hdmi0": {"status": _s("disabled")},
         "/display-subsystem/route/route-edp0": {"status": _s("disabled")},
         "/wireless-wlan": {
@@ -588,17 +595,7 @@ def synth_tree():
             "WIFI,poweren_gpio": _p32(G1, PA5, AH),
             "pinctrl-names": _s("default"), "pinctrl-0": _p32(WIFIHOST),
         },
-        "/wireless-bluetooth": {
-            "compatible": _s("bluetooth-platdata"), "status": _s("okay"),
-            "BT,reset_gpio": _p32(G2, PC1, AH),
-            "BT,wake_gpio": _p32(G1, PC4, AH),
-            "uart_rts_gpios": _p32(G4, PC4, AL),
-            "pinctrl-0": _p32(RTSN),
-        },
-        "/serial@febc0000": {
-            "status": _s("okay"), "pinctrl-names": _s("default"),
-            "pinctrl-0": _p32(XFER, CTSN),
-        },
+        "/serial@febc0000": {"status": _s("disabled")},
         "/i2c@fec80000/mcu@62": {
             "compatible": _s("smdtmcu,STM8S00K3"), "reg": _p32(0x62),
         },
@@ -619,16 +616,9 @@ def synth_tree():
             "op-sink-microwatt": _p32(1000000),
             "sink-pdos": _p32(0x4019064),
             "source-pdos": _p32(0x401912c),
-            "mode-switch": _p32(DP0_PH),
-        },
-        "/i2c@fec80000/fusb302@22/connector/altmodes/altmode@0": {
-            "reg": _p32(0), "svid": _p32(0xff01), "vdo": _p32(0xffffffff),
         },
         "/i2c@fec80000/fusb302@22/connector/ports/port@0/endpoint": {
             "remote-endpoint": _p32(ORIEN_EP), "phandle": _p32(CONN0_EP),
-        },
-        "/i2c@fec80000/fusb302@22/connector/ports/port@1/endpoint": {
-            "remote-endpoint": _p32(ALT_EP), "phandle": _p32(CONN1_EP),
         },
         "/pinctrl/usb-typec/usbc0-int": {"phandle": _p32(USBC_INT)},
         "/vbus5v0-typec": {"compatible": _s("regulator-fixed"),
@@ -641,31 +631,23 @@ def synth_tree():
             "compatible": _s("haoyu,hym8563"), "reg": _p32(0x51),
             "wakeup-source": b"",
         },
-        "/es8388-sound": {
-            "compatible": _s("rockchip,multicodecs-card"),
-            "rockchip,card-name": _s("rockchip-es8388"),
-            "hp-det-gpio": _p32(G4, PC2, AH),
-            "hp-con-gpio": _p32(X9555, 14, AH),
-            "rockchip,mclk-fs": _p32(256),
-            "rockchip,audio-routing": (_s("Headphone") + _s("LOUT1")
-                                       + _s("Headphone Power") + _s("Speaker Power")),
-            "pinctrl-0": _p32(HPD),
-        },
-        "/es8388-sound/play-pause-key": {
-            "label": _s("playpause"),
-            "linux,code": _p32(0xa4),
-            "press-threshold-microvolt": _p32(2000),
-        },
-        "/pinctrl/headphone/hp-det": {"phandle": _p32(HPD)},
         "/hdmi1-sound": {
             "status": _s("okay"), "compatible": _s("rockchip,hdmi"),
             "rockchip,mclk-fs": _p32(128),
             "rockchip,card-name": _s("rockchip-hdmi1"),
+            "rockchip,cpu": _p32(I2S6),
         },
-        "/i2c@fec90000/audio-codec@11": {
-            "compatible": _s("everest,es8388") + _s("everest,es8323"),
-            "reg": _p32(0x11),
-        },
+        "/i2s@fddf4000": {"status": _s("okay"), "phandle": _p32(I2S6)},
+        "/i2s@fe470000": {"status": _s("disabled")},
+        "/i2s@fddf8000": {"status": _s("disabled")},
+        "/i2c@feab0000": {"status": _s("disabled")},
+        "/i2c@fec90000": {"status": _s("disabled")},
+        "/i2c@feca0000": {"status": _s("disabled")},
+        "/serial@fd890000": {"status": _s("disabled")},
+        "/serial@feb40000": {"status": _s("disabled")},
+        "/serial@feb70000": {"status": _s("disabled")},
+        "/serial@feba0000": {"status": _s("disabled")},
+        "/saradc@fec10000": {"status": _s("disabled")},
         "/gpu@fb000000": {"status": _s("okay"),
                           "compatible": _s("arm,mali-bifrost")},
         "/npu@fdab0000": {"status": _s("okay"),
@@ -742,9 +724,6 @@ def synth_tree():
             "phandle": _p32(WIFIPWR)},
         "/pinctrl/wireless-wlan/wifi-host-wake-irq": {
             "phandle": _p32(WIFIHOST)},
-        "/pinctrl/uart9/uart9m0-rtsn": {"phandle": _p32(RTSN)},
-        "/pinctrl/uart9/uart9m0-xfer": {"phandle": _p32(XFER)},
-        "/pinctrl/uart9/uart9m0-ctsn": {"phandle": _p32(CTSN)},
         "/pinctrl/pwm3/pwm3m3-pins": {"phandle": _p32(PWM3M3)},
     }
     return t
@@ -784,6 +763,34 @@ def extra_variants():
                                  "regulator-name": _s("wifi_wl_reg_on")})),
         ("给 /wireless-wlan 加 keep_wifi_power_on",
          add_prop("/wireless-wlan", "keep_wifi_power_on", b"")),
+        ("加 /wireless-bluetooth（蓝牙副板功能）",
+         add("/wireless-bluetooth", {"compatible": _s("bluetooth-platdata")})),
+        ("加 /pinctrl/wireless-bluetooth",
+         add("/pinctrl/wireless-bluetooth", {})),
+        ("加 /es8388-sound（ES8388 模拟声卡）",
+         add("/es8388-sound", {"compatible": _s("rockchip,multicodecs-card")})),
+        ("加 /i2c@fec90000/audio-codec@11",
+         add("/i2c@fec90000/audio-codec@11", {"compatible": _s("everest,es8388")})),
+        ("加 /pinctrl/headphone",
+         add("/pinctrl/headphone", {})),
+        ("加 /adc-keys（原厂 4 键）",
+         add("/adc-keys", {"compatible": _s("adc-keys")})),
+        ("给 usbdp_phy0 加回 DP Alt-Mode 属性",
+         add_prop("/phy@fed80000", "rockchip,dp-lane-mux", _p32(0, 1, 2, 3))),
+        ("给 usbdp_phy0 加回 sbu1-dc-gpios",
+         add_prop("/phy@fed80000", "sbu1-dc-gpios", _p32(0, 0, 0))),
+        ("给 usbdp_phy0 加回 sbu2-dc-gpios",
+         add_prop("/phy@fed80000", "sbu2-dc-gpios", _p32(0, 0, 0))),
+        ("给 usbdp_phy0 加回 svid",
+         add_prop("/phy@fed80000", "svid", _p32(0xff01))),
+        ("给 usbdp_phy0 加回 endpoint@1（DP altmode mux）",
+         add("/phy@fed80000/port/endpoint@1", {"reg": _p32(1)})),
+        ("给 connector 加回 mode-switch",
+         add_prop("/i2c@fec80000/fusb302@22/connector", "mode-switch", _p32(0))),
+        ("给 connector 加回 altmodes",
+         add("/i2c@fec80000/fusb302@22/connector/altmodes", {})),
+        ("给 connector 加回 ports/port@1",
+         add("/i2c@fec80000/fusb302@22/connector/ports/port@1", {"reg": _p32(1)})),
     ]
 
 
