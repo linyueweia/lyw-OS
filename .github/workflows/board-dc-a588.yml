@@ -542,10 +542,12 @@ jobs:
             build/output/images/*.img.xz
             build/output/images/*.sha
           if-no-files-found: error
-          retention-days: 14
+          # 仅作本次 run 内「构建 → 发布」中转：发布成功即删（见 publish 作业），
+          # 失败也最多留 1 天便于排查，避免 800MB/次 长期堆积撑爆 Actions 配额。
+          retention-days: 1
 
   # ── 发布：每板一个滚动 Release（tag = inextos-<板>-latest，构建即覆盖）──────────
-  # 为什么必须有这一步：artifact 是 14 天过期、需登录、藏在 run 页面深处的调试件；
+  # 为什么必须有这一步：artifact 仅作中转（发布后即删，需登录、藏在 run 页面深处）；
   # 用户要的是「下载页」。合仓重写工作流时 gh release create 那一段被漏掉，
   # 于是六块板天天构建成功、Releases 页面却停在旧格式的 t68m-20261209-r139。
   publish:
@@ -558,6 +560,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      actions: write   # 发布后删除本次镜像中转工件
     # 单板工作流板是写死的，不需要 matrix（gate 也没有 outputs.boards）；
     # 写成 fromJSON(needs.gate.outputs.boards) 会在作业展开时求值失败，
     # 表现为「整机构建成功、publish 作业根本没出现、run 结论 failure」。
@@ -581,3 +584,19 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash tools/publish-release.sh dc-a588 --dist dist
+      - name: 清理本次镜像工件（发布完成即删，不再占用 Actions 存储配额）
+        # Release 已保留本板唯一最新固件；这里把本次构建中转用的约 800MB 工件删掉。
+        # 免费账号 Actions 工件配额有限：以前 14 天保留会把 8 板 × 多次构建的镜像叠成
+        # 几十 GB，最终所有板的上传步骤一起报 "Artifact storage quota has been hit"。
+        # 发布失败时不删（默认 success()），工件自身 retention-days 也压到 1 天便于排查。
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ids=$(gh api --paginate "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "image-dc-a588") | .id')
+          for id in $ids; do
+            echo "删除镜像工件 id=$id（Release 已保留）"
+            gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"
+          done
