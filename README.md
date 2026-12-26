@@ -186,7 +186,7 @@ git add -A && git commit
 | `roceos` | 全仓一次 | 每日/手动核对官方 `stable_arm/arm64` 最新版 → 需跟版时下载官方包、重建载荷、更新固定滚动 release `roceos-payload`（资产 `roceos-payload-<版本>.tar.gz`，只留最近两版，历史按版本 release 自动清理）、把 pin 写回 `official-roceos.txt` + 六板 `extensions/*.sh` 并 bot 提交回 `main`（只 add 这些文件，绝不带 `.github/workflows/`） |
 | `dtb` | **按板 matrix** | 抓 include 链 → cpp+dtc `-@` → 通用判据 + 板级判据 + 控制台门禁 + 取证全树审计 |
 | `build` | **按板 matrix** | `stage` 铺树 → 取框架 → 编译 → 镜像自证 → 压缩 `xz` + 双 sha（仅 `task=auto\|build` 手动触发） |
-| `publish` | **按板 matrix**（全仓）/ 单板写死 | 下载本板 artifact → `tools/publish-release.sh`（内部调 `mk-release.py`）：**每板一个滚动 Release**，tag = `inextos-<板>-latest`，先删同名旧 Release 与本板历史 `<板>-<YYYYMMDD>-r<run号>` 再重建。仓库常驻 Release = 板数（6 板 + 1 个公共 roceos 载荷），不随构建次数累积 |
+| `publish` | **按板 matrix**（全仓）/ 单板写死 | 下载本板中转 artifact → `tools/publish-release.sh`（内部调 `mk-release.py`）：**每板一个滚动 Release**，tag = `inextos-<板>-latest`，先删同名旧 Release 与本板历史 `<板>-<YYYYMMDD>-r<run号>` 再重建。仓库常驻 Release = 板数（6 板 + 1 个公共 roceos 载荷），不随构建次数累积；**发布成功后立即删除本板镜像中转 artifact**（失败保留 1 天），Actions 不再长期堆积 800MB/次镜像 |
 
 **跑哪几块板由 `tools/plan-boards.py` 决定，不是"每次都全量"**：
 
@@ -209,9 +209,14 @@ git add -A && git commit
 | | workflow artifact | GitHub Release |
 |---|---|---|
 | 位置 | 该 run 页面最底部的 **Artifacts** 区 | 仓库首页右侧 **Releases** |
-| 有效期 | 14 天，过期自动删 | 长期 |
+| 有效期 | 仅作本次 run 的「构建 → 发布」中转：发布成功后立即删除，失败保留 1 天 | 长期 |
 | 下载 | 需登录，且必须进对应 run 才找得到 | 直接链接，可给别人 |
-| 用途 | 排障、比对、临时取件 | **刷机取件** |
+| 用途 | 仅中转；排障保留（失败时 1 天内） | **刷机取件** |
+
+> **2026-12-26 修复**：`build` 每次把约 800MB 镜像传给 `publish` 都走 Actions artifact，过去保留 14 天，
+> 免费账号会积到几十 GB 触发 `Artifact storage quota has been hit`（所有板上传步骤一起失败，与板级代码无关）。
+> 现在模板与 `build.yml` 的 `publish` 作业在发布成功后立即用 API 删除 `image-<板>` 工件，`retention-days`
+> 压到 1 天（失败排查用）；`lyw-os` 与 `lyw-fn` 已清理历史存量镜像工件（分别 43.5GB / 29.8GB）。
 
 历史背景：合仓重写工作流时曾漏掉 `gh release create`，Releases 一度停在旧格式的
 `t68m-20261209-r139`；`090f15d` 补回发布环节，`134339d` 修复全部六板单板工作流发布失败
